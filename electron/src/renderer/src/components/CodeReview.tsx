@@ -1,3 +1,4 @@
+import { requestOpenWorkspaceReference } from '../lib/workspace-file-links'
 // Localized display strings use semantic catalog keys.
 import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
@@ -129,6 +130,7 @@ export function CodeReview({ target, onClose }: { target: CodeReviewTarget | nul
         <AlertTriangle size={12} aria-hidden="true" />
         {t(conflictedFiles.length === 1 ? 'review.conflictedFiles.one' : 'review.conflictedFiles.other', { count: conflictedFiles.length })} · {reviewConflictCount(conflictCount)}
       </span>}
+      {files.length > 0 && <button type="button" className="quiet-button" title={t("ui.MediaGrid.MediaTile.open_in_editor_f395ae5")} onClick={() => requestOpenWorkspaceReference(target.sessionId, { path: files[Math.min(activeFile, files.length - 1)].path })}><FileCode2 size={14} />{t("ui.MediaGrid.MediaTile.open_in_editor_f395ae5")}</button>}
       {files.length > 0 && <select className="review-file-select" aria-label={t("ui.CodeReview.CodeReview.jump_to_changed_file_88d0435")} value={Math.min(activeFile, files.length - 1)} onChange={event => jumpToFile(Number(event.target.value))}>
         {files.map((file, index) => <option value={index} key={`${file.path}:${index}`}>{file.conflictCount > 0 ? t('review.fileOption', { path: file.path, conflicts: reviewConflictCount(file.conflictCount) }) : file.path}</option>)}
       </select>}

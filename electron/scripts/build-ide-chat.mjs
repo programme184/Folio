@@ -18,6 +18,6 @@ await build({
     lib: { entry: 'ide-extension/chat-webview.jsx', formats: ['iife'], name: 'FolioIdeChat', fileName: () => 'chat-webview.bundle.js' },
     cssCodeSplit: false,
     minify: true,
-    rollupOptions: { output: { assetFileNames: 'chat-webview.bundle.[ext]' } }
+    rollupOptions: { output: { inlineDynamicImports: true, assetFileNames: 'chat-webview.bundle.[ext]' } }
   }
 })

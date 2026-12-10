@@ -10262,6 +10262,26 @@ describe('server profile lifecycle', () => {
     expect(upload).toHaveBeenCalledTimes(1)
   })
 
+  it('isolates IDE image upload grants and revokes staged files when the connection closes', async () => {
+    const upload = vi.fn(async (sessionId: string) => ({ id: 'ide-image', session_id: sessionId, filename: 'image.png', content_type: 'image/png' }))
+    const tempRoot = mkdtempSync(join(tmpdir(), 'agentsdock-ide-images-'))
+    cleanup.push(() => rmSync(tempRoot, { recursive: true, force: true }))
+    const { service } = createProfileService({ 'http://a.test:7850': [fakeClient({ upload })] }, undefined, undefined, undefined, tempRoot)
+    Object.assign(service, { validatedGeneration: 1 })
+    const first = service.createIdeFileOwner(), second = service.createIdeFileOwner()
+    expect(first).not.toBe(second)
+    const staged = service.stageClipboardImage(first, new Uint8Array([1, 2, 3]).buffer, 'image.png', 'image/png')
+    await expect(service.uploadFiles(second, 'chat-a', [staged.path])).rejects.toThrow()
+    expect(upload).not.toHaveBeenCalled()
+    await service.uploadFiles(first, 'chat-a', [staged.path])
+    expect(upload).toHaveBeenCalledOnce()
+    const abandoned = service.stageClipboardImage(first, new Uint8Array([1]).buffer, 'abandoned.png', 'image/png')
+    service.releaseIdeFileOwner(first)
+    expect(existsSync(abandoned.path)).toBe(false)
+    expect(() => service.stageClipboardImage(first, new Uint8Array([1]).buffer, 'image.png', 'image/png')).toThrow(/renderer/i)
+    service.releaseIdeFileOwner(second)
+  })
+
   it('stages clipboard images privately and removes them after a successful upload', async () => {
     const upload = vi.fn(async (sessionId: string, path: string) => ({
       id: 'clipboard-upload', session_id: sessionId, filename: path.split('/').at(-1)!, content_type: 'image/png'

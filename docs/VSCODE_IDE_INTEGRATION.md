@@ -26,16 +26,22 @@ validates prompt ownership and route references against the active chat and
 server profile. An isolated packaged-app trial submitted an edited prompt,
 completed a two-chat Agent exchange using a route, exercised the reply action,
 and pinned and unpinned a message through the server.
+The project chat list offers a new-chat button and a right-click menu for
+rename, pin, read state, fork, archive/unarchive, and confirmed delete through
+the same bridge.
 
 This is an initial integration, not completion of the contract below. The
 filesystem currently supports UTF-8 text rather than binary data, and does
 not provide complete watch, cross-directory move, search, remote extension
-host, language-server or debugger behavior. The chat view projects authored
-messages, activity, media and specialized timeline rows using the same
-projector as Folio. The IDE uses its own compact row components, so some
-main-app actions such as job management remain in Folio. Provider-native content and full
-lifecycle parity are still to be verified. Inline workspace reference actions
-are also not yet shared with the main renderer.
+host, language-server or debugger behavior. The IDE directly imports Folio's Timeline, Composer, MediaGrid (through the
+shared timeline), MarkdownContent and CodeReview components and styles. Its
+host layer adapts the authenticated socket, workspace editor opening and native
+image clipboard operations; it no longer maintains separate chat row/composer
+renderers. Image paste uses the existing clipboard staging and upload grant
+service. Workspace references and changed-file actions open the Code OSS editor.
+Some main-app actions such as Team/skill selections and job management still
+require Folio. Provider-native content and full lifecycle acceptance remain
+pending real-app verification.
 The current bridge is a
 project-scoped JSON-lines protocol with one active chat per connection, while
 the versioned request/event schema below remains a planned extension.
@@ -121,3 +127,43 @@ the same project, with lifecycle cleanup and per-server ownership.
 
 This is an interface contract. No IDE capability should be advertised until
 its corresponding implementation and real-app acceptance gate pass.
+
+## Composer and review follow-up (source only)
+
+The IDE composer exposes server-discovered model and reasoning choices, using
+Folio's runtime catalog helpers and chat settings transport. Workspace URI drops
+insert the shared `@path` representation; `@directory/` can enumerate children.
+Review changes opens the latest recorded turn's existing text modifications in
+VS Code's native red/green diff editor. Accept keeps the applied content; Reject
+reverses the recorded patch through a revision-checked workspace write. A changed
+revision blocks Reject. New/deleted/renamed files remain manual review, and these
+controls are post-edit review, not provider tool approval. Review decisions are
+currently connection-local, not durable history.
+
+Research references: [Continue's diff manager](https://github.com/continuedev/continue/blob/main/extensions/vscode/src/diff/vertical/manager.ts),
+[VS Code drag data](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/browser/dnd.ts),
+and [Codex patch implementation](https://github.com/openai/codex/blob/main/codex-rs/apply-patch/src/lib.rs).
+The implementation uses VS Code public extension APIs and the BSD-3-Clause
+[jsdiff package](https://github.com/kpdecker/jsdiff); no Continue source is vendored.
+Its license is included in desktop packaging.
+
+The main composer and IDE now share `composer-runtime.ts` (including pending
+next-turn settings) and `composer-chat-targets.ts` (the existing ordered/ranked
+chat selector). Their message timelines share `MessageQuoteButton.tsx`, including
+selection ownership checks and draft append formatting. The main renderer still
+uses IPC and the IDE uses its authenticated socket; both reach AppService runtime,
+chat updates and turn services. The full composer is not yet one component, and
+route grant management and the broader main composer controls remain distinct.
+
+IDE chat workspace links now open `folio-remote:` documents in the first editor
+group, including parsed line/column locations. Relative and in-project absolute
+paths use existing authenticated workspace read/search endpoints; bare names can
+be resolved to nested files, with a picker for duplicates. Paths outside the
+opened project remain unavailable. The renderer reuses Folio's workspace link
+parser rather than handing file paths to the external browser.
+
+The IDE host also mounts Folio's top-level AnswerFollowUp component. Selecting
+assistant Markdown shows the same Copy/Follow up toolbar; Follow up uses the
+scoped mounted-composer append channel, retaining existing and uncommitted draft
+text. This host-level component is shared explicitly because it is not part of
+Timeline itself.

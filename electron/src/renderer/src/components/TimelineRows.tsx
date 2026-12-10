@@ -1,3 +1,4 @@
+import { MessageQuoteButton, appendMessageQuote } from './MessageQuoteButton'
 import { getLocale, t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
 import { CopyErrorButton } from './CopyErrorButton'
@@ -116,6 +117,12 @@ function Message({ item, sessionId, profileScope, pinned }: { item: MessageItem;
             : <time>{formatTime(event.ts)}</time>}
           {!item.pending && <button type="button" className={`pin-button ${pinned ? 'active' : ''}`} aria-pressed={pinned} title={pinned ? t('timeline.ui.unpinMessage') : t('timeline.ui.pinMessage')} onClick={() => runTimelineAction(togglePin())}><Pin size={12} fill={pinned ? 'currentColor' : 'none'} /></button>}
           {role === 'user' && !collaborator && !item.pending && promptRevisionAvailable && <button type="button" title={t('timeline.ui.editPrompt')} onClick={event => editPrompt(event.currentTarget)}><Pencil size={12} /></button>}
+          <MessageQuoteButton text={text} onQuote={quote => {
+            const state = useAppStore.getState()
+            const draft = state.drafts[sessionId] ?? ''
+            state.setDraftForSession(sessionId, appendMessageQuote(draft, quote))
+            window.dispatchEvent(new CustomEvent('agentsdock:focus-composer', { detail: { sessionId } }))
+          }} />
           <button type="button" title={t('timeline.ui.copyFullMessage')} onClick={() => runTimelineAction(copy())}>{copied ? <Check size={12} /> : <Copy size={12} />}</button>
         </header>
         {citation

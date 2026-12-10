@@ -28,3 +28,11 @@ it('accepts only an explicit route marker to an active other chat', () => {
   expect(() => ideRouteReferences([reference], '@Else please reply', 'source', [target])).toThrow()
   expect(() => ideRouteReferences([reference], '@Peer please reply', 'source', [{ ...target, archived: true }])).toThrow()
 })
+
+it('reverses only a matching recorded text modification and refuses later edits', async () => {
+  const { ideReviewBefore } = await import('./ide-bridge-server')
+  const diff = '--- a/example.ts\n+++ b/example.ts\n@@ -1,2 +1,2 @@\n const keep = 1\n-old\n+new\n'
+  expect(ideReviewBefore(diff, 'example.ts', 'const keep = 1\nnew\n')).toBe('const keep = 1\nold\n')
+  expect(() => ideReviewBefore(diff, 'example.ts', 'const keep = 1\nuser edit\n')).toThrow()
+  expect(() => ideReviewBefore(diff.replace('--- a/example.ts', '--- /dev/null'), 'example.ts', 'const keep = 1\nnew\n')).toThrow()
+})

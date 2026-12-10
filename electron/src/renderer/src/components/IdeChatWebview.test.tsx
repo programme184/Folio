@@ -1,81 +1,116 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-
-const postMessage = vi.fn()
-beforeEach(() => { postMessage.mockClear(); vi.stubGlobal('acquireVsCodeApi', () => ({ postMessage })) })
+import { useAppStore } from '../store/app-store'
+// jsdom has no layout; only the virtualization shell is substituted.
+vi.mock('react-virtuoso', async () => {
+  const React = await import('react')
+  return { Virtuoso: React.forwardRef(function Rows(props: { data: unknown[]; itemContent: (index: number, item: unknown) => React.ReactNode; computeItemKey?: (index: number, item: unknown) => string }, ref) {
+    React.useImperativeHandle(ref, () => ({ scrollToIndex: vi.fn() }))
+    return <div>{props.data.map((item, index) => <div key={props.computeItemKey?.(index, item) ?? index}>{props.itemContent(index, item)}</div>)}</div>
+  }) }
+})
+const session = { id: 'shared-ide', title: 'Shared IDE', backend: 'codex', cwd: '/project' }
+const catalog = { backends: { codex: { models: [{ value: 'first', label: 'First model' }, { value: 'second', label: 'Second model' }], efforts: [] } } }
+const postMessage = vi.fn((message: any) => {
+  if (message.kind !== 'rpc') return
+  let result: any
+  if (message.op === 'renderer.api') {
+    switch (message.data.method) {
+      case 'context': result = { session, profileId: 'ide-test', profileGeneration: 1, locale: 'en', health: { ok: true, capabilities: {} }, runtimeCatalog: catalog }; break
+      case 'preference.get': result = message.data.args[1]; break
+      case 'runtime': result = catalog; break
+      case 'commands': result = { available: false, commands: [] }; break
+      case 'timeline.index': result = { landmarks: [], latest_seq: 0, truncated: false }; break
+      case 'routes': result = { routes: [], max_routes: null }; break
+      case 'queue': result = []; break
+      case 'file.stageImage': result = { path: '/managed/clipboard.png', name: 'clipboard.png', size: 4, type: 'image/png' }; break
+      case 'file.upload': result = [{ id: 'pasted-image', session_id: session.id, filename: 'clipboard.png', content_type: 'image/png', size: 4 }]; break
+      case 'file.preview': result = 'aW1hZ2U='; break
+      case 'diff': result = '--- a/src/control.py\n+++ b/src/control.py\n@@ -1 +1 @@\n-old\n+new\n'; break
+      default: result = null
+    }
+  }
+  if (message.op === 'pins.list') result = []
+  if (message.op === 'send') result = { session }
+  queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'rpc.response', requestId: message.requestId, sessionId: message.sessionId, result } })))
+})
+beforeEach(() => {
+  postMessage.mockClear(); vi.stubGlobal('acquireVsCodeApi', () => ({ postMessage }))
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+  URL.createObjectURL = vi.fn(() => 'blob:shared-image'); URL.revokeObjectURL = vi.fn()
+  useAppStore.setState({ sessions: [], snapshots: {}, selectedSessionId: null, health: null, runtimeCatalog: null, profiles: [], activeProfileId: null, drafts: {}, error: null, connected: false })
+})
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-
-it('renders IDE history with Folio message hierarchy and Markdown, then restores the chat draft', async () => {
-  HTMLElement.prototype.scrollIntoView = vi.fn()
-  // @ts-expect-error The Code OSS webview source is bundled as JavaScript.
+async function open(events: any[] = [], files: any[] = []) {
+  // @ts-expect-error Production IDE entry is bundled JavaScript.
   const { Chat } = await import('../../../../ide-extension/chat-webview.jsx')
   render(<Chat />)
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: { id: 'one', title: 'First chat' }, events: [
-    { id: 'user', seq: 1, session_id: 'one', run_id: 'run', type: 'turn_started', ts: '2026-12-09T12:00:00Z', provider_user_authored: true, prompt: 'Question' },
-    { id: 'thinking', seq: 2, session_id: 'one', run_id: 'run', type: 'reasoning_summary', ts: '2026-12-09T12:00:01Z', text: 'Working' },
-    { id: 'agent', seq: 3, session_id: 'one', run_id: 'run', type: 'assistant_text', ts: '2026-12-09T12:00:02Z', text: '# Answer\n\n`code` and \\(x^2\\)' },
-    { id: 'finished', seq: 4, session_id: 'one', run_id: 'run', type: 'turn_finished', ts: '2026-12-09T12:00:03Z' },
-    { id: 'alert', seq: 5, session_id: 'one', type: 'emergency_alert_raised', ts: '2026-12-09T12:00:04Z', message: 'Check this' }
-  ], files: [] } }))
-  expect(await screen.findByRole('heading', { name: 'Answer' })).toBeInTheDocument()
-  expect(screen.getByText('Question').closest('.message-row')).toHaveClass('user')
-  expect(screen.getByText('code').tagName).toBe('CODE')
-  expect(document.querySelector('.katex')).toBeInTheDocument()
-  expect(document.querySelector('.trace')).toBeInTheDocument()
-  expect(screen.getByText('Emergency alert')).toBeInTheDocument()
-  fireEvent.change(screen.getByRole('textbox', { name: 'Message Agent' }), { target: { value: 'kept draft' } })
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: { id: 'two', title: 'Second chat' }, events: [], files: [] } }))
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Agent' })).toHaveValue(''))
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: { id: 'one', title: 'First chat' }, events: [], files: [] } }))
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Agent' })).toHaveValue('kept draft'))
-  expect(postMessage).toHaveBeenCalledWith({ kind: 'ready' })
+  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session, events, files, routeTargets: [] } }))
+  await waitFor(() => expect(useAppStore.getState().runtimeCatalog).toEqual(catalog))
+}
+it('uses the main Composer draft and shared Markdown file navigation', async () => {
+  await open([{ id: 'answer', seq: 1, session_id: session.id, type: 'assistant_text', text: '[Replay](src/replay.py:42:7)' }])
+  expect(document.querySelector('.composer')).toBeInTheDocument()
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.change(editor, { target: { value: 'Keep this draft' } })
+  await waitFor(() => expect(useAppStore.getState().drafts[session.id]).toBe('Keep this draft'))
+  fireEvent.click(await screen.findByText('Replay'))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file.open', reference: expect.objectContaining({ path: 'src/replay.py', line: 42, column: 7 }) }))
 })
-
-it('renders an uploaded image and requests its bytes through the chat-scoped bridge', async () => {
-  HTMLElement.prototype.scrollIntoView = vi.fn()
-  URL.createObjectURL = vi.fn(() => 'blob:test-image')
-  URL.revokeObjectURL = vi.fn()
-  // @ts-expect-error The Code OSS webview source is bundled as JavaScript.
-  const { Chat } = await import('../../../../ide-extension/chat-webview.jsx')
-  render(<Chat />)
-  const file = { id: 'file-one', session_id: 'media-chat', filename: 'figure.png', size: 68, content_type: 'image/png', event_id: 'uploaded' }
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: { id: 'media-chat', title: 'Media chat' }, events: [
-    { id: 'uploaded', seq: 1, session_id: 'media-chat', type: 'file_uploaded', ts: '2026-12-09T12:00:00Z', file },
-    { id: 'prompt', seq: 2, session_id: 'media-chat', run_id: 'image-run', type: 'turn_started', ts: '2026-12-09T12:00:01Z', provider_user_authored: true, prompt: 'See image', file_ids: ['file-one'] },
-    { id: 'done', seq: 3, session_id: 'media-chat', run_id: 'image-run', type: 'turn_finished', ts: '2026-12-09T12:00:02Z' }
-  ], files: [file] } }))
-  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'media.read', fileId: 'file-one', offset: 0 })))
-  const request = postMessage.mock.calls.find(([message]) => message.kind === 'media.read')?.[0]
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'media.response', requestId: request.requestId, sessionId: 'media-chat', result: { data: 'iVBORw0KGgo=', total: 8, contentType: 'image/png' } } }))
-  await waitFor(() => expect(screen.getByAltText('figure.png')).toHaveAttribute('src', 'blob:test-image'))
+it('renders the main timeline code-change card and opens the shared review viewer', async () => {
+  await open([
+    { id: 'start', seq: 1, session_id: session.id, run_id: 'run', type: 'turn_started', prompt: 'Fix code', provider_user_authored: true },
+    { id: 'diff', seq: 2, session_id: session.id, run_id: 'run', type: 'code_diff', files_changed: 1, additions: 1, deletions: 1, diff_files: [{ path: 'src/control.py', additions: 1, deletions: 1 }] },
+    { id: 'finish', seq: 3, session_id: session.id, run_id: 'run', type: 'turn_finished' }
+  ])
+  const card = await waitFor(() => { const node = document.querySelector('.changes-card'); expect(node).toBeInTheDocument(); return node! })
+  fireEvent.click(card)
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'diff', args: ['run'] } })))
+  expect(document.querySelector('.review-panel')).toBeInTheDocument()
+  fireEvent.click(await screen.findByTitle('Open in Editor'))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file.open', reference: expect.objectContaining({ path: 'src/control.py' }) }))
 })
-
-it('edits a prompt and sends a selected cross-chat route from the IDE composer', async () => {
-  HTMLElement.prototype.scrollIntoView = vi.fn()
-  // @ts-expect-error The Code OSS webview source is bundled as JavaScript.
-  const { Chat } = await import('../../../../ide-extension/chat-webview.jsx')
-  render(<Chat />)
-  const first = { id: 'first', title: 'First', backend: 'codex' }
-  const second = { id: 'second', title: 'Second', backend: 'codex' }
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: first, routeTargets: [first, second], capabilities: { promptRevision: true, routeHints: true }, events: [
-    { id: 'prompt-one', seq: 1, session_id: 'first', run_id: 'run', type: 'turn_started', ts: '2026-12-09T12:00:00Z', provider_user_authored: true, prompt: 'Original' },
-    { id: 'done', seq: 2, session_id: 'first', run_id: 'run', type: 'turn_finished', ts: '2026-12-09T12:00:01Z' }
-  ], files: [] } }))
-  fireEvent.change(screen.getByRole('textbox', { name: 'Message Agent' }), { target: { value: 'saved draft' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Pin message' }))
-  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pin.toggle', eventId: 'prompt-one', title: 'You', body: 'Original' }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit prompt' }))
-  const editor = screen.getByRole('textbox', { name: 'Message Agent' })
-  expect(editor).toHaveValue('Original')
-  fireEvent.change(editor, { target: { value: 'Revised' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Save edited message' }))
-  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'revise', eventId: 'prompt-one', prompt: 'Revised', chatReferences: [] }))
-  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'sent', sessionId: 'first' } }))
-  await waitFor(() => expect(editor).toHaveValue('saved draft'))
-  fireEvent.change(editor, { target: { value: '@Sec' }, selectionStart: 4 })
-  fireEvent.click(await screen.findByRole('option', { name: /Second/ }))
-  expect(editor).toHaveValue('@Second ')
-  fireEvent.change(editor, { target: { value: '@Second Please reply to this chat.' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'send', prompt: '@Second Please reply to this chat.', chatReferences: [expect.objectContaining({ session_id: 'second', action: 'route', grant_intent: true, source_text_start: 0, source_text_end: 7 })] }))
+it('renders shared media tiles and delegates Copy image to the native clipboard', async () => {
+  const file = { id: 'image', session_id: session.id, filename: 'figure.png', content_type: 'image/png', size: 5 }
+  await open([{ id: 'upload', seq: 1, session_id: session.id, type: 'file_uploaded', file }, { id: 'prompt', seq: 2, session_id: session.id, run_id: 'image-run', type: 'turn_started', prompt: 'See this image', file_ids: ['image'], provider_user_authored: true }, { id: 'finish-image', seq: 3, session_id: session.id, run_id: 'image-run', type: 'turn_finished' }], [file])
+  const image = await waitFor(() => { const image = document.querySelector('img[src="blob:shared-image"]'); expect(image).toBeInTheDocument(); return image! })
+  fireEvent.contextMenu(image, { clientX: 10, clientY: 10 })
+  fireEvent.click(await screen.findByText('Copy Image'))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'file.copyImage', args: ['image'] } }))
+})
+it('pastes an image through the real shared Composer attachment pipeline', async () => {
+  await open()
+  const file = new File([new Uint8Array([1, 2, 3, 4])], 'clipboard.png', { type: 'image/png' })
+  Object.defineProperty(file, 'arrayBuffer', { value: async () => new Uint8Array([1, 2, 3, 4]).buffer })
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.paste(editor, { clipboardData: { files: [file], types: ['Files'], getData: () => '' } })
+  await waitFor(() => expect(useAppStore.getState().uploadsBySession[session.id]?.[0]?.id).toBe('pasted-image'))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'file.stageImage', args: ['AQIDBA==', 'clipboard.png', 'image/png'] } }))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'file.upload', args: [['/managed/clipboard.png']] } }))
+  fireEvent.change(editor, { target: { value: 'Describe this image' } })
+  await waitFor(() => expect(document.querySelector('.composer .send-button')).not.toBeDisabled())
+  fireEvent.click(document.querySelector('.composer .send-button')!)
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'send', data: expect.objectContaining({ fileIds: ['pasted-image'], prompt: 'Describe this image' }) })))
+})
+it('reuses the main selected-answer follow-up toolbar and preserves the existing draft', async () => {
+  await open([{ id: 'follow-up-answer', seq: 1, session_id: session.id, type: 'assistant_text', text: 'Explain the reference trajectory here.' }])
+  const passage = await screen.findByText('Explain the reference trajectory here.')
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.change(editor, { target: { value: 'Existing question' } })
+  await waitFor(() => expect(useAppStore.getState().drafts[session.id]).toBe('Existing question'))
+  const selection = {
+    isCollapsed: false, rangeCount: 1, anchorNode: passage, toString: () => 'reference trajectory',
+    getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 12, top: 40, width: 80, height: 16 }) }),
+    removeAllRanges: vi.fn()
+  } as unknown as Selection
+  const selectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue(selection)
+  fireEvent(document, new Event('selectionchange'))
+  const followUp = await screen.findByRole('button', { name: 'Follow up' })
+  fireEvent.mouseDown(followUp)
+  fireEvent.click(followUp)
+  await waitFor(() => expect(editor).toHaveValue('Existing question\n\n> reference trajectory\n\n'))
+  expect(editor).toHaveFocus()
+  expect(selection.removeAllRanges).toHaveBeenCalledOnce()
+  expect(postMessage.mock.calls.some(([message]) => message.op === 'send')).toBe(false)
+  selectionSpy.mockRestore()
 })

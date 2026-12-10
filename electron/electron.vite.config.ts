@@ -16,7 +16,7 @@ function copyFolioIcon(): Plugin {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin(), copyFolioIcon()],
+    plugins: [externalizeDepsPlugin({ exclude: ['diff'] }), copyFolioIcon()],
     build: {
       minify: true,
       sourcemap: false,

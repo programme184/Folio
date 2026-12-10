@@ -51,6 +51,7 @@
       { "from": "ide-extension", "to": "folio-ide-extension" },
       { "from": "../LICENSE", "to": "licenses/AgentsDock-LICENSE" },
       { "from": "../NOTICE", "to": "licenses/AgentsDock-NOTICE" },
+      { "from": "node_modules/diff/LICENSE", "to": "licenses/jsdiff-LICENSE" },
       { "from": "node_modules/typescript/LICENSE.txt", "to": "licenses/TypeScript-LICENSE.txt" },
       { "from": "node_modules/typescript/ThirdPartyNoticeText.txt", "to": "licenses/TypeScript-ThirdPartyNotices.txt" },
       { "from": "packaging/connection-qr-NOTICES.txt", "to": "licenses/connection-qr-NOTICES.txt" },
@@ -141,6 +142,7 @@
   },
   "dependencies": {
     "@noble/hashes": "2.2.0",
+    "diff": "8.0.2",
     "electron-updater": "^6.8.9",
     "pngjs": "7.0.0",
     "utif": "3.1.0",

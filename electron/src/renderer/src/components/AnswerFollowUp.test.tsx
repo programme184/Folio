@@ -50,4 +50,17 @@ describe('answer follow-up', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     expect(writeClipboard).toHaveBeenCalledWith(copied)
   })
+  it('does not append an old answer selection after switching chats', () => {
+    useAppStore.setState({ selectedSessionId: 'source', drafts: { destination: 'Keep destination draft' } })
+    render(<div className="message-row assistant"><div className="markdown"><p>Old selected answer</p></div></div>)
+    const passage = screen.getByText('Old selected answer')
+    vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false, rangeCount: 1, anchorNode: passage,
+      toString: () => 'Old selected answer', getRangeAt: () => ({ getBoundingClientRect: () => ({ left: 0, top: 0, width: 80, height: 16 }) }), removeAllRanges: vi.fn()
+    } as unknown as Selection)
+    render(<AnswerFollowUp />)
+    useAppStore.setState({ selectedSessionId: 'destination' })
+    fireEvent.click(screen.getByRole('button', { name: 'Follow up' }))
+    expect(useAppStore.getState().drafts.destination).toBe('Keep destination draft')
+  })
+
 })

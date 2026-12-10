@@ -1,3 +1,4 @@
+import { getLocale } from '../shared/i18n'
 import { blockedGoalReport } from '../shared/blocked-goal'
 import { SUBMISSION_REJECTED_PREFIX } from '../shared/server-errors'
 import type { ProviderUsageScope, ProviderUsageSnapshot, UsageBackend } from '../shared/provider-usage'
@@ -4367,6 +4368,18 @@ export class AppService {
     this.applyEventToCaches(scope, revised.event)
     return revised
   }
+
+  ideRendererContext() { return { health: this.health, runtimeCatalog: this.runtimeCatalog, locale: getLocale() } }
+
+  /** Upload grants for an authenticated IDE connection; never accepts caller file paths. */
+  createIdeFileOwner(): number {
+    let owner = 0x40000000
+    while (this.rendererGrantEpochs.has(owner)) owner++
+    this.rendererGrantEpochs.set(owner, 0)
+    return owner
+  }
+
+  releaseIdeFileOwner(owner: number): void { this.invalidateRendererFileGrants(owner, true) }
 
   ideChatCapabilities(): { promptRevision: boolean; routeHints: boolean; targetBackends: string[] } {
     const handoffs = this.health?.capabilities?.cross_chat_handoffs_v1

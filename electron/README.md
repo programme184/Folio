@@ -351,6 +351,9 @@ the IDE stays within its opened project; open another project from Folio.
 The IDE chat supports prompt editing, message pinning, `@Chat` route hints and
 reply-through-Agent actions on cross-chat entries. These actions use Folio's
 authenticated connection to the selected server.
+Its project chat list can create chats from the header. Right-click a chat
+to rename, pin, mark read or unread, fork, archive, restore or delete it;
+deletion requires confirmation.
 Without a selected chat the button offers a local folder chooser. A
 source-built Linux Code OSS binary at
 `../dist/Folio-IDE-Code-OSS/code-oss` is discovered automatically during local

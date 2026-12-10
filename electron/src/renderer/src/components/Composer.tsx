@@ -1,3 +1,5 @@
+import { composerChatTargets } from '../lib/composer-chat-targets'
+import { composerRuntimeChoices } from '@shared/composer-runtime'
 import { isQueuedTurnStarting } from '@shared/queue'
 // Localized display strings use semantic catalog keys.
 import { t, getLocale } from '@shared/i18n'
@@ -2860,13 +2862,7 @@ function currentMentionCandidates(
   localRouteHintsSupported: boolean
 ): ChatMentionCandidate[] {
   const state = useAppStore.getState()
-  const active = orderedActiveSessions(state.sessions, state.folderOrder)
-    .filter(candidate => (
-      candidate.id !== selectedId
-      && !candidate.archived
-      && supportedTargetBackends.includes(candidate.backend)
-    ))
-  return (localRouteHintsSupported ? rankSessionsForSearch(active, mention.query, new Set()) : []).map(session => ({
+  return (localRouteHintsSupported ? composerChatTargets(state.sessions, state.folderOrder, selectedId, mention.query, supportedTargetBackends) : []).map(session => ({
     kind: 'local' as const,
     id: `local-${session.id}`,
     session
@@ -3717,9 +3713,7 @@ function RuntimeMenu({
   const catalog = useAppStore(state => state.runtimeCatalog)
   const codexRuntime = useCodexRuntime()
   const claudeRuntime = useClaudeRuntime()
-  const session = sessionRuntimeForNextTurn(activeSession)
-  const models = runtimeCatalogOptions(catalog, session.backend, 'models', session.model, (session.provider_connection === 'custom' ? 'custom' : session.codex_provider), (session.provider_connection_catalog ?? session.codex_provider_catalog))
-  const efforts = runtimeEffortOptions(catalog, session.backend, session.model, session.effort, (session.provider_connection === 'custom' ? 'custom' : session.codex_provider), (session.provider_connection_catalog ?? session.codex_provider_catalog))
+  const { session, models, efforts } = composerRuntimeChoices(catalog, activeSession)
   const profileId = useAppStore(state => state.activeProfileId)
   const profileGeneration = useAppStore(state => state.profileGeneration)
   const [manualModelOpen, setManualModelOpen] = useState(false)

@@ -1,3 +1,4 @@
+const { openWorkspaceLink } = require('./workspace-link.js')
 const vscode = require('vscode')
 const net = require('node:net')
 const { randomUUID } = require('node:crypto')
@@ -23,7 +24,7 @@ class FolioBridge extends EventEmitter {
     })
     this.socket.on('data', chunk => {
       this.buffer += chunk.toString('utf8')
-      if (this.buffer.length > 5000000) { this.socket.destroy(); return }
+      if (this.buffer.length > 48000000) { this.socket.destroy(); return }
       for (let index = this.buffer.indexOf('\n'); index >= 0; index = this.buffer.indexOf('\n')) {
         const line = this.buffer.slice(0, index)
         this.buffer = this.buffer.slice(index + 1)
@@ -54,6 +55,8 @@ class FolioBridge extends EventEmitter {
   }
   dispose() { this.socket?.destroy() }
 }
+
+const reviewDocuments = new Map()
 
 const fileType = kind => kind === 'directory' ? vscode.FileType.Directory : vscode.FileType.File
 const relativePath = uri => decodeURIComponent(uri.path).replace(/^\/+/, '')
@@ -172,6 +175,8 @@ class AgentView {
     })
     bridge.on('files.changed', () => { void this.refresh().catch(() => undefined) })
     bridge.on('sessions', sessions => { this.sessions = sessions; this.publishList() })
+    bridge.on('renderer.event', data => this.view?.webview.postMessage({ kind: 'renderer.event', ...data }))
+    bridge.on('composer.runtime', data => { if (data.sessionId === this.session.id) this.view?.webview.postMessage({ kind: 'composer.runtime', ...data }) })
     bridge.on('routeTargets', targets => { this.routeTargets = targets; this.publish() })
     bridge.on('session', session => {
       if (session.id !== this.session.id) return
@@ -231,6 +236,21 @@ class AgentView {
         if (message?.kind === 'ready') this.publishList()
         if (message?.kind === 'refresh') await this.refreshList()
         if (message?.kind === 'select' && typeof message.sessionId === 'string') await this.select(message.sessionId)
+        if (message?.kind === 'create' || message?.kind === 'fork') {
+          const created = await this.bridge.request(message.kind === 'create' ? 'session.create' : 'session.fork', { sessionId: message.sessionId })
+          await this.refreshList()
+          await this.select(created.id)
+        }
+        if (message?.kind === 'update' || message?.kind === 'delete' || message?.kind === 'read') {
+          const priorId = this.session.id
+          await this.bridge.request(`session.${message.kind}`, { sessionId: message.sessionId, field: message.field, value: message.value, unread: message.unread })
+          await this.refreshList()
+          if (message.sessionId === priorId && (message.kind === 'delete' || message.field === 'archived')) {
+            const next = this.sessions.find(item => item.id !== priorId && !item.archived)
+            if (next) await this.select(next.id)
+          }
+          this.publishList()
+        }
       } catch (error) { view.webview.postMessage({ kind: 'error', error: String(error) }) }
     })
   }
@@ -241,6 +261,16 @@ class AgentView {
     view.webview.onDidReceiveMessage(async message => {
       const requestSessionId = this.session.id
       try {
+        if (message?.kind === 'rpc' && typeof message.requestId === 'string') {
+          if (message.sessionId !== this.session.id) throw new Error('The selected chat changed.')
+          const allowed = new Set(['renderer.api', 'send', 'revise', 'stop', 'timeline', 'older', 'pins.list', 'media.save', 'entries'])
+          try {
+            if (!allowed.has(message.op)) throw new Error('Unsupported IDE transport operation.')
+            const result = await this.bridge.request(message.op, { ...message.data, sessionId: requestSessionId })
+            view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, result })
+          } catch (error) { view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, error: String(error) }) }
+          return
+        }
         if ((message?.kind === 'media.read' || message?.kind === 'media.save') && typeof message.fileId === 'string' && typeof message.requestId === 'string') {
           const sessionId = this.session.id
           try {
@@ -251,11 +281,53 @@ class AgentView {
           }
           return
         }
+        if (message?.kind === 'selectChat' && typeof message.sessionId === 'string') { await this.select(message.sessionId); return }
         if (message?.kind === 'ready') { this.publish(); await this.refresh(); await this.refreshPins() }
         if (message?.kind === 'refresh') { await this.refresh(); await this.refreshPins() }
         if (message?.kind === 'older') await this.older()
         if (message?.kind === 'terminal') await vscode.commands.executeCommand('folio.openTerminal')
+        if (message?.kind === 'file.open' && typeof message.reference?.path === 'string') {
+          await openWorkspaceLink(vscode, this.bridge, message.reference, () => requestSessionId === this.session.id)
+          return
+        }
         if (message?.kind === 'openExternal' && typeof message.url === 'string' && /^(https?:|mailto:)/i.test(message.url)) await vscode.env.openExternal(vscode.Uri.parse(message.url))
+        if (message?.kind === 'review.open') {
+          const reviews = await this.bridge.request('review.open', { runId: message.runId })
+          if (!reviews.length) throw new Error('No safely reversible text modifications remain. New, deleted, renamed or subsequently edited files require manual review.')
+          for (const review of reviews) {
+            if (requestSessionId !== this.session.id) return
+            const before = vscode.Uri.parse(`folio-review:/${review.id}/before/${review.path}`)
+            const after = vscode.Uri.parse(`folio-review:/${review.id}/after/${review.path}`)
+            reviewDocuments.set(before.toString(), review.before)
+            reviewDocuments.set(after.toString(), review.after)
+            await vscode.commands.executeCommand('vscode.diff', before, after, `${review.path} — Agent changes`, { preview: false })
+            const choice = await vscode.window.showInformationMessage(`Review ${review.path}: Accept keeps the current changes; Reject restores the reviewed text.`, 'Accept changes', 'Reject changes')
+            if (choice && requestSessionId === this.session.id) await this.bridge.request('review.decide', { reviewId: review.id, accept: choice === 'Accept changes' })
+          }
+          return
+        }
+        if (message?.kind === 'efforts') { const efforts = await this.bridge.request('efforts'); if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'efforts', sessionId: requestSessionId, efforts }); return }
+        if (message?.kind === 'effort.select') { await this.bridge.request('effort.select', { effort: message.effort }); return }
+        if (message?.kind === 'composer.runtime') {
+          try {
+            const runtime = await this.bridge.request('composer.runtime', { refresh: message.refresh === true })
+            if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'composer.runtime', sessionId: requestSessionId, runtime })
+          } catch (error) {
+            if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'composer.runtime', sessionId: requestSessionId, error: String(error) })
+          }
+          return
+        }
+        if (message?.kind === 'models') { const models = await this.bridge.request('models'); if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'models', sessionId: requestSessionId, models }); return }
+        if (message?.kind === 'model.select' && typeof message.model === 'string') { const session = await this.bridge.request('model.select', { model: message.model }); if (requestSessionId === this.session.id) { this.session = session; this.publish(); const efforts = await this.bridge.request('efforts'); if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'efforts', sessionId: requestSessionId, efforts }) } return }
+        if (message?.kind === 'files.search' && typeof message.query === 'string') {
+          const raw = message.query
+          const slash = raw.lastIndexOf('/')
+          const parent = slash < 0 ? '' : raw.slice(0, slash)
+          const query = raw.slice(slash + 1).toLocaleLowerCase()
+          const entries = await this.bridge.request('entries', { path: parent, offset: 0 })
+          if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'files.search', sessionId: requestSessionId, query: raw, entries: entries.entries.filter(item => item.name?.toLocaleLowerCase().includes(query)).slice(0, 30).map(item => ({ ...item, name: parent ? `${parent}/${item.name}` : item.name })) })
+          return
+        }
         if (message?.kind === 'stop') await this.bridge.request('stop')
         if (message?.kind === 'pin.toggle' && typeof message.eventId === 'string') {
           const sessionId = this.session.id
@@ -278,11 +350,15 @@ function chatsHtml(root) {
   const nonce = randomUUID().replace(/-/g, '')
   const project = (String(root || 'Project').split(/[\\/]/).filter(Boolean).pop() || 'Project').replace(/[&<>"']/g, '')
   return `<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';"><style>
-    body{font:13px var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-sideBar-background);margin:0;padding:12px}header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}h2{font-size:13px;margin:0}button{font:inherit;cursor:pointer}#refresh{background:transparent;border:0;color:var(--vscode-foreground);font-size:17px}input{box-sizing:border-box;width:100%;padding:7px 9px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border);border-radius:5px;outline:none}input:focus{border-color:var(--vscode-focusBorder)}#count{font-size:11px;opacity:.65;margin:12px 0 6px}#items{display:flex;flex-direction:column;gap:3px}.chat{display:block;text-align:left;width:100%;padding:9px 10px;border:0;border-radius:6px;background:transparent;color:var(--vscode-foreground)}.chat:hover{background:var(--vscode-list-hoverBackground)}.chat.selected{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}.chat .name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat .meta{display:block;margin-top:4px;font-size:11px;opacity:.65}.unread{color:var(--vscode-notificationsInfoIcon-foreground);margin-right:5px}#error{color:var(--vscode-errorForeground);font-size:11px;margin-top:8px;overflow-wrap:anywhere}
-  </style></head><body><header><h2>${project} · Folio</h2><button id="refresh" title="Refresh chats" aria-label="Refresh chats">↻</button></header><input id="search" type="search" placeholder="Search project chats" aria-label="Search project chats"><div id="count"></div><div id="items"></div><div id="error"></div><script nonce="${nonce}">
-    const vscode=acquireVsCodeApi();const items=document.getElementById('items');const search=document.getElementById('search');let sessions=[];let selectedId='';let busy=false;let pendingId='';
-    function render(){const query=search.value.trim().toLocaleLowerCase();const visible=sessions.filter(s=>!query||s.title.toLocaleLowerCase().includes(query));document.getElementById('count').textContent=sessions.length+' project chats';items.replaceChildren();for(const s of visible){const b=document.createElement('button');b.className='chat'+(s.id===selectedId?' selected':'');b.type='button';const name=document.createElement('span');name.className='name';if((s.latest_agent_event_seq||0)>(s.last_read_agent_event_seq||0)){const dot=document.createElement('span');dot.className='unread';dot.textContent='●';name.append(dot)}name.append(document.createTextNode(s.title||'Untitled chat'));const meta=document.createElement('span');meta.className='meta';meta.textContent=[s.backend,s.model].filter(Boolean).join(' · ');b.append(name,meta);b.onclick=()=>{if(busy||s.id===selectedId)return;busy=true;pendingId=s.id;vscode.postMessage({kind:'select',sessionId:s.id})};items.append(b)}}
-    search.oninput=render;document.getElementById('refresh').onclick=()=>vscode.postMessage({kind:'refresh'});window.addEventListener('message',({data})=>{if(data.kind==='sessions'){sessions=data.sessions||[];selectedId=data.selectedId;if(!pendingId||selectedId===pendingId){busy=false;pendingId=''}document.getElementById('error').textContent='';render()}if(data.kind==='error'){busy=false;pendingId='';document.getElementById('error').textContent=data.error}});vscode.postMessage({kind:'ready'});
+    body{font:13px var(--vscode-font-family);color:var(--vscode-foreground);background:var(--vscode-sideBar-background);margin:0;padding:12px}header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}h2{font-size:13px;margin:0}button{font:inherit;cursor:pointer;color:inherit}header button{background:transparent;border:0;border-radius:5px;padding:3px 7px}button:hover{background:var(--vscode-list-hoverBackground)}input{box-sizing:border-box;width:100%;padding:7px 9px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border);border-radius:5px;outline:none}input:focus{border-color:var(--vscode-focusBorder)}#count{font-size:11px;opacity:.65;margin:12px 0 6px}#items{display:flex;flex-direction:column;gap:3px}.row{display:flex;align-items:center;border-radius:6px}.row.selected{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}.chat{min-width:0;flex:1;display:block;width:100%;text-align:left;padding:9px 10px;border:0;border-radius:6px;background:transparent}.chat .name,.chat .meta{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chat .meta{margin-top:4px;font-size:11px;opacity:.65}.unread{color:var(--vscode-notificationsInfoIcon-foreground);margin-right:5px}#menu{position:fixed;z-index:20;min-width:160px;max-height:calc(100vh - 12px);overflow:auto;padding:4px;background:var(--vscode-menu-background);border:1px solid var(--vscode-menu-border);border-radius:6px;box-shadow:0 8px 20px #0007}#menu button{display:block;width:100%;text-align:left;padding:7px;background:transparent;border:0;border-radius:4px}#menu button:hover,#menu button:focus-visible{background:var(--vscode-list-hoverBackground)}#dialog{margin-top:8px;padding:10px;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-focusBorder);border-radius:6px}#dialog[hidden],#menu[hidden]{display:none}#dialog p{margin:0 0 8px}#dialog .actions{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}#dialog button{padding:5px 9px;background:var(--vscode-button-secondaryBackground);border:0;border-radius:4px}#dialog #confirm{background:var(--vscode-button-background)}#error{color:var(--vscode-errorForeground);font-size:11px;margin-top:8px;overflow-wrap:anywhere}
+  </style></head><body><header><h2>${project} · Folio</h2><div><button id="new" title="New chat" aria-label="New chat">＋</button><button id="refresh" title="Refresh chats" aria-label="Refresh chats">↻</button></div></header><input id="search" type="search" placeholder="Search project chats" aria-label="Search project chats"><div id="count"></div><div id="items"></div><div id="menu" hidden></div><form id="dialog" hidden><p id="dialog-title"></p><input id="dialog-input" maxlength="255"><div class="actions"><button id="cancel" type="button">Cancel</button><button id="confirm" type="submit">Save</button></div></form><div id="error" role="status"></div><script nonce="${nonce}">
+    const vscode=acquireVsCodeApi(),items=document.getElementById('items'),search=document.getElementById('search'),menu=document.getElementById('menu'),dialog=document.getElementById('dialog'),field=document.getElementById('dialog-input'),error=document.getElementById('error');let sessions=[],selectedId='',busy=false,pendingId='',pendingAction=null;
+    function request(message){if(busy)return;busy=true;error.textContent='';vscode.postMessage(message)}
+    function openDialog(title,value,action,needsInput){menu.hidden=true;pendingAction=action;document.getElementById('dialog-title').textContent=title;field.hidden=!needsInput;field.value=value||'';document.getElementById('confirm').textContent=action.kind==='delete'?'Delete':'Save';dialog.hidden=false;if(needsInput)field.focus()}
+    function closeDialog(){dialog.hidden=true;pendingAction=null}
+    function openMenu(s,x,y){menu.replaceChildren();const actions=[['Rename chat',()=>openDialog('Rename chat',s.title,{kind:'update',sessionId:s.id,field:'title'},true)],[s.pinned?'Unpin chat':'Pin chat',()=>request({kind:'update',sessionId:s.id,field:'pinned'})],[(s.latest_agent_event_seq||0)>(s.last_read_agent_event_seq||0)?'Mark as read':'Mark as unread',()=>request({kind:'read',sessionId:s.id,unread:!((s.latest_agent_event_seq||0)>(s.last_read_agent_event_seq||0))})],...(!s.archived?[['Fork chat',()=>request({kind:'fork',sessionId:s.id})]]:[]),[s.archived?'Unarchive chat':'Archive chat',()=>request({kind:'update',sessionId:s.id,field:'archived'})],['Delete chat',()=>openDialog('Delete chat and its history: '+s.title+'?',null,{kind:'delete',sessionId:s.id},false)]];for(const [label,run] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{menu.hidden=true;run()};menu.append(b)}menu.hidden=false;menu.style.left=Math.max(6,Math.min(x,window.innerWidth-menu.offsetWidth-6))+'px';menu.style.top=Math.max(6,Math.min(y,window.innerHeight-menu.offsetHeight-6))+'px';menu.querySelector('button')?.focus()}
+    function render(){const query=search.value.trim().toLocaleLowerCase(),visible=sessions.filter(s=>!query||s.title.toLocaleLowerCase().includes(query));document.getElementById('count').textContent=sessions.filter(s=>!s.archived).length+' project chats';items.replaceChildren();for(const s of visible){const row=document.createElement('div');row.className='row'+(s.id===selectedId?' selected':'');const b=document.createElement('button');b.className='chat';b.type='button';const name=document.createElement('span');name.className='name';if((s.latest_agent_event_seq||0)>(s.last_read_agent_event_seq||0)){const dot=document.createElement('span');dot.className='unread';dot.textContent='●';name.append(dot)}name.append(document.createTextNode((s.pinned?'📌 ':'')+(s.title||'Untitled chat')));const meta=document.createElement('span');meta.className='meta';meta.textContent=[s.backend,s.model,s.archived?'Archived':''].filter(Boolean).join(' · ');b.append(name,meta);b.disabled=!!s.archived;b.onclick=()=>{if(busy||s.id===selectedId||s.archived)return;busy=true;pendingId=s.id;vscode.postMessage({kind:'select',sessionId:s.id})};row.oncontextmenu=event=>{event.preventDefault();event.stopPropagation();openMenu(s,event.clientX,event.clientY)};row.append(b);items.append(row)}}
+    document.getElementById('new').onclick=()=>request({kind:'create'});search.oninput=render;document.getElementById('refresh').onclick=()=>request({kind:'refresh'});document.getElementById('cancel').onclick=closeDialog;dialog.onsubmit=e=>{e.preventDefault();if(!pendingAction)return;const action={...pendingAction};if(action.field==='title'){action.value=field.value.trim();if(!action.value){error.textContent='Chat name cannot be empty.';return}}closeDialog();request(action)};document.addEventListener('pointerdown',event=>{if(!menu.hidden&&!menu.contains(event.target))menu.hidden=true});document.addEventListener('keydown',event=>{if(event.key==='Escape')menu.hidden=true});window.addEventListener('message',({data})=>{if(data.kind==='sessions'){sessions=data.sessions||[];selectedId=data.selectedId;if(!pendingId||selectedId===pendingId){busy=false;pendingId=''}error.textContent='';render()}if(data.kind==='error'){busy=false;pendingId='';error.textContent=data.error}});vscode.postMessage({kind:'ready'});
   </script></body></html>`
 }
 
@@ -337,6 +413,7 @@ async function activate(extensionContext) {
   const files = new FolioFileSystem(bridge)
   const agent = new AgentView(bridge, context)
   extensionContext.subscriptions.push(
+    vscode.workspace.registerTextDocumentContentProvider('folio-review', { provideTextDocumentContent: uri => reviewDocuments.get(uri.toString()) || '' }),
     vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true }),
     vscode.window.registerWebviewViewProvider('folio.chats', { resolveWebviewView: view => agent.resolveChatsView(view) }, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.window.registerWebviewViewProvider('folio.chat', agent, { webviewOptions: { retainContextWhenHidden: true } }),

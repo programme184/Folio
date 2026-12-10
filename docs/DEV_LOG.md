@@ -14083,6 +14083,37 @@ chronology and specialized main-chat events remain outside this visual change.
 Availability: local package; not published or deployed.
 ```
 
+## 2026-12-10 — Manage project chats from the IDE
+
+The Code OSS project chat sidebar now creates chats using the selected chat's
+provider and project settings. Its row menu supports rename, pin, read state,
+fork, archive/restore and confirmed deletion. Bridge operations validate that
+the target belongs to the opened project and active server profile.
+
+```text
+Change and expected user behavior: manage project conversations without
+leaving the IDE sidebar; the selected chat and right pane follow changes.
+Source commit / app build / server version: pending commit; local Electron
+directory package; isolated maintained AgentsServer source.
+Test surface: isolated offscreen native Folio and Code OSS windows.
+Actions exercised and observed outcomes: created and renamed a chat; pinned
+it; forked it; archived the fork and observed selection move; restored it
+from the archived row; deleted a different disposable chat after confirmation.
+Server-backed chat list matched.
+Real boundaries exercised; any mocked/stubbed boundaries: packaged desktop,
+local authenticated bridge and isolated AgentsServer; no provider turn needed.
+Focused regression / typecheck / production build: IDE bridge tests,
+TypeScript checking, production build and local directory package passed.
+Remaining limitations or blocked acceptance: provider-specific fork behavior
+depends on the server and provider thread state.
+Availability: local package; not published or deployed.
+```
+
+Follow-up: chat management now opens with a right-click on the chat row,
+without a row-end menu button. In the isolated packaged Code OSS window,
+right-click opened the menu, Rename opened its dialog, and left-click still
+switched chats. The extension script passed Node syntax checking.
+
 Follow-up: the IDE now imports Folio's timeline projector and math delimiter
 normalization. It bundles the same Markdown math and highlighting plugins,
 projects file attachments and specialized system/job rows, and reads media in
@@ -14121,3 +14152,109 @@ for every provider-specific timeline action remain separate work. Only the
 isolated Linux desktop and Codex flow was exercised end to end here.
 Availability: local package; not published or deployed.
 ```
+
+### IDE chat composer wiring (source validation pending)
+
+The IDE chat now obtains model choices through Folio's runtime catalog selection helper and saves the chosen model to the selected chat. Its `@` picker can insert project-root workspace file mentions using the same insertion helper as Folio; dropping a `folio-remote:` editor URI inserts its workspace path. This is source-only work. IDE webview build, Electron TypeScript check and focused IDE chat/bridge tests passed. A real IDE app run and provider turn were not exercised in this environment, so acceptance remains pending; nested workspace file search and complete composer parity remain open.
+
+### IDE composer and text change review follow-up
+
+Source-only: IDE model/reasoning controls now use the shared runtime catalog;
+workspace URI drops recognize additional IDE drag formats, and directory paths
+can be browsed in the file mention picker. Existing recorded text modifications
+open in a native red/green diff with Accept changes and Reject changes controls.
+Reject uses the reviewed file revision and refuses stale content. Added jsdiff
+with its BSD license preserved in packaging. New/deleted/renamed file decisions,
+OS-file upload, durable decisions and provider-native approval remain outside
+this implementation. Electron typecheck, seven focused tests and production
+build passed. Actual IDE interaction and live provider acceptance are pending:
+the computer interaction service exposed no application windows and its browser
+host was unavailable. No installed app was updated and no server was deployed.
+
+### IDE chat reference and model control local update
+
+The composer now has an explicit @Chat picker entry and visible selected-chat
+reference chips; submitting retains validated route metadata. Model selection
+publishes the saved session back to the composer and refreshes reasoning choices.
+Bundled jsdiff into the main entry so a local bridge update does not depend on an
+older installation having the new module. Electron typecheck, eight focused
+IDE tests, extension syntax validation and production build passed. Updated the
+local desktop archive and IDE extension with backup, and compared installed
+extension bytes against the build. Availability: installed locally; not published
+or deployed. Running windows need reopening to load the updated bridge/extension.
+Actual app click/send/model acceptance remains pending because the computer
+interaction service exposed no windows and its browser host was unavailable.
+
+### Shared composer runtime, chat discovery and message quotations
+
+Folio and IDE now call the same next-turn model/reasoning choice function and
+chat search/ranking selector. The IDE consumes the existing runtime update event
+and reports discovery/bridge errors instead of silently presenting only the
+saved model. Both message timelines use one quotation component: quote the
+selection within that message, or the complete message, appending Markdown to
+the existing draft. @Chat continues to carry validated native route metadata;
+quotations are ordinary editable draft text, not substituted provider context.
+Typecheck, 162 targeted tests, extension syntax and production build passed.
+Local desktop archive and IDE extension were updated with backup and byte
+verification. A desktop process predating the installed archive remains running;
+it must be reopened to load the new bridge. Actual app and live-provider
+acceptance remain pending because computer interaction was unavailable.
+Availability: installed locally; no publication or server deployment.
+
+### IDE chat links open in the code editor
+
+IDE Markdown file links now reuse Folio's workspace file/line parser and send
+an authenticated workspace resolution request. The extension opens the resolved
+remote document in the first code editor group and positions the cursor. Bare
+filenames use the existing workspace search; duplicate matches require selection,
+and truncated searches request a full path. Outside-workspace paths are rejected.
+Late responses after a chat switch do not open an editor. Web/mail links retain
+the external-open behavior. Typecheck, 21 focused tests, production build and
+extension syntax checks passed. The local desktop bridge and IDE extension were
+updated with backup and installed-file verification. No server update is needed.
+Actual native clicking/remote-file acceptance remains pending: the computer
+interaction service reported no windows and an unavailable browser host. Reopen
+the desktop and IDE to load the installed code. Availability: installed locally;
+not published or deployed.
+
+### IDE uses the actual Folio chat components
+
+Replaced the independent IDE composer, Markdown/messages, media and activity
+renderers with imports of Folio Timeline, Composer and CodeReview, including
+MediaGrid and MarkdownContent through the shared timeline. The remaining IDE
+code adapts authenticated transport, scoped state, file opening and clipboard.
+The existing diff card now opens the shared red/green review viewer; its shared
+Open in Editor action targets the Code OSS editor. Image paste uses the same
+clipboard staging/upload grant service as desktop; a host context action copies
+image bytes through the native clipboard. Connection-owned upload grants cannot
+be consumed by another IDE client and are revoked on disconnect. Drafts reuse
+the chat-scoped preference store. Native client capability flags are preserved.
+
+Verification: Electron typecheck and production build passed; 478 focused shared
+composer/timeline/review/IDE tests passed, plus an isolated upload-grant lifecycle
+test. The IDE component fixture uses the real shared UI with only virtualization
+substituted for jsdom layout and mocked transport responses. Upload-grant tests
+use an isolated filesystem and fake server client. The final transport adjustment
+was checked again with ten IDE/link/bridge tests. Local desktop archive and active
+IDE extension copies were updated with backup and byte verification. No server
+update, publication or deployment. Actual native image clipboard/paste, real
+server/provider roundtrip, editor clicking and light/narrow layout acceptance
+remain pending: the computer interaction host exposed no windows/browser host.
+Restart Folio and IDE to load the installed bridge and bundle. Broader Team/skill
+and job workflows remain in Folio; no full native-provider parity claim is made.
+
+### IDE selected-answer follow-up
+
+Mounted the existing AnswerFollowUp component in the IDE host, matching Folio's
+selection toolbar. Fixed the shared component to use the existing scoped composer
+append channel so a quote appears in an already nonempty composer and preserves
+uncommitted input. Selection ownership is checked before appending after chat or
+profile changes. No provider request is submitted by this action.
+Verification: Electron typecheck, 292 relevant composer/IDE/follow-up tests,
+a further stale-selection regression and production build passed. Component
+fixtures use shared production UI, mocked transport and jsdom virtualization.
+Updated local IDE assets and desktop renderer with backup and installed-byte
+verification. IDE Reload Window loads the change; no new bridge/server interface
+is required. Native selection/clipboard/focus acceptance remains pending because
+the computer interaction host exposed no windows and its browser host was
+unavailable. Availability: installed locally; not published or deployed.
