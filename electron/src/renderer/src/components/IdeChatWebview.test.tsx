@@ -31,6 +31,7 @@ const postMessage = vi.fn((message: any) => {
     }
   }
   if (message.op === 'pins.list') result = []
+  if (message.op === 'workspace.drop') result = [{ path: 'src/main.ts', kind: 'file' }, { path: 'test fixtures', kind: 'directory' }]
   if (message.op === 'send') result = { session }
   queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'rpc.response', requestId: message.requestId, sessionId: message.sessionId, result } })))
 })
@@ -56,6 +57,26 @@ it('uses the main Composer draft and shared Markdown file navigation', async () 
   await waitFor(() => expect(useAppStore.getState().drafts[session.id]).toBe('Keep this draft'))
   fireEvent.click(await screen.findByText('Replay'))
   expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file.open', reference: expect.objectContaining({ path: 'src/replay.py', line: 42, column: 7 }) }))
+})
+it('appends multiple IDE file and directory drops to the mounted composer draft', async () => {
+  await open()
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.change(editor, { target: { value: 'Inspect these' } })
+  // Code OSS publishes the full selection internally and only one standard URI.
+  // Its webview host may already have prevented the native drop default.
+  const prevent = (event: Event) => event.preventDefault()
+  document.addEventListener('drop', prevent, { capture: true, once: true })
+  fireEvent.drop(editor, { dataTransfer: { types: ['application/vnd.code.uri-list', 'text/uri-list'], files: [], getData: (type: string) => type === 'application/vnd.code.uri-list' ? 'folio-remote:/src/main.ts\r\nfolio-remote:/test%20fixtures' : type === 'text/uri-list' ? 'folio-remote:/src/main.ts' : '' } })
+  await waitFor(() => expect(editor).toHaveValue('Inspect these\n\n@src/main.ts @"test fixtures/"\n'))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'workspace.drop', data: { uris: ['folio-remote:/src/main.ts', 'folio-remote:/test%20fixtures'] } }))
+  expect(editor).toHaveFocus()
+})
+it('uses the shared composer when Code OSS forwards a drop caught by its iframe shield', async () => {
+  await open()
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.change(editor, { target: { value: 'Existing draft' } })
+  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'workspace.drop', uris: ['folio-remote:/src/main.ts', 'folio-remote:/test%20fixtures'] } }))
+  await waitFor(() => expect(editor).toHaveValue('Existing draft\n\n@src/main.ts @"test fixtures/"\n'))
 })
 it('renders the main timeline code-change card and opens the shared review viewer', async () => {
   await open([

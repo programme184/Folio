@@ -14258,3 +14258,39 @@ verification. IDE Reload Window loads the change; no new bridge/server interface
 is required. Native selection/clipboard/focus acceptance remains pending because
 the computer interaction host exposed no windows and its browser host was
 unavailable. Availability: installed locally; not published or deployed.
+
+## IDE workspace file and folder drops
+
+IDE chat now resolves multiple dropped workspace URIs through the existing
+Code OSS filesystem provider, preserving file versus directory references.
+It reuses Folio's workspace mention formatting and scoped mounted-composer
+append channel so existing drafts retain dropped references. Shared composer
+drop events are not processed a second time by the IDE host.
+
+Validation: targeted shared IDE component regression and TypeScript checks
+passed; production build checked separately. Actual IDE drag acceptance remains
+pending because the computer interaction host is unavailable. Mocked transport
+tests do not establish real workspace/server acceptance. No server API change.
+
+Follow-up: Code OSS supplies the full selection through its internal URI-list
+format and only the first item through the standard list. The IDE now prefers
+the full list and processes drops even when the webview host has prevented the
+browser default. The regression uses both formats and a pre-cancelled native
+event.
+
+Native acceptance completed on an isolated Linux Xvfb display using the actual
+Electron app, Code OSS 1.151.0 and authenticated local AgentsServer. System XTest
+mouse input reproduced the failure: Code OSS's iframe drag shield intercepted
+the drop before the renderer. The build now applies a narrowly scoped workbench
+patch to forward workspace URI drops from that shield to Folio Chat. Other
+webviews retain upstream behavior; packaged workbench integrity metadata is
+updated for the custom build.
+
+Exercised the real app's IDE launch button, Explorer file drop, a directory with
+spaces, mixed file/directory multiselect, and repeated drops into an existing
+draft. All references appeared correctly without replacing the draft; workspace
+stat requests reached real server authorization and returned successfully.
+No DOM drop events or mocked server responses were used for this acceptance.
+Host-forwarding regression, renderer regressions, typecheck and production build
+were run. No provider turn was needed or claimed. Availability: local custom
+IDE and extension updated; no server deployment or public release.

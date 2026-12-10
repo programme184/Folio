@@ -265,6 +265,19 @@ class AgentView {
           if (message.sessionId !== this.session.id) throw new Error('The selected chat changed.')
           const allowed = new Set(['renderer.api', 'send', 'revise', 'stop', 'timeline', 'older', 'pins.list', 'media.save', 'entries'])
           try {
+            if (message.op === 'workspace.drop') {
+              const uris = message.data?.uris
+              if (!Array.isArray(uris) || uris.length > 100) throw new Error('Drop at most 100 workspace items.')
+              const result = []
+              for (const raw of uris) {
+                const uri = vscode.Uri.parse(raw)
+                if (uri.scheme !== 'folio-remote' || uri.authority || /(^|\/)\.\.(\/|$)/.test(uri.path)) throw new Error('Drop files from this Folio workspace.')
+                const stat = await vscode.workspace.fs.stat(uri)
+                result.push({ path: relativePath(uri) || '.', kind: stat.type & vscode.FileType.Directory ? 'directory' : 'file' })
+              }
+              view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, result })
+              return
+            }
             if (!allowed.has(message.op)) throw new Error('Unsupported IDE transport operation.')
             const result = await this.bridge.request(message.op, { ...message.data, sessionId: requestSessionId })
             view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, result })

@@ -167,3 +167,15 @@ assistant Markdown shows the same Copy/Follow up toolbar; Follow up uses the
 scoped mounted-composer append channel, retaining existing and uncommitted draft
 text. This host-level component is shared explicitly because it is not part of
 Timeline itself.
+
+Code OSS shields webview iframes during native workbench dragging. The custom
+IDE build uses `electron/scripts/patch-ide-workbench.mjs` to forward workspace
+URI drops caught by that shield only to `folio.chat`. The normal Electron build
+applies this patch to discovered local Linux IDE bundles; when packaging another
+Code OSS bundle, run that script against its `resources/app` directory before
+signing. It verifies the expected upstream implementation and updates product
+checksums. A different upstream implementation fails closed for revalidation.
+The renderer reuses Folio's scoped draft append and workspace mention formatter;
+the extension resolves file/directory types through the actual workspace provider.
+Isolated Linux native acceptance covered files, folders with spaces, mixed
+multiselect and repeat drops with system mouse input and real server transport.

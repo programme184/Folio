@@ -10,6 +10,9 @@ import { ClaudeRuntimeProvider } from '@/components/ClaudeRuntimeContext'
 import { useAppStore, pendingTurnSubmissionAccepted, updateActiveSessions } from '@/store/app-store'
 import { setLocale, t } from '@shared/i18n'
 import { nativeFileRefsFromFiles } from '@/lib/native-files'
+import { appendComposerDraft } from '@/lib/composer-draft-append'
+import { captureWorkspaceScope } from '@/lib/workspace-preferences'
+import { workspaceMentionText, hasWorkspaceDragData } from '@/lib/workspace-file-mentions'
 import { createIdeRendererBridge } from './renderer-bridge'
 import '@/styles.css'
 import 'highlight.js/styles/github-dark.css'
@@ -46,9 +49,23 @@ export function Chat() {
   const [readyId, setReadyId] = useState('')
   const [drop, setDrop] = useState(false)
   const current = useRef('')
+  const appendWorkspaceUris = async (uris, source) => {
+    const state = useAppStore.getState(), id = current.current
+    const scope = captureWorkspaceScope(state)
+    const items = await bridge.rpc('workspace.drop', { uris: [...new Set(uris)] })
+    const now = useAppStore.getState()
+    if (now.selectedSessionId !== id || JSON.stringify(captureWorkspaceScope(now)) !== JSON.stringify(scope)) return
+    if (scope) appendComposerDraft(source, scope, id, items.map(item => workspaceMentionText(item.path, item.kind)).join(' ') + '\n')
+    source.querySelector('.composer textarea')?.focus()
+  }
 
   useEffect(() => {
     const receive = ({ data }) => {
+      if (data.kind === 'workspace.drop' && Array.isArray(data.uris)) {
+        const source = document.querySelector('.ide-shared-chat')
+        if (source) void appendWorkspaceUris(data.uris, source).catch(report)
+        return
+      }
       if (data.kind === 'renderer.event') { bridge.emit(data.name, data.payload); return }
       if (data.kind === 'rpc.response') { bridge.receive(data); return }
       if (data.kind === 'events') {
@@ -88,20 +105,24 @@ export function Chat() {
     return () => { failed(); window.removeEventListener('message', receive); window.removeEventListener('agentsdock:review-diff', reviewDiff); window.removeEventListener('agentsdock:open-workspace-path', openFile); window.removeEventListener('agentsdock:open-agent-file', openFile); window.removeEventListener('agentsdock:focus-composer', focus) }
   }, [])
   const handleDrop = async event => {
-    event.preventDefault(); setDrop(false)
+    if (hasWorkspaceDragData(event.dataTransfer)) { setDrop(false); return }
+    event.preventDefault(); event.stopPropagation(); setDrop(false)
     if (!session) return
+    const source = event.currentTarget
     try {
-      const uri = event.dataTransfer.getData('text/uri-list').split('\n').find(value => value.startsWith('folio-remote:'))
-      if (uri) {
-        const { insertWorkspaceFileMention } = await import('@/lib/workspace-file-mentions')
-        const state = useAppStore.getState(), draft = state.drafts[session.id] || ''
-        state.setDraftForSession(session.id, insertWorkspaceFileMention(draft, draft.length, draft.length, decodeURIComponent(new URL(uri).pathname).replace(/^\/+/, '')).text)
+      const transfer = event.dataTransfer
+      // Code OSS's standard URI list contains only the first item. Its internal
+      // list retains all files and directories from Explorer and editor tabs.
+      const uris = (transfer.getData('application/vnd.code.uri-list') || transfer.getData('text/uri-list')).split(/\r?\n/).map(value => value.trim()).filter(value => value && !value.startsWith('#'))
+      if (!uris.length && transfer.getData('ResourceURLs')) uris.push(...JSON.parse(transfer.getData('ResourceURLs')))
+      if (uris.length) {
+        await appendWorkspaceUris(uris, source)
       } else await useAppStore.getState().attachPathsForSession(session.id, await nativeFileRefsFromFiles(event.dataTransfer.files))
     } catch (error) { report(error) }
   }
   if (!session || readyId !== session.id) return <div className="ide-chat-loading">{error || 'Connecting to Folio…'}</div>
   return <TooltipProvider><ClaudeRuntimeProvider session={session} capability={health?.capabilities?.claude_controls}><CodexRuntimeProvider session={session} capability={health?.capabilities?.codex_controls}>
-    <section className="chat-workspace ide-shared-chat" onDragOver={event => { if (event.dataTransfer.types.includes('Files') || event.dataTransfer.types.includes('text/uri-list')) { event.preventDefault(); setDrop(true) } }} onDrop={handleDrop} onDragLeave={() => setDrop(false)}>
+    <section className="chat-workspace ide-shared-chat" onDragOver={event => { if (Array.from(event.dataTransfer.types).some(type => ['Files', 'text/uri-list', 'application/vnd.code.uri-list', 'ResourceURLs', 'resourceurls'].includes(type))) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setDrop(true) } }} onDrop={handleDrop} onDragLeave={() => setDrop(false)}>
       <header className="chat-header"><strong>{session.title}</strong><button type="button" onClick={() => vscode.postMessage({ kind: 'refresh' })}>↻</button></header>
       {error && <div role="alert" className="ide-chat-error">{error}<button onClick={() => useAppStore.getState().setError(null)}>×</button></div>}
       <div className="ide-shared-timeline"><Timeline sessionId={session.id} /></div>

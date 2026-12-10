@@ -16,7 +16,7 @@
     "build:icon": "../scripts/build_electron_icon.sh",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run && node --test ../scripts/tests/verify_electron_compile_output.test.mjs ../scripts/tests/project_license.test.mjs",
+    "test": "vitest run && node --test scripts/patch-ide-workbench.test.mjs ../scripts/tests/verify_electron_compile_output.test.mjs ../scripts/tests/project_license.test.mjs",
     "test:watch": "vitest",
     "package:mac": "pnpm build:icon && pnpm build && electron-builder --mac zip dmg",
     "package:mas": "pnpm build:icon && pnpm build && electron-builder --mac mas",
