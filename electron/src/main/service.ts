@@ -128,6 +128,7 @@ import type {
   SubagentSnapshot,
   TerminalAction,
   TerminalConnectOptions,
+  TerminalStateEvent,
   TerminalWindowsSnapshot,
   TimelineIndex,
   TimelinePage,
@@ -424,6 +425,7 @@ export interface AppServiceOptions {
 }
 
 export class AppService {
+  private readonly ideObservers = new Set<(name: keyof AppEventMap, payload: AppEventMap[keyof AppEventMap]) => void>()
   private readonly localServerDiscovery: () => Promise<DiscoveredLocalServer[]>
   private localDiscoveryStarted = false
   readonly settings: SettingsStore
@@ -1003,6 +1005,28 @@ export class AppService {
 
   matchesProfileScope(profileId: string, profileGeneration: number): boolean {
     return this.clientAvailable && this.activeProfileId === profileId && this.profileGeneration === profileGeneration
+  }
+
+  observeIdeEvents(listener: (name: keyof AppEventMap, payload: AppEventMap[keyof AppEventMap]) => void): () => void {
+    this.ideObservers.add(listener)
+    return () => { this.ideObservers.delete(listener) }
+  }
+
+  openIdeTerminal(
+    profileId: string,
+    profileGeneration: number,
+    sessionId: string,
+    columns: number,
+    rows: number,
+    onData: (data: string, receipt?: { streamId: string; offset: number }) => void,
+    onState: (state: TerminalStateEvent) => void
+  ): TerminalConnection {
+    const scope = this.requireProfileScope(profileId, profileGeneration)
+    const remoteHost = this.remoteSSHHost(profileId)
+    return scope.client.terminal(sessionId, {
+      columns, rows,
+      ...(remoteHost ? { cwd: null, remoteHost } : { remoteHost: null })
+    }, onData, onState)
   }
 
   /** Main-process-only scope used to fence Team Hub discovery and requests. */
@@ -4189,6 +4213,9 @@ export class AppService {
 
   viewState(expected: WorkspaceProfileScope, sessionId: string): ViewState | null { return this.cache.viewState(this.requireWorkspaceScope(expected).namespace, sessionId) }
   saveViewState(expected: WorkspaceProfileScope, state: ViewState): void { this.cache.putViewState(this.requireWorkspaceScope(expected).namespace, state) }
+  saveClosingViewState(expected: WorkspaceProfileScope, state: ViewState): void {
+    this.cache.putViewState(this.closingWorkspaceNamespace(expected), state)
+  }
 
   private async syncedSideChatOperation(expected: SideQuestionScope, sessionId: string,
     operation: (client: AgentServerClient) => Promise<SyncedSideChat>): Promise<SyncedSideChat> {
@@ -4339,6 +4366,25 @@ export class AppService {
     this.cache.putEvents(scope.namespace, input.sessionId, [revised.event])
     this.applyEventToCaches(scope, revised.event)
     return revised
+  }
+
+  ideChatCapabilities(): { promptRevision: boolean; routeHints: boolean; targetBackends: string[] } {
+    const handoffs = this.health?.capabilities?.cross_chat_handoffs_v1
+    const routes = handoffs?.agent_routes
+    return {
+      promptRevision: this.health?.capabilities?.prompt_revision_v2?.available === true,
+      routeHints: handoffs?.available === true
+        && Number(handoffs.version ?? 1) >= 7
+        && handoffs.actions?.includes('route') === true
+        && handoffs.features?.durable_route_grants === true
+        && handoffs.features?.agent_cross_chat_routes === true
+        && handoffs.features?.agent_ambient_local_handoffs === false
+        && routes?.policy === 'default_deny'
+        && routes?.client_capability === 'agent_cross_chat_routes_v2',
+      targetBackends: Array.isArray(handoffs?.supported_target_backends)
+        ? handoffs.supported_target_backends.filter(backend => typeof backend === 'string')
+        : ['codex', 'claude']
+    }
   }
 
   async providerCommands(sessionId: string, refresh = false): Promise<ProviderCommandsSnapshot> {
@@ -5051,6 +5097,31 @@ export class AppService {
     this.assertCurrentScope(scope)
     this.cache.putFiles(scope.namespace, sessionId, page.files)
     return page
+  }
+
+  /** Bounded, authenticated chunks for the IDE webview's chat media preview. */
+  async ideMediaChunk(sessionId: string, file: AgentFile, offset: number): Promise<{ data: string; total: number; contentType: string }> {
+    requireSessionFile(sessionId, file)
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid media offset.')
+    const maxMediaBytes = PREVIEW_BYTE_LIMIT
+    const chunkBytes = 256 * 1024
+    if (typeof file.size === 'number' && file.size > maxMediaBytes) throw new Error('Media is too large for IDE inline preview.')
+    const scope = this.captureScope()
+    await this.ensureValidatedScope(scope)
+    const request = new Request('https://agentsdock.invalid/ide-media', {
+      headers: { Range: `bytes=${offset}-${offset + chunkBytes - 1}` }
+    })
+    const response = await scope.client.fileRequest(sessionId, file.id, request)
+    const bytes = await readLimitedPreview(response, chunkBytes)
+    this.assertCurrentScope(scope)
+    const range = response.status === 206 ? parseArtifactContentRange(response.headers.get('Content-Range')) : null
+    if (response.status === 206 && (!range || range.start !== offset || range.end - range.start + 1 !== bytes.byteLength)) {
+      throw new Error('Invalid media byte range.')
+    }
+    if (response.status !== 206 && offset !== 0) throw new Error('Media server did not honor the byte range.')
+    const total = range?.total ?? bytes.byteLength
+    if (total > maxMediaBytes) throw new Error('Media is too large for IDE inline preview.')
+    return { data: Buffer.from(bytes).toString('base64'), total, contentType: file.content_type || response.headers.get('Content-Type') || 'application/octet-stream' }
   }
 
   async fileEvent(sessionId: string, fileId: string): Promise<Event | null> {
@@ -5775,6 +5846,14 @@ export class AppService {
   putScopedPreference<T>(expected: WorkspaceProfileScope, key: string, value: T): void {
     this.cache.putPreference(this.requireWorkspaceScope(expected).namespace, key, value)
     if (key === 'selectedSessionId') this.focusedSessionId = typeof value === 'string' ? value : null
+  }
+  /** Save a closing window's local UI state after another window switches profiles. */
+  putClosingScopedPreference<T>(expected: WorkspaceProfileScope, key: string, value: T): void {
+    if (typeof key !== 'string' || key.length > 256 || !(
+      key === 'sidebarScrollTop:v1'
+      || /^(?:draft:|draft-chat-references:|draft-team-references:|workspace-editor:)[^\s]{1,200}$/.test(key)
+    )) throw new Error('This preference cannot be saved during window close.')
+    this.cache.putPreference(this.closingWorkspaceNamespace(expected), key, value)
   }
   async workspacePreviewAvailable(
     expected: WorkspaceProfileScope,
@@ -7028,6 +7107,14 @@ export class AppService {
     return scope
   }
 
+  private closingWorkspaceNamespace(expected: WorkspaceProfileScope): string {
+    if (!expected || typeof expected.profileId !== 'string') throw staleProfileError()
+    if (expected.profileId === this.activeProfileId) return this.requireWorkspaceScope(expected).namespace
+    const profile = this.settings.getProfileMetadata(expected.profileId)
+    if (!profile?.serverIdentity || profile.serverIdentity !== expected.serverIdentity) throw staleProfileError()
+    return profileNamespace(profile)
+  }
+
   private isCurrentScope(scope: ConnectionScope): boolean {
     return this.scope === scope && this.profileGeneration === scope.generation && this.activeProfileId === scope.profileId
   }
@@ -8038,6 +8125,9 @@ export class AppService {
   }
 
   private emit<K extends keyof AppEventMap>(name: K, payload: AppEventMap[K]): void {
+    for (const listener of this.ideObservers) {
+      try { listener(name, payload) } catch { /* IDE observers cannot interrupt the Folio timeline. */ }
+    }
     for (const contents of this.rendererTargets) {
       // Lightweight WebContents fixtures used by the service tests predate
       // Electron's lifecycle helpers; a real target always has isDestroyed().

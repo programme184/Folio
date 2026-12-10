@@ -4,3 +4,5 @@ dist/
 dist-verify/
 dist-*/
 *.log
+ide-extension/chat-webview.bundle.js
+ide-extension/chat-webview.bundle.css

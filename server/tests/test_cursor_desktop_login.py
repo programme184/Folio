@@ -148,6 +148,15 @@ class DesktopLoginTests(unittest.TestCase):
         self.assertEqual(desktop.share_desktop_login(self.env), "absent")
         self.assertFalse(desktop.cli_auth_path(self.env).exists())
 
+    def test_desktop_database_larger_than_one_gib_is_still_shared(self):
+        self.database()
+        path = desktop.desktop_state_path(self.env)
+        os.truncate(path, (1 << 30) + 8192)
+        self.assertGreater(path.stat().st_size, 1 << 30)
+        self.assertEqual(desktop.share_desktop_login(self.env), "shared")
+        saved = json.loads(desktop.cli_auth_path(self.env).read_text())
+        self.assertEqual(saved, {"accessToken": self.access, "refreshToken": self.refresh})
+
     def test_symlink_auth_file_is_not_followed(self):
         self.database()
         outside = self.root / "outside.json"

@@ -460,6 +460,7 @@ interface DraftContext {
 interface DraftFlushEventDetail {
   promises?: Promise<unknown>[]
   waitUntil?: (promise: PromiseLike<unknown> | unknown) => void
+  forClose?: boolean
 }
 
 type InboundDeliveryInterruption = 'stop' | 'send_now'
@@ -1217,13 +1218,15 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
       state.setDraftForSession(contextSessionId, text)
       state.setChatReferencesForSession(contextSessionId, validated.chatReferences)
       state.setTeamReferencesForSession(contextSessionId, validated.teamReferences)
+      const detail = (event as CustomEvent<DraftFlushEventDetail>).detail
+      const closing = detail?.forClose === true
       const persistence = Promise.all([
-        Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), `draft:${contextSessionId}`, text)),
+        Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), `draft:${contextSessionId}`, text, closing)),
         ...(validated.chatReferences.length || referencesDirtyRef.current
-          ? [Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), chatReferencesPreferenceKey(contextSessionId), validated.chatReferences))]
+          ? [Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), chatReferencesPreferenceKey(contextSessionId), validated.chatReferences, closing))]
           : []),
         ...(validated.teamReferences.length || teamReferencesDirtyRef.current
-          ? [Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), teamReferencesPreferenceKey(contextSessionId), validated.teamReferences))]
+          ? [Promise.resolve().then(() => setWorkspacePreference(draftPreferenceScope(context), teamReferencesPreferenceKey(contextSessionId), validated.teamReferences, closing))]
           : []),
         awaitAllClaudePermissionUpdates(),
         awaitAllCodexPermissionUpdates(),
@@ -1234,7 +1237,6 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
         referencesDirtyRef.current = false
         teamReferencesDirtyRef.current = false
       })
-      const detail = (event as CustomEvent<DraftFlushEventDetail>).detail
       if (Array.isArray(detail?.promises)) detail.promises.push(persistence)
       else detail?.waitUntil?.(persistence)
     }

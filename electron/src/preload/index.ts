@@ -241,6 +241,7 @@ const api: AgentsDockAPI = {
     subscribe: (sessionId, after) => ipcRenderer.invoke('timeline:subscribe', sessionId, after),
     unsubscribe: sessionId => ipcRenderer.invoke('timeline:unsubscribe', sessionId),
     saveViewState: (scope, state) => ipcRenderer.invoke('timeline:view-state:save', scope, state),
+    saveClosingViewState: (scope, state) => ipcRenderer.invoke('timeline:view-state:save-closing', scope, state),
     getViewState: (scope, sessionId) => ipcRenderer.invoke('timeline:view-state:get', scope, sessionId)
   },
   diffs: {
@@ -480,7 +481,8 @@ const api: AgentsDockAPI = {
     get: (key, fallback) => ipcRenderer.invoke('preferences:get', key, fallback),
     set: (key, value) => ipcRenderer.invoke('preferences:set', key, value),
     getScoped: (scope, key, fallback) => ipcRenderer.invoke('preferences:get-scoped', scope, key, fallback),
-    setScoped: (scope, key, value) => ipcRenderer.invoke('preferences:set-scoped', scope, key, value)
+    setScoped: (scope, key, value) => ipcRenderer.invoke('preferences:set-scoped', scope, key, value),
+    setClosingScoped: (scope, key, value) => ipcRenderer.invoke('preferences:set-closing-scoped', scope, key, value)
   },
   embeddedPane: {
     notifySelection: payload => ipcRenderer.sendToHost('agentsdock:embedded-pane-selection', payload)
@@ -489,6 +491,7 @@ const api: AgentsDockAPI = {
     issueReportEnvironment: () => ipcRenderer.invoke('native:issue-report-environment'),
     analyticsDisabled: process.env.AGENTSDOCK_DISABLE_ANALYTICS === '1',
     openExternal: url => ipcRenderer.invoke('native:open-external', url),
+    openLocalIde: sessionId => ipcRenderer.invoke('native:open-local-ide', sessionId),
     showItemInFolder: path => ipcRenderer.invoke('native:show-item', path),
     setBadge: count => ipcRenderer.invoke('native:set-badge', count),
     notify: payload => ipcRenderer.invoke('native:notify', payload),
@@ -498,6 +501,7 @@ const api: AgentsDockAPI = {
     readyForNotifications: () => ipcRenderer.invoke('native:notification:ready'),
     readyForSecurePeerInvite: () => ipcRenderer.invoke('native:secure-peer-invite:ready'),
     closeWindow: () => ipcRenderer.invoke('native:close-window'),
+    requestCloseWindow: () => ipcRenderer.invoke('native:request-close-window'),
     minimizeWindow: () => ipcRenderer.invoke('native:minimize-window'),
     toggleMaximizeWindow: () => ipcRenderer.invoke('native:toggle-maximize-window'),
     completeCloseFlush: (requestId, saved) => ipcRenderer.invoke('native:close-flush-complete', requestId, saved),

@@ -1,0 +1,25 @@
+{
+  "name": "folio-agent",
+  "displayName": "Folio Agent",
+  "description": "Folio chat, project files and server terminal for Code OSS",
+  "version": "0.1.0",
+  "publisher": "folio",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished", "onFileSystem:folio-remote", "onView:folio.chats", "onView:folio.chat"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "folio", "title": "Folio Chats", "icon": "icon.svg" }],
+      "secondarySidebar": [{ "id": "folio-chat", "title": "Folio Chat", "icon": "icon.svg" }]
+    },
+    "views": {
+      "folio": [{ "id": "folio.chats", "name": "Project Chats", "type": "webview" }],
+      "folio-chat": [{ "id": "folio.chat", "name": "Chat", "type": "webview" }]
+    },
+    "commands": [
+      { "command": "folio.openTerminal", "title": "Folio: Open Project Terminal" },
+      { "command": "folio.refreshChat", "title": "Folio: Refresh Agent Chat" }
+    ]
+  }
+}

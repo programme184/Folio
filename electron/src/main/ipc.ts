@@ -18,6 +18,7 @@ import { issueReportEnvironment } from './issue-report'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { CanvasPreviewStore } from './canvas-preview'
 import { CodeIntelligenceConnections } from './code-intelligence-connections'
+import { openLocalIdeFolder, openSessionIde } from './ide-launcher'
 
 export interface RegisterIpcOptions {
   language?: Pick<LanguageSettings, 'get' | 'set'>
@@ -352,6 +353,7 @@ export function registerIpc(
   handle('timeline:unsubscribe', sessionId => service.unsubscribeTimeline(sessionId))
   handle('timeline:view-state:get', (scope, sessionId) => service.viewState(scope, sessionId))
   handle('timeline:view-state:save', (scope, state) => service.saveViewState(scope, state))
+  handle('timeline:view-state:save-closing', (scope, state) => service.saveClosingViewState(scope, state))
   handle('diffs:get', (sessionId, runId) => service.codeDiff(sessionId, runId))
 
   handle('turns:send', input => service.sendTurn(input))
@@ -580,6 +582,7 @@ export function registerIpc(
   handle('preferences:set', (key, value) => service.putPreference(key, value))
   handle('preferences:get-scoped', (scope, key, fallback) => service.scopedPreference(scope, key, fallback))
   handle('preferences:set-scoped', (scope, key, value) => service.putScopedPreference(scope, key, value))
+  handle('preferences:set-closing-scoped', (scope, key, value) => service.putClosingScopedPreference(scope, key, value))
 
   handle('native:issue-report-environment', issueReportEnvironment)
   handle('native:open-external', async url => {
@@ -587,6 +590,9 @@ export function registerIpc(
     if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) throw new Error('Unsupported external URL')
     await shell.openExternal(parsed.toString())
   })
+  handle('native:open-local-ide', sessionId => typeof sessionId === 'string' && sessionId
+    ? openSessionIde(service, sessionId)
+    : openLocalIdeFolder())
   handle('native:show-item', path => shell.showItemInFolder(path))
   handle('native:set-badge', count => service.setBadge(count))
   handle('native:notify', payload => service.notify(payload))
@@ -614,6 +620,14 @@ export function registerIpc(
     return window.isMaximized()
   })
   ipcMain.removeHandler('native:close-window')
+  ipcMain.removeHandler('native:request-close-window')
+  ipcMain.handle('native:request-close-window', event => {
+    requireTrustedSender(event, 'native:request-close-window')
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || window.isDestroyed()) return false
+    window.close()
+    return true
+  })
   ipcMain.handle('native:close-window', event => {
     requireTrustedSender(event, 'native:close-window')
     return closeWindowAfterRendererFlush(BrowserWindow.fromWebContents(event.sender))

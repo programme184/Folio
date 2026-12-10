@@ -419,6 +419,7 @@ export interface AgentsDockAPI {
     subscribe(sessionId: string, after: number): Promise<void>
     unsubscribe(sessionId: string): Promise<void>
     saveViewState(scope: WorkspaceProfileScope, state: ViewState): Promise<void>
+    saveClosingViewState(scope: WorkspaceProfileScope, state: ViewState): Promise<void>
     getViewState(scope: WorkspaceProfileScope, sessionId: string): Promise<ViewState | null>
   }
   diffs: {
@@ -668,6 +669,7 @@ export interface AgentsDockAPI {
     set<T>(key: string, value: T): Promise<void>
     getScoped<T>(scope: WorkspaceProfileScope, key: string, fallback: T): Promise<T>
     setScoped<T>(scope: WorkspaceProfileScope, key: string, value: T): Promise<void>
+    setClosingScoped<T>(scope: WorkspaceProfileScope, key: string, value: T): Promise<void>
   }
   embeddedPane?: {
     notifySelection(payload: {
@@ -685,6 +687,7 @@ export interface AgentsDockAPI {
     // don't mint and report a brand-new anonymous install id on every run.
     analyticsDisabled: boolean
     openExternal(url: string): Promise<void>
+    openLocalIde(sessionId?: string): Promise<boolean>
     showItemInFolder(path: string): Promise<void>
     setBadge(count: number): Promise<void>
     notify(payload: ProfileNotificationPayload): Promise<void>
@@ -694,6 +697,7 @@ export interface AgentsDockAPI {
     readyForNotifications(): Promise<boolean>
     readyForSecurePeerInvite(): Promise<boolean>
     closeWindow(): Promise<void>
+    requestCloseWindow(): Promise<boolean>
     minimizeWindow(): Promise<void>
     toggleMaximizeWindow(): Promise<boolean>
     completeCloseFlush(requestId: string, saved?: boolean): Promise<boolean>

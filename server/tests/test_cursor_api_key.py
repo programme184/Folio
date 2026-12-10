@@ -35,7 +35,10 @@ class CursorKeyTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.kwargs["env"]["CURSOR_AUTH_TOKEN"], "")
         self.assertEqual(call.kwargs["env"]["DIRENV_DISABLE"], "1")
         self.assertEqual(call.kwargs["env"]["CURSOR_API_ENDPOINT"], cursor_api_key.ENDPOINT)
+        self.assertIn("api2.cursor.sh", call.kwargs["env"]["NO_PROXY"].split(","))
+        self.assertIn("api2.cursor.sh", call.kwargs["env"]["no_proxy"].split(","))
         self.assertEqual(original["CURSOR_AUTH_TOKEN"], "wrong-account")
+        self.assertNotIn("NO_PROXY", original)
         self.assertNotIn(INPUT["api_key"], repr(call.args))
         self.assertEqual(call.kwargs["prompt"], "")
         self.assertLessEqual(call.kwargs["timeout"], 20)
@@ -85,6 +88,19 @@ class CursorKeyTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(store.cursor_overrides({"backend": "cursor"}), {})
             with self.assertRaises(HTTPException): store.cursor_overrides({**session, "provider_connection_revision": None})
             self.assertEqual(store.redact(session, INPUT["api_key"]), "<api-key>")
+
+    def test_direct_route_keeps_existing_proxy_bypasses(self):
+        env = {
+            "NO_PROXY": "127.0.0.1",
+            "no_proxy": "localhost",
+            "HTTPS_PROXY": "http://127.0.0.1:7890",
+        }
+        cursor_api_key.route_cursor_api_directly(env)
+        self.assertEqual(env["NO_PROXY"].split(","), ["127.0.0.1", "api2.cursor.sh"])
+        self.assertEqual(env["no_proxy"].split(","), ["localhost", "api2.cursor.sh"])
+        self.assertEqual(env["HTTPS_PROXY"], "http://127.0.0.1:7890")
+        cursor_api_key.route_cursor_api_directly(env)
+        self.assertEqual(env["NO_PROXY"].split(",").count("api2.cursor.sh"), 1)
 
     def test_cursor_cannot_be_redirected_to_an_arbitrary_gateway(self):
         for patch_value in [{"base_url": "https://gateway.invalid"}, {"protocol": "responses"}, {"auth_header": "x-api-key"}]:

@@ -22,8 +22,11 @@ export function getWorkspacePreference<T>(scope: WorkspaceProfileScope | null, k
   return window.agentsDock.preferences.get(key, fallback)
 }
 
-export function setWorkspacePreference<T>(scope: WorkspaceProfileScope | null, key: string, value: T): Promise<void> {
+export function setWorkspacePreference<T>(scope: WorkspaceProfileScope | null, key: string, value: T, closing = false): Promise<void> {
   if (scope && typeof window.agentsDock.preferences.setScoped === 'function') {
+    if (closing && typeof window.agentsDock.preferences.setClosingScoped === 'function') {
+      return window.agentsDock.preferences.setClosingScoped(scope, key, value)
+    }
     return window.agentsDock.preferences.setScoped(scope, key, value)
   }
   return window.agentsDock.preferences.set(key, value)

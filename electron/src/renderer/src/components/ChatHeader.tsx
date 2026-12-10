@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Archive, ArchiveRestore, ArrowLeftRight, Check, ChevronRight, Columns2, Columns3, Copy, Folder, GitFork, Grid2X2, LayoutGrid, LoaderCircle, Minus, MoreHorizontal, PanelLeft, PanelRight, PanelRightClose, Pencil, Pin, RefreshCw, Search, Square, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeftRight, Check, ChevronRight, Columns2, Columns3, Copy, Folder, GitFork, Grid2X2, LayoutGrid, LoaderCircle, Minus, MoreHorizontal, PanelLeft, PanelRight, PanelRightClose, Pencil, Pin, RefreshCw, Search, Square, SquareArrowOutUpRight, SquareTerminal, Trash2, X } from 'lucide-react'
 import type { Session } from '@shared/types'
 import { completedPrefixForkAvailable } from '@shared/session-fork'
 import { backendLabel, shortId } from '../lib/format'
@@ -104,10 +104,12 @@ export function ChatHeader({
     window.addEventListener('agentsdock:open-split-chat-menu', open)
     return () => window.removeEventListener('agentsdock:open-split-chat-menu', open)
   }, [onOpenSplit, session?.id])
-  const sidebarButton = !sidebarVisible && onSidebarToggle
-    ? <ShortcutTooltip shortcut="toggleSidebar" label={t('ui.sidebar.showChatList')}><button className="icon-button" aria-label={t('ui.sidebar.showChatList')} onClick={onSidebarToggle}><PanelLeft size={16} /></button></ShortcutTooltip>
-    : null
-  if (!session) return <header className="chat-header empty"><div className="header-actions">{sidebarButton}</div></header>
+  const showChatList = !sidebarVisible && onSidebarToggle
+  const chatListControl = <button type="button" className="icon-button pane-browser-toggle" title={t('ui.sidebar.showChatList')} aria-label={t('ui.sidebar.showChatList')} onClick={showChatList ? onSidebarToggle : onBrowsePane}><PanelLeft size={16} /></button>
+  const chatListButton = showChatList
+    ? <ShortcutTooltip shortcut="toggleSidebar" label={t('ui.sidebar.showChatList')}>{chatListControl}</ShortcutTooltip>
+    : onBrowsePane ? chatListControl : null
+  if (!session) return <header className="chat-header empty"><div className="header-actions">{chatListButton}</div></header>
   const save = () => { const clean = title.trim(); if (clean && clean !== session.title) void useAppStore.getState().updateSession(session.id, { title: clean }) }
   const sessionIdValue = session.session_id || session.codex_thread_id || session.claude_session_id || session.cursor_session_id || session.opencode_session_id || session.gemini_session_id
   const geminiIdentityPending = session.backend === 'gemini' && !sessionIdValue
@@ -159,9 +161,6 @@ export function ChatHeader({
         <small className="chat-session-id" title={geminiIdentityPending ? t('gemini.session.pendingDescription') : sessionIdValue ?? undefined}><span>{!compact && 'session '}{geminiIdentityPending ? t('gemini.session.pending') : shortId(sessionIdValue)}</span>{sessionIdValue && <button type="button" className="session-id-copy" title={sessionIdCopied ? t("ui.ChatHeader.ChatHeader.copied_8d525e5") : t("ui.ChatHeader.ChatHeader.copy_session_8b985e2")} aria-label={sessionIdCopied ? t("ui.ChatHeader.ChatHeader.session_copied_673328f") : t("ui.ChatHeader.ChatHeader.copy_session_8b985e2")} onClick={copySessionId}>{sessionIdCopied ? <Check size={12} /> : <Copy size={12} />}</button>}</small>
       </div>
       <div className="header-actions">
-        {onBrowsePane && <button type="button" className="icon-button pane-browser-toggle"
-          title={t('chatWorkspace.browsePane')} aria-label={t('chatWorkspace.browsePane')}
-          onClick={onBrowsePane}><PanelLeft size={16} /></button>}
         <DropdownMenu.Root open={actionsMenuOpen} onOpenChange={open => {
           setActionsMenuOpen(open)
           if (!open) setSplitMenuRequested(false)
@@ -191,7 +190,7 @@ export function ChatHeader({
           <DropdownMenu.Item className="menu-item" onSelect={() => void useAppStore.getState().updateSession(session.id, { archived: !session.archived })}>{session.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}{session.archived ? t("ui.ChatHeader.ChatHeader.unarchive_chat_54953a7") : t("ui.ChatHeader.ChatHeader.archive_chat_9bd687c")}</DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item danger" onSelect={() => window.dispatchEvent(new CustomEvent('agentsdock:confirm-delete', { detail: session }))}><Trash2 size={14} />{t("ui.ChatHeader.ChatHeader.delete_chat_93291d9")}</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
-        {sidebarButton}
+        {chatListButton}
         <ScheduledJobsPopover session={session} />
         <button type="button" className="icon-button" title={t(workspaceBarVisible ? 'chatWorkspace.hide' : 'chatWorkspace.show')} aria-label={t(workspaceBarVisible ? 'chatWorkspace.hide' : 'chatWorkspace.show')} aria-expanded={workspaceBarVisible} onClick={() => useAppStore.getState().toggleChatWorkspaceBar()}><LayoutGrid size={16} /></button>
         {onSwapPanes && <button className="icon-button" title={t("ui.ChatHeader.ChatHeader.swap_chat_panes_7129f59")} aria-label={t("ui.ChatHeader.ChatHeader.swap_chat_panes_7129f59")} onClick={onSwapPanes}><ArrowLeftRight size={15} /></button>}
@@ -270,14 +269,25 @@ function WorkspaceLayoutControls() {
 export function WindowFrameControls() {
   useLocale()
   const [maximized, setMaximized] = useState(false)
+  const selectedSessionId = useAppStore(state => state.selectedSessionId)
   const darwin = document.documentElement.dataset.platform === 'darwin'
   const run = (action: () => Promise<unknown>) => { void action().catch(() => undefined) }
+  const openLocalIde = (): void => {
+    void window.agentsDock.native.openLocalIde(selectedSessionId ?? undefined).catch(error => {
+      const message = error instanceof Error ? error.message : String(error)
+      useAppStore.getState().setError(message.includes("No handler registered for 'native:open-local-ide'")
+        ? t('native.openLocalIdeRestartRequired')
+        : message)
+    })
+  }
   return <div className="window-frame-controls">
+    <button type="button" className="window-open-local-ide" title={t(selectedSessionId ? 'native.openSessionIde' : 'native.openLocalIde')} aria-label={t(selectedSessionId ? 'native.openSessionIde' : 'native.openLocalIde')}
+      onClick={openLocalIde}><SquareArrowOutUpRight size={15} /></button>
     <WorkspaceLayoutControls />
     {darwin ? null : <>
       <button type="button" aria-label={t('window.minimize')} onClick={() => run(() => window.agentsDock.native.minimizeWindow())}><Minus size={14} /></button>
       <button type="button" aria-label={t(maximized ? 'window.restore' : 'window.maximize')} onClick={() => run(async () => setMaximized(await window.agentsDock.native.toggleMaximizeWindow()))}><Square size={12} /></button>
-      <button type="button" className="window-frame-close" aria-label={t('native.close')} onClick={() => run(() => window.agentsDock.native.closeWindow())}><X size={15} /></button>
+      <button type="button" className="window-frame-close" aria-label={t('native.close')} onClick={() => run(() => window.agentsDock.native.requestCloseWindow())}><X size={15} /></button>
     </>}
   </div>
 }

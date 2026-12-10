@@ -7,6 +7,7 @@ import { appLog } from './logger'
 import { reportStorageError } from './storage-health'
 import { AppService } from './service'
 import { createEditMenu } from './edit-menu'
+import { openLocalIdeFolder } from './ide-launcher'
 import { LanguageSettings } from './language'
 import { localizeNativeMenu } from './native-menu'
 import { t } from '../shared/i18n'
@@ -31,9 +32,11 @@ import {
   folioDesktopNeedsNoSandbox,
   folioLinuxDesktopCommand,
   folioLinuxDesktopEntry,
+  folioLinuxNeedsLaunchShim,
   installElectronLaunchShim,
   installFolioLinuxIcon,
   readSysctl,
+  shouldInstallFolioLinuxDesktopEntry,
   unprivilegedNamespacesFromSysctl
 } from './folio-linux-identity'
 import { permissionAllowed } from './session-permissions'
@@ -58,11 +61,10 @@ app.setPath('userData', resolveUserDataPath(
   app.isPackaged,
   process.env.AGENTSDOCK_USER_DATA
 ))
-installFolioLinuxIdentity(folioWindowIconPath())
-
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  installFolioLinuxIdentity(folioWindowIconPath())
   let mainWindow: BrowserWindow | null = null
   let service: AppService | null = null
   let serverSetup: ServerSetupManager | null = null
@@ -354,13 +356,20 @@ function installFolioLinuxIdentity(iconPath: string | undefined): void {
   if (!iconPath) return
   try {
     const applications = join(app.getPath('home'), '.local', 'share', 'applications')
+    if (!shouldInstallFolioLinuxDesktopEntry(
+      existsSync(join(applications, 'folio.desktop')),
+      app.isPackaged,
+      process.defaultApp === true
+    )) return
     mkdirSync(applications, { recursive: true })
     const namespaces = unprivilegedNamespacesFromSysctl(
       readSysctl('/proc/sys/kernel/apparmor_restrict_unprivileged_userns'),
       readSysctl('/proc/sys/kernel/unprivileged_userns_clone')
     )
     const noSandbox = folioDesktopNeedsNoSandbox(chromeSandboxHelperReady(process.execPath), namespaces)
-    const execPath = noSandbox ? installElectronLaunchShim(process.execPath, app.getAppPath()) : process.execPath
+    const execPath = folioLinuxNeedsLaunchShim(noSandbox, app.isPackaged, process.defaultApp === true)
+      ? installElectronLaunchShim(process.execPath, app.getAppPath())
+      : process.execPath
     const command = folioLinuxDesktopCommand({
       packaged: app.isPackaged,
       execPath,
@@ -657,6 +666,7 @@ function createMenu(window: () => BrowserWindow | null): void {
     { role: 'fileMenu', submenu: [
       { label: t('native.newChat'), accelerator: shortcutAccelerator('newChat'), click: () => send('new-chat') },
       { label: t('native.openWorkspaceFile'), accelerator: shortcutAccelerator('openWorkspaceFile'), click: () => send('open-workspace-file') },
+      { label: t('native.openLocalIde'), click: () => { void openLocalIdeFolder().catch(error => dialog.showErrorBox(t('native.openLocalIde'), errorDetails(error).message)) } },
       { label: t('native.attachFiles'), accelerator: shortcutAccelerator('attachFiles'), click: () => send('attach-files') },
       { type: 'separator' }, { label: t('native.close'), accelerator: shortcutAccelerator('closeSurface'), click: () => send('close-surface') }
     ] },

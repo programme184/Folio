@@ -574,7 +574,7 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
     return true
   }, [])
 
-  const persistView = useCallback((): Promise<void> | null => {
+  const persistView = useCallback((closing = false): Promise<void> | null => {
     // A transient position captured while the opened chat is still settling
     // would be restored on the next open as a "strange landing point".
     if (restoringSavedViewRef.current || openSettlingRef.current) return null
@@ -591,7 +591,9 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
     const current = useAppStore.getState()
     const currentIdentity = current.profiles.find(profile => profile.id === current.activeProfileId)?.serverIdentity ?? null
     return profileId && current.activeProfileId === profileId && current.profileGeneration === profileGeneration && currentIdentity === serverIdentity
-      ? window.agentsDock.timeline.saveViewState({ profileId, profileGeneration, serverIdentity }, state)
+      ? closing
+        ? window.agentsDock.timeline.saveClosingViewState({ profileId, profileGeneration, serverIdentity }, state)
+        : window.agentsDock.timeline.saveViewState({ profileId, profileGeneration, serverIdentity }, state)
       : null
   }, [historicalWindow, profileGeneration, profileId, serverIdentity, sessionId, workspaceKey])
   const scheduleViewSave = useCallback(() => {
@@ -800,6 +802,7 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
     const capture = (event: Event) => {
       const detail = (event as CustomEvent<{
         sessionId?: string
+        forClose?: boolean
         promises?: Promise<unknown>[]
         waitUntil?: (promise: PromiseLike<unknown>) => void
       }>).detail
@@ -807,7 +810,7 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
       if (viewSaveTimer.current) window.clearTimeout(viewSaveTimer.current)
       viewSaveTimer.current = null
       captureVisiblePosition()
-      const persistence = persistView()
+      const persistence = persistView(detail?.forClose === true)
       if (!persistence) return
       if (Array.isArray(detail?.promises)) detail.promises.push(persistence)
       else if (detail?.waitUntil) detail.waitUntil(persistence)

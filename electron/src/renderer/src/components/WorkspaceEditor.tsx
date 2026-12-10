@@ -246,6 +246,7 @@ interface PersistedWorkspaceSnapshot {
 interface DraftFlushEventDetail {
   promises?: Promise<unknown>[]
   waitUntil?: (promise: PromiseLike<unknown> | unknown) => void
+  forClose?: boolean
 }
 
 interface PendingWorkspaceMutation {
@@ -789,7 +790,7 @@ export function WorkspaceEditor({
     return () => { cancelled = true }
   }, [cwd, memoryMatches, preferenceKey, profileScope, session.id])
 
-  const persistWorkspace = useCallback(() => {
+  const persistWorkspace = useCallback((closing = false) => {
     // Empty, unnamed buffers are temporary UI, not files. Keep them visible
     // while editing, but do not resurrect them when this chat is reopened.
     const currentFiles = openFilesRef.current.filter(retainWorkspaceDraft)
@@ -847,7 +848,7 @@ export function WorkspaceEditor({
       && equalPersistedWorkspaceState(previous.state, snapshot.state)
     ) return Promise.resolve()
     lastPersistedWorkspaceRef.current = snapshot
-    return setWorkspacePreference(profileScope, preferenceKey, persisted).catch(error => {
+    return setWorkspacePreference(profileScope, preferenceKey, persisted, closing).catch(error => {
       if (lastPersistedWorkspaceRef.current === snapshot) lastPersistedWorkspaceRef.current = null
       throw error
     })
@@ -872,8 +873,8 @@ export function WorkspaceEditor({
   useEffect(() => {
     const flush = (event: Event) => {
       if (!restored) return
-      const persistence = Promise.resolve().then(persistWorkspace)
       const detail = (event as CustomEvent<DraftFlushEventDetail>).detail
+      const persistence = Promise.resolve().then(() => persistWorkspace(detail?.forClose === true))
       if (Array.isArray(detail?.promises)) detail.promises.push(persistence)
       else detail?.waitUntil?.(persistence)
     }

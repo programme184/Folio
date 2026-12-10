@@ -117,7 +117,7 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
     const identity = serverIdentity
     const preferenceScope = profileId ? { profileId, profileGeneration: generation, serverIdentity: identity } : null
     let mounted = true
-    const persist = () => setWorkspacePreference(preferenceScope, 'sidebarScrollTop:v1', sidebarScrollTop.current)
+    const persist = (closing = false) => setWorkspacePreference(preferenceScope, 'sidebarScrollTop:v1', sidebarScrollTop.current, closing)
     void getWorkspacePreference(preferenceScope, 'sidebarScrollTop:v1', 0).then(value => {
       const current = useAppStore.getState()
       if (!mounted || current.activeProfileId !== profileId || current.profileGeneration !== generation || (current.profiles.find(profile => profile.id === current.activeProfileId)?.serverIdentity ?? null) !== identity || !sessionListRef.current) return
@@ -130,8 +130,9 @@ export function Sidebar({ hidden = false }: { hidden?: boolean }) {
       sidebarScrollTimer.current = null
       const current = useAppStore.getState()
       if (current.activeProfileId !== profileId || current.profileGeneration !== generation || (current.profiles.find(profile => profile.id === current.activeProfileId)?.serverIdentity ?? null) !== identity) return
-      const pending = persist()
-      ;(event as CustomEvent<{ waitUntil?: (value: PromiseLike<unknown>) => void }>).detail?.waitUntil?.(pending)
+      const detail = (event as CustomEvent<{ forClose?: boolean; waitUntil?: (value: PromiseLike<unknown>) => void }>).detail
+      const pending = persist(detail?.forClose === true)
+      detail?.waitUntil?.(pending)
     }
     window.addEventListener('agentsdock:flush-draft', flush)
     return () => {

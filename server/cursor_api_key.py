@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import tempfile
+from urllib.parse import urlparse
 
 from fastapi import HTTPException
 from cursor_agent_client import merge_cursor_grok_composer_models, parse_cursor_models_list
@@ -28,13 +29,36 @@ def overrides(key: str) -> dict[str, str]:
     }
 
 
+def route_cursor_api_directly(env: dict[str, str]) -> dict[str, str]:
+    """Reach the Cursor API without an ambient proxy.
+
+    The CLI sends api2.cursor.sh through HTTPS_PROXY when one is set. A local
+    proxy that is not running makes the process exit before any reply, even
+    when the API host itself is reachable. Keep existing bypasses and add only
+    this endpoint.
+    """
+
+    host = urlparse(ENDPOINT).hostname
+    if host:
+        for name in ("NO_PROXY", "no_proxy"):
+            items = [
+                item.strip()
+                for item in str(env.get(name) or "").split(",")
+                if item.strip()
+            ]
+            if host not in items:
+                items.append(host)
+            env[name] = ",".join(items)
+    return env
+
+
 async def require_isolation(executable: str | None, env: dict) -> None:
     if not executable:
         raise HTTPException(409, "Install Cursor CLI to use a Cursor API key.")
     try:
         with tempfile.TemporaryDirectory(prefix="agentsdock-cursor-version-") as cwd:
             output = await run_isolated_command([executable, "--version"], prompt="", cwd=cwd,
-                env={**env, **overrides("")}, timeout=5)
+                env=route_cursor_api_directly({**env, **overrides("")}), timeout=5)
         match = re.search(r"\b(20\d\d)\.(\d{2})\.(\d{2})\b", output)
         if not match or tuple(map(int, match.groups())) < MIN_VERSION:
             raise ValueError("unsupported build")
@@ -52,7 +76,7 @@ async def catalog(selected: dict, *, executable: str | None, env: dict) -> dict:
         # project tools, or native credential writes. Never reflect CLI stderr.
         with tempfile.TemporaryDirectory(prefix="agentsdock-cursor-key-") as cwd:
             output = await run_isolated_command([executable, "--list-models"], prompt="", cwd=cwd,
-                env={**env, **overrides(selected["api_key"])}, timeout=20)
+                env=route_cursor_api_directly({**env, **overrides(selected["api_key"])}), timeout=20)
         parsed = parse_cursor_models_list(output)
         # Only a real CLI catalog is extended. Empty or rejected output must
         # stay empty so an invalid key is not treated as verified.

@@ -185,6 +185,7 @@ interface WorkspaceTransition {
 }
 
 interface DraftFlushDetail {
+  forClose?: boolean
   pending: Promise<unknown>[]
   promises: Promise<unknown>[]
   waitUntil(promise: PromiseLike<unknown> | unknown): void
@@ -4328,11 +4329,11 @@ function profileEventMatches(
   return payload.profileId === state.activeProfileId && payload.profileGeneration === state.profileGeneration
 }
 
-export async function flushActiveWorkspace(): Promise<void> {
+export async function flushActiveWorkspace(options: { forClose?: boolean } = {}): Promise<void> {
   if (pendingNamespaceAdoption?.blockedReason) throw new Error(pendingNamespaceAdoption.blockedReason)
   const pending: Promise<unknown>[] = []
   const collect = (promise: PromiseLike<unknown> | unknown): void => { pending.push(Promise.resolve(promise)) }
-  const detail: DraftFlushDetail = { pending, promises: pending, waitUntil: collect, add: collect }
+  const detail: DraftFlushDetail = { ...options, pending, promises: pending, waitUntil: collect, add: collect }
   window.dispatchEvent(new CustomEvent<DraftFlushDetail>('agentsdock:flush-draft', { detail }))
   window.dispatchEvent(new CustomEvent<DraftFlushDetail>('agentsdock:capture-timeline', { detail }))
   const results = await Promise.allSettled(pending)

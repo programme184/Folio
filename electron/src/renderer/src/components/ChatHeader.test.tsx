@@ -36,6 +36,7 @@ describe('ChatHeader', () => {
     })
     useAppStore.setState({
       connected: false,
+      error: null,
       chatWorkspaceBarVisible: false,
       health: null,
       activeSessionIds: new Set(),
@@ -83,7 +84,7 @@ describe('ChatHeader', () => {
     render(<WindowFrameControls />)
     const buttons = screen.getAllByRole('button')
     const labels = buttons.map(button => button.getAttribute('aria-label'))
-    expect(labels).toEqual(['1 panes', '2 panes', '3 panes', 'Three columns', '4 panes', 'Minimize', 'Maximize', 'Close'])
+    expect(labels).toEqual(['Open Local Folder in IDE…', '1 panes', '2 panes', '3 panes', 'Three columns', '4 panes', 'Minimize', 'Maximize', 'Close'])
     expect(screen.queryByRole('button', { name: 'Open papers' })).not.toBeInTheDocument()
     const layout = buttons[0].parentElement
     const minimize = screen.getByRole('button', { name: 'Minimize' })
@@ -129,6 +130,74 @@ describe('ChatHeader', () => {
     expect(container.querySelector('.header-actions > :first-child')).toBe(screen.getByRole('button', { name: 'Chat actions' }))
     expect(screen.queryByRole('button', { name: 'Side chat' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Show chat list' })).toBeInTheDocument()
+  })
+
+  it('starts the local IDE from the right window controls', async () => {
+    const openLocalIde = vi.fn().mockResolvedValue(true)
+    Object.defineProperty(window, 'agentsDock', {
+      configurable: true,
+      value: { ...window.agentsDock, native: { openLocalIde } } as unknown as AgentsDockAPI
+    })
+    render(<WindowFrameControls />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Local Folder in IDE…' }))
+    expect(openLocalIde).toHaveBeenCalledOnce()
+  })
+
+  it('routes the frame close button through the native persistence handshake', async () => {
+    const requestCloseWindow = vi.fn().mockResolvedValue(true)
+    const closeWindow = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(window, 'agentsDock', {
+      configurable: true,
+      value: { ...window.agentsDock, native: { requestCloseWindow, closeWindow } } as unknown as AgentsDockAPI
+    })
+    render(<WindowFrameControls />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
+    expect(requestCloseWindow).toHaveBeenCalledOnce()
+    expect(closeWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens the selected chat project and Agent in the IDE', async () => {
+    const openLocalIde = vi.fn().mockResolvedValue(true)
+    useAppStore.setState({ selectedSessionId: 'selected-chat' })
+    Object.defineProperty(window, 'agentsDock', {
+      configurable: true,
+      value: { ...window.agentsDock, native: { openLocalIde } } as unknown as AgentsDockAPI
+    })
+    render(<WindowFrameControls />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Current Project and Agent in IDE…' }))
+    expect(openLocalIde).toHaveBeenCalledWith('selected-chat')
+  })
+
+  it('explains that a stale desktop main process needs a restart', async () => {
+    const openLocalIde = vi.fn().mockRejectedValue(new Error("Error invoking remote method 'native:open-local-ide': Error: No handler registered for 'native:open-local-ide'"))
+    Object.defineProperty(window, 'agentsDock', {
+      configurable: true,
+      value: { ...window.agentsDock, native: { openLocalIde } } as unknown as AgentsDockAPI
+    })
+    render(<WindowFrameControls />)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Local Folder in IDE…' }))
+    await waitFor(() => expect(useAppStore.getState().error).toContain('Restart Folio'))
+  })
+
+  it('merges hidden-sidebar and pane browsing into one chat-list button', async () => {
+    const showSidebar = vi.fn()
+    const browsePane = vi.fn()
+    const session = { id: 'chat', title: 'Chat', backend: 'codex' as const }
+    useAppStore.setState({ sessions: [session], selectedSessionId: session.id })
+    const view = render(<ChatHeader session={session} sidebarVisible={false} onSidebarToggle={showSidebar} onBrowsePane={browsePane} />)
+    expect(screen.getAllByRole('button', { name: 'Show chat list' })).toHaveLength(1)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat list' }))
+    expect(showSidebar).toHaveBeenCalledOnce()
+    expect(browsePane).not.toHaveBeenCalled()
+
+    view.rerender(<ChatHeader session={session} sidebarVisible onSidebarToggle={showSidebar} onBrowsePane={browsePane} />)
+    expect(screen.getAllByRole('button', { name: 'Show chat list' })).toHaveLength(1)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show chat list' }))
+    expect(browsePane).toHaveBeenCalledOnce()
   })
 
   it('does not offer the retired create-digest action in the chat menu', async () => {

@@ -1197,6 +1197,7 @@ describe('App chat workspace identity', () => {
   it('flushes renderer persistence before acknowledging native close or Cmd+Q', async () => {
     let requestClose!: (payload: { requestId: string }) => void
     let finishPersistence!: () => void
+    let closingPreferenceScope = false
     const persistence = new Promise<void>(resolve => { finishPersistence = resolve })
     const eventsOn = vi.fn((name: string, listener: (payload: { requestId: string }) => void) => {
       if (name === 'native:close-request') requestClose = listener
@@ -1204,7 +1205,8 @@ describe('App chat workspace identity', () => {
     })
     window.agentsDock.events.on = eventsOn as AgentsDockAPI['events']['on']
     const collect = (event: Event) => {
-      const detail = (event as CustomEvent<{ waitUntil(value: PromiseLike<unknown>): void }>).detail
+      const detail = (event as CustomEvent<{ forClose?: boolean; waitUntil(value: PromiseLike<unknown>): void }>).detail
+      closingPreferenceScope = detail.forClose === true
       detail.waitUntil(persistence)
     }
     window.addEventListener('agentsdock:flush-draft', collect)
@@ -1214,6 +1216,7 @@ describe('App chat workspace identity', () => {
 
       act(() => requestClose({ requestId: 'native-close-1' }))
       await Promise.resolve()
+      expect(closingPreferenceScope).toBe(true)
       expect(window.agentsDock.native.completeCloseFlush).not.toHaveBeenCalled()
 
       finishPersistence()

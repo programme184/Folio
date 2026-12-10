@@ -3954,6 +3954,32 @@ describe('persistent agent handoff route scope fencing', () => {
   })
 })
 
+describe('closing an inactive profile window', () => {
+  it('saves only local UI state into the original verified namespace', async () => {
+    const { service, settings, cache } = createProfileService({
+      'http://a.test:7850': [fakeClient()],
+      'http://b.test:7850': [fakeClient({ health: async () => ({ ok: true, server_identity: 'server-b' }) })]
+    })
+    settings.setProfileServerIdentity('a', 'server-a')
+    settings.setProfileServerIdentity('b', 'server-b')
+    const oldScope = { profileId: 'a', profileGeneration: 1, serverIdentity: 'server-a' }
+    await service.switchServer('b')
+
+    expect(() => service.putScopedPreference(oldScope, 'draft:chat', 'text')).toThrow('superseded')
+    service.putClosingScopedPreference(oldScope, 'draft:chat', 'text')
+    service.putClosingScopedPreference(oldScope, 'workspace-editor:chat', { openFiles: [] })
+    service.saveClosingViewState(oldScope, { sessionId: 'chat', atBottom: false, updatedAt: 1 })
+    expect(cache.preference('server-a', 'draft:chat', '')).toBe('text')
+    expect(cache.preference('server-a', 'workspace-editor:chat', null)).toEqual({ openFiles: [] })
+    expect(cache.viewState('server-a', 'chat')).toEqual({ sessionId: 'chat', atBottom: false, updatedAt: 1 })
+    expect(cache.preference('server-b', 'draft:chat', '')).toBe('')
+    expect(() => service.putClosingScopedPreference({ ...oldScope, serverIdentity: 'different' }, 'draft:chat', 'wrong')).toThrow('superseded')
+    expect(() => service.saveClosingViewState({ ...oldScope, serverIdentity: 'different' }, { sessionId: 'chat', updatedAt: 2 })).toThrow('superseded')
+    expect(() => service.putClosingScopedPreference({ profileId: 'b', profileGeneration: 1, serverIdentity: 'server-b' }, 'draft:chat', 'stale active')).toThrow('superseded')
+    expect(() => service.putClosingScopedPreference(oldScope, 'selectedSessionId', 'chat')).toThrow('cannot be saved')
+  })
+})
+
 describe('pinned item profile fencing', () => {
   it('rejects a queued mutation from the prior profile before staging it in the active namespace', async () => {
     const oldPut = vi.fn()

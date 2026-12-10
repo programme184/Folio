@@ -31332,6 +31332,11 @@ def cursor_stderr_diagnostic(stderr_bytes: bytes) -> str:
             "Cursor's connection closed before the TLS handshake finished. "
             "Retry the turn."
         )
+    if "failed to reach the cursor api" in folded:
+        return (
+            "Cursor could not reach its API before the turn started. "
+            "Check the server network and any HTTPS proxy, then retry."
+        )
     return (
         "Cursor stderr was omitted from diagnostics because it may quote "
         f"the composed prompt ({len(stderr_bytes)} bytes)."
@@ -70227,6 +70232,9 @@ async def run_cursor_process(
     # Last overlay: a saved key cannot inherit an auth-token override, write
     # the shared CLI credential store, or be redirected by project direnv.
     env.update(PROVIDER_CONNECTION_STORE.cursor_overrides(sess))
+    if env.get("CURSOR_API_KEY"):
+        from cursor_api_key import route_cursor_api_directly
+        route_cursor_api_directly(env)
     cursor_dir = os.path.dirname(os.path.abspath(cursor_bin))
     if cursor_dir and cursor_dir not in env.get("PATH", "").split(os.pathsep):
         env["PATH"] = cursor_dir + os.pathsep + env.get("PATH", "")

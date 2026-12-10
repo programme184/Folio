@@ -12,7 +12,7 @@
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
-    "build": "electron-vite build && node ../scripts/verify_electron_compile_output.mjs .",
+    "build": "node scripts/build-ide-chat.mjs && electron-vite build && node ../scripts/verify_electron_compile_output.mjs .",
     "build:icon": "../scripts/build_electron_icon.sh",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
@@ -48,6 +48,7 @@
       "!**/{test,tests,__tests__,docs,examples}/**"
     ],
     "extraResources": [
+      { "from": "ide-extension", "to": "folio-ide-extension" },
       { "from": "../LICENSE", "to": "licenses/AgentsDock-LICENSE" },
       { "from": "../NOTICE", "to": "licenses/AgentsDock-NOTICE" },
       { "from": "node_modules/typescript/LICENSE.txt", "to": "licenses/TypeScript-LICENSE.txt" },

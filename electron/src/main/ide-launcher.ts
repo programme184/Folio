@@ -1,0 +1,160 @@
+import { app, dialog } from 'electron'
+import { spawn } from 'node:child_process'
+import { cp, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { existsSync } from 'node:fs'
+import type { AppService } from './service'
+import { startIdeBridge } from './ide-bridge-server'
+import {
+  chromeSandboxHelperReady,
+  folioDesktopNeedsNoSandbox,
+  readSysctl,
+  unprivilegedNamespacesFromSysctl
+} from './folio-linux-identity'
+
+/** The IDE process keeps its own profile; it never receives Folio credentials. */
+export function ideLaunchArguments(userData: string, extensions: string, folder: string): string[] {
+  return ['--new-window', '--user-data-dir', userData, '--extensions-dir', extensions, folder]
+}
+
+export function ideLinuxSandboxArgs(args: string[], platform: NodeJS.Platform, helperReady: boolean, namespaces: boolean): string[] {
+  return platform === 'linux' && folioDesktopNeedsNoSandbox(helperReady, namespaces) ? ['--no-sandbox', ...args] : args
+}
+
+async function resolveIdeExecutable(): Promise<string | null> {
+  const binary = process.platform === 'win32' ? 'Code - OSS.exe' : 'code-oss'
+  const localBuild = [
+    ...[0, 1, 2, 3].map(depth => join(app.getAppPath(), ...Array(depth).fill('..'), 'dist', 'Folio-IDE-Code-OSS', binary)),
+    join(dirname(process.execPath), 'Folio-IDE-Code-OSS', binary)
+  ].find(existsSync)
+  const selected = process.env.FOLIO_IDE_EXECUTABLE || localBuild || (await dialog.showOpenDialog({
+    title: 'Select Code OSS executable', properties: process.platform === 'darwin' ? ['openFile', 'openDirectory'] : ['openFile']
+  })).filePaths[0]
+  if (!selected) return null
+  let executable = selected
+  if (process.platform === 'darwin' && selected.endsWith('.app')) {
+    const macos = join(selected, 'Contents', 'MacOS')
+    const entries = await readdir(macos)
+    if (entries.length !== 1) throw new Error('The selected IDE app has no unambiguous executable.')
+    executable = join(macos, entries[0])
+  }
+  const file = await stat(executable)
+  if (!file.isFile()) throw new Error('The selected IDE executable is not a file.')
+  return executable
+}
+
+function bundledExtensionSource(): string {
+  const source = [
+    join(process.resourcesPath, 'folio-ide-extension'),
+    ...[0, 1, 2, 3].map(depth => join(app.getAppPath(), ...Array(depth).fill('..'), 'ide-extension'))
+  ].find(path => existsSync(join(path, 'package.json')))
+  if (!source) throw new Error('The Folio IDE extension is missing from this desktop build.')
+  return source
+}
+
+export async function prepareIdeProfile(extensionSource: string, extensions: string, userData: string, withAgent: boolean): Promise<void> {
+  const themeSource = join(extensionSource, 'vendor', 'one-dark-pro')
+  if (!existsSync(join(themeSource, 'package.json')) || !existsSync(join(themeSource, 'LICENSE.txt'))) {
+    throw new Error('The One Dark Pro theme is missing from this desktop build.')
+  }
+  await mkdir(extensions, { recursive: true })
+  await cp(themeSource, join(extensions, 'zhuangtongfa.material-theme-3.20.7'), { recursive: true, force: true })
+  if (withAgent) await cp(extensionSource, join(extensions, 'folio.folio-agent-0.1.0'), { recursive: true, force: true })
+  const userSettings = join(userData, 'User', 'settings.json')
+  if (!existsSync(userSettings)) {
+    await mkdir(join(userData, 'User'), { recursive: true })
+    await writeFile(userSettings, JSON.stringify({
+      'chat.disableAIFeatures': true,
+      'workbench.startupEditor': 'none',
+      'workbench.colorTheme': 'One Dark Pro',
+      'workbench.secondarySideBar.defaultVisibility': withAgent ? 'visible' : 'hidden'
+    }, null, 2), { flag: 'wx', mode: 0o600 }).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error })
+  }
+}
+
+async function launchIde(executable: string, args: string[], root: string, extraEnv: Record<string, string> = {}): Promise<void> {
+  const sourceRoot = dirname(dirname(dirname(executable)))
+  const developmentBuild = dirname(executable).endsWith(join('.build', 'electron'))
+    && existsSync(join(sourceRoot, 'package.json'))
+  const environment = { ...process.env }
+  const launchArgs = ideLinuxSandboxArgs(
+    args,
+    process.platform,
+    chromeSandboxHelperReady(executable),
+    unprivilegedNamespacesFromSysctl(
+      readSysctl('/proc/sys/kernel/apparmor_restrict_unprivileged_userns'),
+      readSysctl('/proc/sys/kernel/unprivileged_userns_clone')
+    )
+  )
+  for (const key of Object.keys(environment)) {
+    if (/^(AGENTSDOCK_|ZENITHDOCK_|ZENITHBOT_)/.test(key) || /TOKEN|API_KEY|SECRET|PASSWORD|CREDENTIAL/i.test(key)) delete environment[key]
+  }
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(executable, developmentBuild ? [sourceRoot, ...launchArgs] : launchArgs, {
+      cwd: developmentBuild ? sourceRoot : undefined,
+      env: developmentBuild ? { ...environment, ...extraEnv, NODE_ENV: 'development', VSCODE_DEV: '1', VSCODE_CLI: '1', VSCODE_PORTABLE: root } : { ...environment, ...extraEnv },
+      detached: true, stdio: 'ignore'
+    })
+    const started = setTimeout(() => { child.unref(); resolve() }, 1500)
+    child.once('error', error => { clearTimeout(started); reject(error) })
+    child.once('exit', (code, signal) => {
+      clearTimeout(started)
+      if (code === 0) resolve()
+      else reject(new Error(`The IDE exited before opening (${signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`}).`))
+    })
+  })
+}
+
+export async function openLocalIdeFolder(): Promise<boolean> {
+  const executable = await resolveIdeExecutable()
+  if (!executable) return false
+
+  const folder = (await dialog.showOpenDialog({ title: 'Open local folder in IDE', properties: ['openDirectory'] })).filePaths[0]
+  if (!folder) return false
+  const directory = await stat(folder)
+  if (!directory.isDirectory()) throw new Error('The selected IDE folder is not a directory.')
+
+  const root = join(app.getPath('userData'), 'code-oss')
+  const userData = join(root, 'user-data')
+  const extensions = join(root, 'extensions')
+  await prepareIdeProfile(bundledExtensionSource(), extensions, userData, false)
+  const args = ideLaunchArguments(userData, extensions, folder)
+  await launchIde(executable, args, root)
+  return true
+}
+
+export async function openSessionIde(service: AppService, sessionId: string): Promise<boolean> {
+  const scope = service.teamHubServerScope()
+  const session = (await service.listSessions()).find(item => item.id === sessionId)
+  if (!session) throw new Error('This chat is no longer on the selected server.')
+  if (!session.cwd) throw new Error('Choose a project directory for this chat before opening the IDE.')
+  const executable = await resolveIdeExecutable()
+  if (!executable) return false
+  if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) throw new Error('The selected server changed. Open the IDE from the current chat again.')
+  const extensionSource = bundledExtensionSource()
+  const bridge = await startIdeBridge(service, session)
+  let launched = false
+  try {
+    const root = join(app.getPath('userData'), 'code-oss', bridge.profileId, session.id, bridge.instanceId)
+    const extensions = join(root, 'extensions')
+    const userData = join(root, 'user-data')
+    await prepareIdeProfile(extensionSource, extensions, userData, true)
+    const args = [bridge.reused ? '--reuse-window' : '--new-window', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, '--folder-uri=folio-remote:/']
+    const testDebugPort = Number(process.env.FOLIO_IDE_TEST_CDP_PORT)
+    if (Number.isSafeInteger(testDebugPort) && testDebugPort >= 1024 && testDebugPort <= 65535) {
+      args.unshift('--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${testDebugPort}`)
+    }
+    if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) {
+      bridge.close()
+      throw new Error('The selected server changed. Open the IDE from the current chat again.')
+    }
+    await launchIde(executable, args, root, {
+      FOLIO_IDE_BRIDGE_ADDRESS: bridge.address,
+      FOLIO_IDE_BRIDGE_SECRET: bridge.secret
+    })
+    launched = true
+    return true
+  } finally {
+    if (!launched && !bridge.reused) bridge.close()
+  }
+}

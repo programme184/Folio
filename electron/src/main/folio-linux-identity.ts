@@ -95,6 +95,20 @@ Categories=Office;
 `
 }
 
+/** A development launch must not replace the installed Folio menu command. */
+export function shouldInstallFolioLinuxDesktopEntry(
+  entryExists: boolean,
+  packaged: boolean,
+  defaultApp: boolean
+): boolean {
+  return !entryExists || (packaged && !defaultApp)
+}
+
+/** Packaged executables already know their app path; never rename them into a dev shim. */
+export function folioLinuxNeedsLaunchShim(noSandbox: boolean, packaged: boolean, defaultApp: boolean): boolean {
+  return noSandbox && (!packaged || defaultApp)
+}
+
 /**
  * Desktop shells cannot resolve an image nested inside Electron's app.asar.
  * Copy it to a normal per-user icon path before referencing it from the

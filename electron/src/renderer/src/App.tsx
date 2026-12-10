@@ -577,7 +577,7 @@ function AppWorkspace() {
       if (current.chatWorkspaces.length > 1) { void current.closeChatWorkspace(current.activeChatWorkspaceId); return }
       if (closingWindowRef.current) return
       closingWindowRef.current = true
-      void flushActiveWorkspace()
+      void flushActiveWorkspace({ forClose: true })
         .then(() => window.agentsDock.native.closeWindow())
         .catch(() => { useAppStore.getState().setError(t('storage.closeFailed')) })
         .finally(() => { closingWindowRef.current = false })
@@ -589,7 +589,7 @@ function AppWorkspace() {
     void (async () => {
       let saved = false
       try {
-        await flushActiveWorkspace()
+        await flushActiveWorkspace({ forClose: true })
         saved = true
       } catch (error) {
         useAppStore.getState().setError(t('storage.closeFailed'))

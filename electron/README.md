@@ -342,6 +342,29 @@ verification status.
 
 ## Code references and IntelliSense
 
+The top-right IDE button opens a separate Code OSS window. With a selected
+chat that has a project directory, it opens that chat's AgentsServer workspace,
+Folio project chats on the left, the selected conversation in the right
+secondary sidebar, and a project terminal through Folio's authenticated desktop
+connection. The IDE uses the bundled One Dark Pro theme. Chat switching in
+the IDE stays within its opened project; open another project from Folio.
+The IDE chat supports prompt editing, message pinning, `@Chat` route hints and
+reply-through-Agent actions on cross-chat entries. These actions use Folio's
+authenticated connection to the selected server.
+Without a selected chat the button offers a local folder chooser. A
+source-built Linux Code OSS binary at
+`../dist/Folio-IDE-Code-OSS/code-oss` is discovered automatically during local
+development; set `FOLIO_IDE_EXECUTABLE` to use another executable. Code OSS
+keeps its own user data and extensions under Folio's application data directory.
+The remote filesystem currently supports UTF-8 text and revision-checked saves;
+binary files, remote language servers, debugging and full extension-host behavior
+are still pending. The chat header has one **Show chat list** control: when the
+sidebar is hidden it reveals the sidebar, and in a visible multi-pane layout
+it opens the current pane's session browser.
+
+The local Linux directory package can place `Folio-IDE-Code-OSS` beside the
+Folio executable. That sibling directory is also discovered automatically.
+
 The composer's **Files and symbols** button opens **Files** and **Symbols** search
 within the selected chat's working directory on its connected server. Select a
 file or symbol, optionally adjust its line range, and attach it to the draft.

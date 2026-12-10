@@ -343,6 +343,8 @@ assert os.environ['CURSOR_AUTH_TOKEN'] == ''
 assert os.environ['AGENT_CLI_CREDENTIAL_STORE'] == 'memory'
 assert os.environ['CURSOR_API_ENDPOINT'] == 'https://api2.cursor.sh'
 assert os.environ['DIRENV_DISABLE'] == '1'
+assert 'api2.cursor.sh' in os.environ.get('NO_PROXY', '').split(',')
+assert 'api2.cursor.sh' in os.environ.get('no_proxy', '').split(',')
 assert 'synthetic-cursor-key' not in repr(sys.argv)
 cwd = os.getcwd()'''))
         self.session["_cursor_executable"] = str(script)
@@ -1667,6 +1669,23 @@ sys.exit(1)
         error = next(event for event in events if event["type"] == "error")
         self.assertIn("TLS handshake", error["message"])
         self.assertNotIn(secret, json.dumps(events))
+        self.assertNotIn("stderr was omitted", error["message"])
+
+    async def test_unreachable_api_names_the_failure_without_proxy_details(self) -> None:
+        secret = "PROXY-SENTINEL-http://user:password@127.0.0.1:7890/"
+        events = await self._run_script(
+            f'''#!/usr/bin/env python3
+import sys
+sys.stderr.write("\\x1b[31m\\u2717 Failed to reach the Cursor API. Check that your proxy ({secret}) is reachable.\\x1b[0m\\n")
+sys.stderr.flush()
+sys.exit(1)
+''',
+            run_id="run-api-unreachable",
+        )
+        error = next(event for event in events if event["type"] == "error")
+        self.assertIn("could not reach its API", error["message"])
+        self.assertNotIn(secret, json.dumps(events))
+        self.assertNotIn("127.0.0.1", error["message"])
         self.assertNotIn("stderr was omitted", error["message"])
 
     async def test_envelope_tool_id_recovers_empty_top_level_id(self) -> None:

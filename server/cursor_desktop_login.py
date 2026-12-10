@@ -24,7 +24,11 @@ from fastapi.responses import JSONResponse
 _ISSUER = "https://authentication.cursor.sh"
 _ACCESS_KEY = "cursorAuth/accessToken"
 _REFRESH_KEY = "cursorAuth/refreshToken"
-_MAX_DB_BYTES = 1 << 30
+# Cursor's IDE database is queried for two keys, not slurped. A 1 GiB cap
+# rejected real Linux installs whose state.vscdb had grown with editor history.
+_MAX_DB_BYTES = 32 << 30
+_SQLITE_MAGIC = b"SQLite format 3\x00"
+_SQLITE_TIMEOUT_SECONDS = 15.0
 _MAX_CLI_BYTES = 65536
 _MAX_TOKEN_CHARS = 8192
 IMPORT_MAX_BODY_BYTES = _MAX_CLI_BYTES
@@ -85,6 +89,17 @@ def _owned_regular(path: Path, *, max_size: int) -> bool:
     return True
 
 
+def _sqlite_database(path: Path) -> bool:
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return False
+    try:
+        return os.read(descriptor, 16) == _SQLITE_MAGIC
+    finally:
+        os.close(descriptor)
+
+
 def _stored_secret(value: object) -> bool:
     return (
         isinstance(value, str)
@@ -139,10 +154,12 @@ def _cli_document(path: Path) -> dict | None:
 
 
 def _desktop_tokens(path: Path) -> tuple[str, str] | None:
-    if not _owned_regular(path, max_size=_MAX_DB_BYTES):
+    if not _owned_regular(path, max_size=_MAX_DB_BYTES) or not _sqlite_database(path):
         return None
     absolute = path if path.is_absolute() else path.absolute()
-    connection = sqlite3.connect(f"{absolute.as_uri()}?mode=ro", uri=True, timeout=1.0)
+    connection = sqlite3.connect(
+        f"{absolute.as_uri()}?mode=ro", uri=True, timeout=_SQLITE_TIMEOUT_SECONDS
+    )
     try:
         connection.execute("PRAGMA query_only=ON")
         rows = connection.execute(

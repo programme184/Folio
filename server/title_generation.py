@@ -252,8 +252,9 @@ def cursor_profile(root: Path, original_env: dict) -> tuple[Path, dict]:
                'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy', 'CURSOR_API_KEY', 'CURSOR_API_ENDPOINT'}
     env = {k: v for k, v in original_env.items() if k in allowed}
     if original_env.get('AGENT_CLI_CREDENTIAL_STORE') == 'memory' and env.get('CURSOR_API_KEY'):
-        from cursor_api_key import overrides
+        from cursor_api_key import overrides, route_cursor_api_directly
         env.update(overrides(env['CURSOR_API_KEY']))
+        route_cursor_api_directly(env)
     env.update(HOME=str(home), USERPROFILE=str(home), CURSOR_CONFIG_DIR=str(config),
                CURSOR_DATA_DIR=str(root / 'data'), XDG_CONFIG_HOME=str(home / '.config'),
                XDG_DATA_HOME=str(root / 'data'), XDG_CACHE_HOME=str(root / 'cache'),

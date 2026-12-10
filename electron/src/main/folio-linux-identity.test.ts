@@ -7,15 +7,30 @@ import {
   folioDesktopNeedsNoSandbox,
   folioLinuxDesktopCommand,
   folioLinuxDesktopEntry,
+  folioLinuxNeedsLaunchShim,
   installElectronLaunchShim,
   installFolioLinuxIcon,
   sandboxHelperIsReady,
+  shouldInstallFolioLinuxDesktopEntry,
   unprivilegedNamespacesFromSysctl
 } from './folio-linux-identity'
 
 const file = (uid: number, mode: number) => ({ uid, mode, isFile: () => true })
 
 describe('Folio linux launcher', () => {
+  it('keeps an installed menu command when a development or second app instance starts', () => {
+    expect(shouldInstallFolioLinuxDesktopEntry(false, false, true)).toBe(true)
+    expect(shouldInstallFolioLinuxDesktopEntry(true, false, true)).toBe(false)
+    expect(shouldInstallFolioLinuxDesktopEntry(true, true, true)).toBe(false)
+    expect(shouldInstallFolioLinuxDesktopEntry(true, true, false)).toBe(true)
+  })
+
+  it('never rewrites a packaged executable into a development launch shim', () => {
+    expect(folioLinuxNeedsLaunchShim(true, true, false)).toBe(false)
+    expect(folioLinuxNeedsLaunchShim(true, false, true)).toBe(true)
+    expect(folioLinuxNeedsLaunchShim(true, true, true)).toBe(true)
+    expect(folioLinuxNeedsLaunchShim(false, false, true)).toBe(false)
+  })
   it('detects a secure Linux password store without overriding an explicit backend', () => {
     const switches = new Map<string, string>()
     const commandLine = {

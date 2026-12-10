@@ -1,5 +1,170 @@
 # Public development log
 
+## 2026-12-09 — Folio chats beside the Code OSS editor
+
+- The IDE now shows chats from its opened project in the left sidebar and the
+  selected conversation in the right secondary sidebar. Selecting another chat
+  updates the timeline and composer while keeping drafts separate. Conversation
+  rows show authored messages and collapsible tool activity instead of raw
+  lifecycle event numbers.
+- One Dark Pro 3.20.7 is bundled as a separately licensed Code OSS extension
+  and selected for new Folio IDE windows.
+
+```text
+Change and expected user behavior: choose a Folio project chat on the left, read and send that chat on the right while editing code in the center, with One Dark Pro active.
+Source commit / app build / server version: pending commit; local Electron 1.0.12-beta.8 Linux directory package with Code OSS 1.151.0; isolated AgentsServer source instance using the existing APIs.
+Test surface: isolated offscreen packaged Folio and Code OSS on Linux.
+Actions exercised and observed outcomes: clicked the Folio IDE button; observed left project-chat list and right conversation; selected a second chat and sent a real Codex turn; the reply appeared in that chat and in the server timeline; switching back and forth retained an unsent per-chat draft. The IDE workbench reported the One Dark Pro theme and its editor background.
+Real boundaries exercised; any mocked/stubbed boundaries: Folio renderer, IPC, authenticated local bridge, Code OSS webviews and extension host, AgentsServer HTTP/WebSocket, and live Codex provider; no mocked app or provider in the end-to-end check.
+Focused regression / typecheck / production build: chat projection tests, IDE project list and launcher tests (including local-folder theme installation), Electron typecheck, production build, and local Linux directory packaging passed.
+Remaining limitations or blocked acceptance: the list is limited to the opened project to keep workspace ownership correct. The local-folder profile/theme files were verified, but its native folder chooser was not exercised in this offscreen run. Full provider-native conversation rendering and other broad Cursor-style IDE capabilities remain separate work.
+Availability: local package installed through the Folio desktop launcher; no public release or server deployment.
+```
+
+## 2026-12-09 — Preserve drafts when closing an inactive server window
+
+- A window on server A can now save its local draft, workspace editor state,
+  sidebar position and timeline position while another window has switched the
+  desktop connection to server B. The close-only write verifies A's saved
+  server identity and accepts only local UI keys; ordinary scoped requests
+  remain fenced to the active profile.
+- The Linux window-frame Close button now requests the native close handshake
+  so it waits for renderer persistence, matching a window-manager close.
+- A stale development process that lacked the IDE IPC handler was exited. A
+  development launch no longer replaces an installed Folio desktop entry, and
+  a packaged Linux app no longer renames its executable into a development
+  launch shim. The bundled Code OSS launcher selects `--no-sandbox` only when
+  the host has neither a working sandbox helper nor usable user namespaces.
+
+```text
+Change and expected user behavior: close a chat window after another window switches servers, then reopen the original server and recover the unsent draft; the top-right Close control follows the same persistence path.
+Source commit / app build / server version: pending commit; local Electron 1.0.12-beta.8 production build and Linux directory package; two isolated AgentsServer instances using the existing APIs for close testing.
+Test surface: isolated offscreen packaged desktop with two real windows and servers; isolated visible packaged desktop for IDE launch; local installed desktop launcher.
+Actions exercised and observed outcomes: switched window B to another server while A kept an unsent draft; native window-manager close saved A's latest draft and reopening A restored it. Repeated with the top-right Close button; A's latest draft survived and did not appear in B's cache. Clicked Folio's IDE button in the repackaged app: Code OSS opened a remote workspace and activated the Folio extension. Confirmed the package executable and desktop entry stayed intact, then reopened the original desktop profile with the packaged app.
+Real boundaries exercised; any mocked/stubbed boundaries: actual renderer, preload, IPC, local SQLite persistence, window close handshake, and two authenticated server profiles; no mocked app/server in the end-to-end check. No provider turn was needed for this local persistence correction.
+Focused regression / typecheck / production build: targeted main and renderer regressions, 510 affected component tests, TypeScript check, production build and Linux directory packaging passed. A broad service test run has two failing runtime-catalog call-count assertions outside the changed close/launcher paths; focused close and launcher regressions passed.
+Remaining limitations or blocked acceptance: this fixes close-time local state persistence and IDE startup on the tested Linux host; it does not complete the broader Cursor-style IDE capability list. The visible IDE test used an existing server profile; no new provider turn was sent from that IDE window.
+Availability: rebuilt package installed at the normal local Folio desktop launcher; no public release or server deployment.
+```
+
+## 2026-12-09 — Cursor API chats bypass a dead local proxy
+
+- A custom Cursor API turn exited immediately with no assistant reply when
+  `HTTPS_PROXY` pointed at a local proxy that was not accepting connections.
+  The API host itself was reachable directly. Key-backed Cursor launches now
+  bypass ambient proxies for that host, and an unreachable API is reported
+  without quoting proxy details or the prompt.
+
+```text
+Change and expected user behavior: a Cursor custom-API chat replies instead of stopping with no assistant text when a local HTTPS proxy is down but the API host is reachable.
+Source commit / app build / server version: pending commit; server source only. The running remote server is unchanged until an authorized deploy.
+Test surface: focused server unit tests.
+Actions exercised and observed outcomes: reproduced the CLI's proxy-unreachable stderr length and sentence locally with a dummy key; confirmed a direct request to the API host succeeds from the server.
+Real boundaries exercised; any mocked/stubbed boundaries: CLI startup and API reachability were observed on the live host. The code fix is covered by unit tests and has not been deployed or exercised as a Folio send.
+Focused regression / typecheck / production build: 9 Cursor API-key and Cursor run tests passed. No production build.
+Remaining limitations or blocked acceptance: live Folio send on the remote server still uses the previously deployed build.
+Availability: source change only; no public release or server deployment.
+```
+
+## 2026-12-09 — Local IDE preview entry and stale-process diagnosis
+
+- A running development main process predated `native:open-local-ide`, while
+  the renderer already displayed the IDE button. The local packaged app has
+  the handler. A separate desktop entry now opens that package with an isolated
+  copy of the existing desktop profile for hands-on testing.
+- A native close request to the old process preserved two windows because its
+  workspace flush rejected a stale server-profile scope. Those windows were
+  left running; no forced termination or production-server update was made.
+
+```text
+Change and expected user behavior: use the local Folio IDE preview entry to test the top-right IDE button without the stale development process intercepting it.
+Source commit / app build / server version: pending commit; local Electron 1.0.12-beta.8 directory package with Code OSS 1.151.0; server unchanged.
+Test surface: isolated offscreen packaged app with a copied profile; separate visible packaged app on the local desktop.
+Actions exercised and observed outcomes: package restored saved server profiles and Chinese locale; a real renderer-to-main IPC call reached the IDE handler and returned the expected unknown-chat error, rather than a missing-handler error. The visible preview window opened alongside the old development windows.
+Real boundaries exercised; any mocked/stubbed boundaries: packaged renderer, preload, main IPC and profile persistence were real; no mock for the handler. This check did not send a provider turn or click the IDE button in the visible preview window.
+Focused regression / typecheck / production build: previous IDE focused tests, typecheck and production build passed; no source code changed in this diagnosis.
+Remaining limitations or blocked acceptance: old development windows still contain the stale main process, and their close flush can fail after a server-profile switch. The separate preview is the testing surface; this does not establish full Cursor feature parity.
+Availability: local desktop preview only; no public release or server deployment.
+```
+
+## 2026-12-09 — Session-bound Code OSS integration (in progress)
+
+- The top-right IDE button now opens the selected chat's project in a separate
+  Code OSS window. The bundled Folio extension supplies that chat's Agent
+  timeline and composer, a UTF-8 workspace file provider with revision-checked
+  saves, and an AgentsServer project terminal. Folio retains server credentials;
+  switching server profiles disconnects the scoped IDE bridge.
+- The earlier local-folder option remains available when no chat is selected.
+  One chat-list control serves the left sidebar and pane session picker.
+
+```text
+Change and expected user behavior: open the current chat in a separate IDE, edit its server files, send Agent turns and run project terminal commands without changing the Folio chat.
+Source commit / app build / server version: pending commit; local Electron 1.0.12-beta.8 production build and Linux directory package; isolated AgentsServer using the existing workspace, timeline and terminal APIs.
+Test surface: isolated offscreen desktop and packaged Linux app, Code OSS 1.151.0, disposable AgentsServer project and live Codex provider.
+Actions exercised and observed outcomes: clicked the Folio IDE button; created, edited, saved and renamed a remote text file; a stale revision save reported conflict and preserved the newer server file; sent two Agent turns in the same session and received both replies; stopped a running tool turn (server recorded stopped=true) and sent a successful follow-up; ran a terminal command that created a server-side file; switched to another server profile and observed bridge disconnection. The packaged app opened the IDE and displayed server files; its bundled extension activated.
+Real boundaries exercised; any mocked/stubbed boundaries: actual renderer, IPC, local socket, AgentsServer HTTP/WebSocket, file storage and provider turn; no mocked server/provider in these checks. Display was offscreen. The system folder chooser for the optional local-folder path did not appear in this environment.
+Focused regression / typecheck / production build: 39 focused tests, Electron typecheck, extension syntax check and production compilation passed. Local Linux directory package built with Code OSS and the extension.
+Remaining limitations or blocked acceptance: Agent presentation does not yet match every provider's native thinking, tool, interruption and retention behavior. Filesystem is UTF-8 text only; delete confirmation could not be completed on the offscreen display; complete watch, cross-directory move, remote extension host, language tools, debugger and Cursor-style change review remain pending. No claim of complete Cursor parity or public release readiness.
+Availability: source and isolated local Linux directory package only; existing server API is sufficient, so no production server update or public release was performed.
+```
+
+## 2026-12-09 — Local Code OSS launch entry (in progress)
+
+- Folio's top-right window control and File menu can launch a separately selected Code OSS
+  executable on a user-selected local folder, with an isolated IDE profile. The label says
+  "local folder" because remote AgentsServer workspaces are not wired yet.
+- The two similar chat-header session controls are one **Show chat list**
+  button. With the sidebar hidden it reveals the sidebar; with the sidebar
+  visible in a multi-pane layout it opens that pane's session browser.
+- When a development renderer updates ahead of its still-running desktop main
+  process, the IDE button now asks for an app restart instead of displaying a
+  raw missing-IPC-handler error.
+- Code OSS 1.151.0 dependencies and source compiled from pinned upstream
+  revision `2db3061a722685fa020b841c4c7089d389f93400`; a local Linux
+  application directory was built and launched offscreen.
+
+```text
+Change and expected user behavior: the top-right IDE control launches a separate Code OSS window for an explicitly chosen local directory. One chat-list control chooses the appropriate global or pane list.
+Source commit / app build / server version: source worktree; Folio Electron production compilation passed; Code OSS 1.151.0 development build; server unchanged.
+Test surface: isolated offscreen Code OSS launch; built Folio window; locally packaged Linux Folio window; focused tests.
+Actions exercised and observed outcomes: the packaged Code OSS app opened offscreen. A real built Folio window's top-right IDE button automatically found the local IDE build, triggered IPC and launched its process on a disposable folder; Code OSS persisted that folder as its workspace. In both the built and locally packaged Folio windows, hiding the sidebar left exactly one Show chat list button, which restored the sidebar. The locally packaged window displayed the top-right IDE button.
+Real boundaries exercised; any mocked/stubbed boundaries: Folio renderer, IPC, main-process launcher, Code OSS process and workspace persistence were real. Only the native folder chooser's result was supplied by the isolated test harness because the chooser did not appear on the offscreen display. An isolated AgentsServer was started and health-checked, but the IDE has no remote transport yet.
+Focused regression / typecheck / production build: 36 focused tests, Electron typecheck, production compile and local Linux directory packaging passed.
+Remaining limitations or blocked acceptance: native folder chooser click-through and the packaged IDE launch remain unverified. A second isolated offscreen attempt with a window manager still did not expose the system chooser. Agent panel, remote filesystem/terminal/extension host, cross-window chat bridge, completion and change review are not implemented. The local launch entry is not accepted as the requested Cursor-style IDE workflow, so no server deployment was performed.
+Availability: local Linux desktop directory with Code OSS beside it; no release published or deployed.
+```
+
+## 2026-11-30 — Restore Cursor CLI on Synria
+
+- Cursor CLI 2026.11.22-e9042b2 is installed for the Synria server user, with
+  `agent` and `cursor-agent` on that user's private PATH.
+- Sharing the desktop Cursor login into a missing CLI `auth.json` no longer
+  stops at a 1 GiB `state.vscdb`. The server now queries a regular SQLite
+  desktop database up to 32 GiB and waits long enough for that lookup.
+
+```text
+Change and expected user behavior: Recheck CLIs on the connected Synria
+server shows Cursor installed and authenticated; new Cursor chats can use
+the CLI login.
+Source commit / app build / server version: this source commit applied onto
+the running Synria 1.0.12-beta.3 worker and Folio instance; desktop package
+unchanged.
+Test surface: focused desktop-login unit tests; live Synria CLI status and
+authenticated runtime catalog.
+Actions exercised and observed outcomes: 13 desktop-login tests passed,
+including a sparse database larger than 1 GiB. After sharing the desktop
+session, both Synria catalogs reported Cursor ready with native credentials.
+Real boundaries exercised; any mocked/stubbed boundaries: CLI install, login
+share, status, and catalog refresh were live; no Folio click-through or live
+Cursor turn was sent.
+Focused regression / typecheck / production build: tests.test_cursor_desktop_login
+passed under uv Python 3.13.
+Remaining limitations or blocked acceptance: live Folio Cursor send was not
+clicked; the running Python processes still hold the previous module until a
+separately authorized restart.
+Availability: source updated and applied on Synria; not published.
+```
+
 ## 2026-11-26 — Prepare Folio 1.0.12-beta.8
 
 - Stamp the accepted multi-workspace mutation fix as a paired Folio desktop
@@ -13890,4 +14055,69 @@ reload this build before the menu can change; comparison with 100.111.162.22
 was unavailable from this machine.
 Availability: source pushed to the personal remote; not deployed to a remote
 server by this change.
+```
+
+## 2026-12-09 — Match Folio chat presentation inside the IDE
+
+The Code OSS chat sidebar now follows Folio's message and composer layout.
+It renders Markdown/GFM with the desktop's React Markdown stack, places user
+messages in green right-aligned bubbles, displays Agent answers without a
+card, and keeps activity expandable. The webview bundle is built locally and
+included in the desktop package.
+
+```text
+Change and expected user behavior: IDE chat presents the selected Folio chat
+with the same core message hierarchy and a bottom composer at narrow widths.
+Source commit / app build / server version: pending commit; local Electron
+1.0.12-beta.8 directory package; isolated maintained AgentsServer source.
+Test surface: isolated native Folio and Code OSS windows with disposable chats.
+Actions exercised and observed outcomes: opened IDE from Folio, viewed history,
+sent a real Codex request, observed its Markdown heading and inline code in the
+IDE, switched chats and restored the unsent draft in the original chat.
+Real boundaries exercised; any mocked/stubbed boundaries: packaged desktop,
+local bridge, isolated server, and live Codex provider; no mocked response.
+Focused regression / typecheck / production build: IDE chat webview tests,
+TypeScript checking, production build, and local directory package passed.
+Remaining limitations or blocked acceptance: exact provider-native thinking
+chronology and specialized main-chat events remain outside this visual change.
+Availability: local package; not published or deployed.
+```
+
+Follow-up: the IDE now imports Folio's timeline projector and math delimiter
+normalization. It bundles the same Markdown math and highlighting plugins,
+projects file attachments and specialized system/job rows, and reads media in
+bounded authenticated chunks scoped to the selected chat. In an isolated
+offscreen packaged app, a real uploaded PNG loaded in the IDE preview, its
+preview dialog opened, and a live Codex answer rendered a KaTeX display
+equation. Focused IDE/Markdown tests and TypeScript checking passed. The
+desktop was rebuilt and packaged locally; no server deployment was needed.
+The IDE still has separate compact row components, so full native provider
+activity and all main-app actions on specialized rows require further parity
+work before claiming exact equivalence.
+
+## 2026-12-09 — Add IDE chat actions
+
+The Code OSS chat now supports editing a prior prompt, choosing an `@Chat`
+route, replying through the Agent from a cross-chat entry, and pinning or
+unpinning messages. The socket bridge checks the selected chat, profile,
+prompt event and route markers before forwarding actions.
+
+```text
+Change and expected user behavior: common Folio chat actions are available
+from the IDE sidebar while the current chat and draft remain scoped.
+Source commit / app build / server version: pending commit; local Electron
+1.0.12-beta.8 directory package; isolated maintained AgentsServer source.
+Test surface: isolated offscreen native Folio and Code OSS windows.
+Actions exercised and observed outcomes: opened IDE from Folio, sent a real
+Codex prompt, edited it and received the revised answer; selected a second
+chat via @Chat and completed a two-way Agent exchange; used the cross-chat
+reply button; pinned and unpinned a message. Switching chats retained drafts.
+Real boundaries exercised; any mocked/stubbed boundaries: packaged desktop,
+authenticated local bridge, isolated AgentsServer and live Codex provider.
+Focused regression / typecheck / production build: IDE webview and bridge
+tests, TypeScript checking, production build and local directory package passed.
+Remaining limitations or blocked acceptance: job management and exact parity
+for every provider-specific timeline action remain separate work. Only the
+isolated Linux desktop and Codex flow was exercised end to end here.
+Availability: local package; not published or deployed.
 ```
