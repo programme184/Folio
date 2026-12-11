@@ -1,0 +1,13 @@
+[package]
+name = "agentsdock-journal-scan"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_agentsdock_journal_scan"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "=0.27.1", features = ["abi3-py310", "extension-module"] }
+serde_json = "1"

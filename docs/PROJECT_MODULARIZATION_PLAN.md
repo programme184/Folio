@@ -1,12 +1,13 @@
 # v1.0.0-dev modularization and Python-to-Rust migration plan
 
-Status: architecture plan only. The target is a Rust-owned AgentsServer:
+Status: migration in progress. The target is a Rust-owned AgentsServer:
 HTTP/WebSocket API, application logic, persistence, scheduling, workspace,
 security and Team Hub. Python remains temporarily where a provider integration
 has no verified Rust replacement, with an explicit removal gate. Electron and
-the website remain in their current languages. This plan does not change the
-app/server version, runtime, packaging or deployment. Mobile needs a separate
-task.
+the website remain in their current languages. No app/server version, package
+or deployed server has changed. Mobile needs a separate task. The initial Rust
+journal scanner is available only behind a local opt-in; packaged and real-app
+acceptance are pending.
 
 ## 1. What is concentrated today
 
@@ -87,6 +88,7 @@ server/
       updates/                     # signed metadata, update handoff
       api/                         # HTTP/WebSocket routing and serialization
       storage/                     # SQLite, JSONL, migrations, transactions
+      journal_scan/                # first native slice; moves under storage
     tests/                         # wire, state and process-boundary suites
   python_bridge/
     claude/                        # isolated Claude Agent SDK worker
@@ -164,7 +166,7 @@ Python-free while this worker is required.
 | --- | --- | --- |
 | 0 — baseline | Inventory routes, IPC, WebSocket frames, errors, settings, SQLite/JSONL formats, install/update paths and provider lifecycle; capture real workload. | Golden wire/state fixtures and p50/p95/p99, CPU, RSS, startup/recovery baseline |
 | 1 — Rust foundation | Add workspace, versioned contracts, tracing/error model, build targets, isolated harness and reversible Python↔Rust boundary. | Reproducible macOS Apple silicon and supported Linux builds; no runtime behavior change |
-| 2 — journal vertical slice | Implement the full `transcript_reader.py` contract in Rust: limits, cancellation, raw hashes, truncation and append fencing; integrate behind current reader API. | Differential fixture/property/fault tests, real HTTP/WebSocket history journey and measured gain with identical result digest |
+| 2 — journal vertical slice | Move bounded projection and validation to Rust behind the current reader API; then move raw receipts and source fencing after their ownership contract is captured. | Differential fixture/property/fault tests, real HTTP/WebSocket history journey and measured gain with identical result digest |
 | 3 — chat/storage authority | Move session ledger, receipts, queue, history projection and SQLite transaction ownership; keep files and cursors unchanged. | Concurrent send/cancel/restart/import checks and tested rollback over unchanged state |
 | 4 — Rust API shell | Move health, diagnostics and bounded reads first, then chat mutations and streams. Rust takes listener only when supported routes and lifecycle are covered. | Exact URL/auth/status/error/frame parity through production desktop transport |
 | 5 — execution/providers | Move admission, turn ownership, process control and verified native provider adapters; keep Claude SDK in supervised bridge until replacement gate passes. | Separate live Codex and Claude parity for thinking, live updates, chronology and interruption retention |
@@ -180,6 +182,12 @@ installations are verified. Use one authoritative state writer; no dual-write
 without a proved reconciliation design. If Claude has no verified Rust
 equivalent, retain the minimal Python worker and report that boundary rather
 than weakening provider behavior to reach a Python-free label.
+
+Current progress: the Rust workspace and opt-in journal record parser exist.
+The Python facade still owns record count, cursor, raw-byte hashing and caller
+file-identity checks. Linux Rust builds, focused Python tests and isolated
+server import tests have passed. Cross-platform packaging, the actual built
+app journey and provider parity remain open, so phases 1–2 have not exited.
 
 ## 5. Bridge, compatibility and rollback
 

@@ -14654,3 +14654,22 @@ gates, real-app and native-provider acceptance, and whole-journey performance
 measurement. Claude Agent SDK remains a narrow Python worker until an
 equivalent Rust integration is verified. Availability: plan only; no runtime,
 build, release, installation or deployment changed.
+
+### Opt-in Rust journal scanner on v1.0.0-dev
+
+Added a Rust workspace and bounded JSONL record parser with a Python facade
+switch (`AGENTSDOCK_RUST_JOURNAL_SCAN=1`). The default server path remains the
+Python reader. The facade retains record-count checks, cursor/receipt objects
+and raw-byte hashing; callers retain file-identity checks. The Rust parser
+validates and projects complete records with cancellation, time, structure and
+retained-memory budgets.
+
+Verification: Linux Rust test, Clippy and release library build; 18 existing
+reader tests plus 3 differential tests with the native extension; 10 large
+transcript import tests and 41 local-session import tests with native scanning.
+Five thousand generated/malformed records matched the Python result or error.
+On a synthetic 20,000-record, 6.8 MB scan, the same result digest had median
+times of 0.642 s (Python) and 0.140 s (Rust extension) over five runs. This
+measures scanner throughput only. The built desktop app, real provider journey,
+macOS build, signed packaging and upgrade path were not exercised. Availability:
+source-only opt-in; no installation, release or deployment.

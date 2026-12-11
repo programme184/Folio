@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import codecs
 import json
+import os
 import re
 import time
 from dataclasses import dataclass
@@ -292,6 +293,15 @@ def jsonl_records(stream: BinaryIO, *, end: int, project=True, strict=False,
     Native Claude recovery can explicitly accept NUL-only padding lines. They
     provide no event or ownership evidence, but retain their exact raw receipt.
     """
+    if os.environ.get('AGENTSDOCK_RUST_JOURNAL_SCAN') == '1':
+        yield from _rust_jsonl_records(
+            stream, end=end, project=project, strict=strict,
+            require_newline=require_newline, max_records=max_records,
+            deadline=deadline, cancelled=cancelled,
+            max_retained_bytes=max_retained_bytes,
+            retained_fields=retained_fields, max_nodes=max_nodes,
+            max_depth=max_depth, allow_nul_padding=allow_nul_padding)
+        return
     # Externally supplied deadlines can belong to a larger operation. Do not
     # invent a duration for them; the caller can provide its own timeout detail.
     budget_seconds = SCAN_SECONDS if deadline is None else None
@@ -342,4 +352,41 @@ def jsonl_records(stream: BinaryIO, *, end: int, project=True, strict=False,
                         deadline, cancelled, count, budget_seconds)
         if strict and not isinstance(value, dict) and not nul_padding:
             raise ValueError('transcript object expected')
+        yield value if isinstance(value, dict) else None, stop, raw
+
+
+def _rust_jsonl_records(stream: BinaryIO, *, end: int, project: bool, strict: bool,
+                        require_newline: bool, max_records: int, deadline: float | None,
+                        cancelled: Callable[[], bool] | None, max_retained_bytes: int,
+                        retained_fields, max_nodes: int | None, max_depth: int | None,
+                        allow_nul_padding: bool):
+    # Opt-in until the native module is included in the signed server package
+    # and the real-app acceptance gate passes. A missing module fails visibly.
+    import _agentsdock_journal_scan as native
+
+    budget_seconds = SCAN_SECONDS if deadline is None else None
+    deadline = time.monotonic() + SCAN_SECONDS if deadline is None else deadline
+    node_limit = MAX_NODES if max_nodes == -1 else max_nodes
+    depth_limit = MAX_DEPTH if max_depth is None else max_depth
+    count = 0
+    while stream.tell() < end:
+        count += 1
+        start = stream.tell()
+        if count > max_records:
+            raise TranscriptBudgetExceeded(
+                'Transcript scan exceeds the record-count limit: '
+                f'observed at least {count:,} records; limit {max_records:,}. '
+                'This counts JSONL records, not chat messages.').at_record(count, start)
+        try:
+            projected, stop, complete, blank, malformed = native.scan_record(
+                stream, end, time.monotonic, deadline, budget_seconds,
+                cancelled, project, strict, require_newline, allow_nul_padding,
+                max_retained_bytes, set(retained_fields) if retained_fields is not None else None,
+                node_limit, depth_limit, MAX_KEY_BYTES, MAX_SCALAR_BYTES,
+                CHUNK_BYTES)
+        except native.BudgetExceeded as error:
+            raise TranscriptBudgetExceeded(str(error)).at_record(count, start) from error
+        value = json.loads(projected) if projected is not None else None
+        raw = RawRecord(stream, start, stop, complete, blank, malformed,
+                        deadline, cancelled, count, budget_seconds)
         yield value if isinstance(value, dict) else None, stop, raw
