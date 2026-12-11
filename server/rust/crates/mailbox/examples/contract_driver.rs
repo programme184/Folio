@@ -182,7 +182,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let stdin = io::stdin();
     let mut stdout = io::stdout().lock();
     for line in stdin.lock().lines() {
-        let request: Value = serde_json::from_str(&line?)?;
+        let request: Value = agentsdock_contracts::json::parse(&line?)?;
         let response = match dispatch(&connection, &request) {
             Ok(value) => json!({"ok":value}),
             Err(error) => {

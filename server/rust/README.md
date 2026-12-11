@@ -11,6 +11,7 @@
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
+| `sessions` | Session projection, ordering, unread/backend/title mutation rules | Rust; host observations supplied as data |
 | `cross_chat` | Envelope/exchange ledger, additive migration, transaction ownership and recovery metadata | Rust/Rusqlite |
 | `mailbox` | Passive SQLite messages, bounded snapshots/receipts, wake fences | Rust/Rusqlite; no Python callbacks |
 | `api` | Native HTTP assembly and strict operational realm | Rust/Axum |
@@ -176,8 +177,8 @@ requests with a ten-second upper bound, retaining ownership until exit.
 `api` owns transport/authentication composition; `agentsd` owns configuration,
 listener and lifecycle wiring; feature application logic remains in feature
 crates. The independent process does not proxy to the Python main service.
-Session APIs, SQLite, provider execution and the rest of the migration remain
-pending; this executable is not an accepted replacement for the installed
+Session APIs, full persistence ownership, provider execution and the rest of
+the migration remain pending; this executable is not an accepted replacement for the installed
 server. Real desktop acceptance awaits actual feature cutovers.
 
 The source distribution uses Maturin's Git generator, scoped to this Rust
@@ -263,3 +264,36 @@ HTTP traffic and client reconnection after server restart, then stops only its
 owned process groups. It prints the temporary evidence directory. It never
 launches an installed app or takes over an existing service. The seed helper
 refuses an unmarked/non-disposable state directory.
+
+## Session domain migration
+
+`AGENTSDOCK_RUST_SESSIONS=1` opts into native public-session projection,
+ordering/reordering, unread/read cursors, backend ownership fences and automatic
+title adoption rules. Separate modules own scalar compatibility, identity,
+ordering, titles and projection. The bridge transfers selected existing Python
+values by reference and applies native mutation patches to existing records.
+The native borrowed wire serializer is available for future HTTP handlers;
+the independent listener does not yet serve session routes.
+
+Provider observations, session load/create/update/delete, the registry, async
+locks, coalesced saves, SDK execution and publication remain in the Python host.
+This is a partial domain migration, not a completed SessionStore replacement.
+Unicode case folding matches the tested Python 3.12 / Unicode 15 baseline.
+Other runtime Unicode versions, malformed/nonfinite ordering metadata and
+configured integer digit limits require further compatibility acceptance before
+registry cutover. The switch defaults off; explicit opt-in never falls back.
+
+A strict syntax-directed JSON codec preserves literal Serde private sentinel
+keys as objects while retaining arbitrary-size number tokens. Both metadata
+and cross-chat bridge entry points use it; callers must not deserialize
+untrusted generic values through Serde's arbitrary-precision private protocol.
+
+The isolated source-built desktop exercised manual unread, opening a chat to
+clear unread, actual drag reorder and state retained after server restart,
+with native session rules and native cross-chat SQL enabled. No provider turn
+ran. Reproduce with the existing harness and `--session-model`. Native-provider
+parity, signed upgrade/rollback and complete Rust HTTP acceptance remain open.
+
+The same-contract projection benchmark in `benchmarks/session_model` measured
+the mixed Python/Rust bridge slower than the Python baseline. Keep it opt-in;
+these measurements cannot establish standalone Rust service performance.

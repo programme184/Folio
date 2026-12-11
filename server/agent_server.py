@@ -102928,5 +102928,10 @@ def uvicorn_graceful_shutdown_seconds() -> int:
     return max(1, int(configured_uvicorn_graceful_shutdown_seconds()))
 
 
+if os.environ.get("AGENTSDOCK_RUST_SESSIONS") == "1":
+    from native_sessions import install as install_native_sessions
+    install_native_sessions(globals())
+
+
 if __name__ == "__main__":
     raise SystemExit(main())

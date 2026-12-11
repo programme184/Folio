@@ -1,5 +1,6 @@
 //! Registered API inventory shared by migration tests and feature ownership.
 //! This is a route contract, not a declaration of implemented Rust handlers.
+pub mod json;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize, PartialEq, Eq, Hash)]

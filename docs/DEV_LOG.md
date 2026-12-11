@@ -14913,3 +14913,33 @@ Python versus 0.000013 s native for the ordinary tail, and 0.043456 s versus
 0.038458 s for a 2 MiB record followed by 30,000 malformed rows. Both backends
 returned the same sequences and source digests. These are recovery timings,
 not a claim of whole-server or user-visible latency improvement.
+
+
+### Native session domain rules (development source)
+
+Split session projection, ordering, unread/backend mutation and automatic-title
+policy into a Rust feature crate with an opt-in compatibility adapter. Existing
+record identity, selected payload references and save/publication ownership are
+preserved. Added strict arbitrary-precision JSON decoding which distinguishes
+literal private protocol keys from numbers.
+
+An isolated source-built offscreen desktop exercised manual unread, opening a
+chat to clear unread, drag reorder, inbox read/delete and server restart over
+its authenticated transport. Synthetic mail suppressed all provider wakes.
+Session registry lifecycle, standalone public API, SDK content parity, supported
+installer upgrades and rollback remain unaccepted. No release or deployment.
+
+A 2,000-record same-contract projection benchmark (five warmed iterations)
+measured summary medians of 0.012631 s Python and 0.018818 s mixed Rust bridge;
+detail medians were 0.014685 s and 0.024945 s. Provider fact construction is
+included, but HTTP, persistence, encoding and provider turns are excluded.
+The bridge remains default-off; no whole-service speed improvement is claimed.
+
+The source-distribution wheel was installed into a disposable environment and
+passed 82 session-domain tests and 495 combined native regression tests. The
+isolated desktop journey was repeated
+against that installed wheel, including explicit post-restart order/read-state
+assertions and client WebSocket reconnection. Python rollback passed 225 tests;
+the native/legacy mailbox driver suites passed 42 tests. Workspace Rust tests,
+formatting, warning-free Clippy, pinned license verification and the 265-entry
+API inventory check passed. Full-service replacement remains in progress.

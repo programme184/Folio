@@ -68,6 +68,7 @@ jobs:
           AGENTSDOCK_RUST_LIFECYCLE: '1'
           AGENTSDOCK_RUST_LEDGER: '1'
           AGENTSDOCK_RUST_CROSS_CHAT: '1'
+          AGENTSDOCK_RUST_SESSIONS: '1'
         run: |
           umask 077
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
@@ -78,6 +79,12 @@ jobs:
         run: |
           umask 077
           server/.venv/bin/python -m unittest server.tests.test_rust_cross_chat server.tests.test_cross_chat_handoffs server.tests.test_agent_cross_chat_routes
+      - name: Verify native session domain
+        env:
+          AGENTSDOCK_RUST_SESSIONS: '1'
+        run: |
+          umask 077
+          server/.venv/bin/python -m unittest server.tests.test_rust_session_model server.tests.test_session_ordering server.tests.test_session_summaries server.tests.test_session_backend_updates server.tests.test_session_unread server.tests.test_native_session_titles
       - name: Verify Python rollback
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
@@ -86,4 +93,5 @@ jobs:
           AGENTSDOCK_RUST_LIFECYCLE: '0'
           AGENTSDOCK_RUST_LEDGER: '0'
           AGENTSDOCK_RUST_CROSS_CHAT: '0'
+          AGENTSDOCK_RUST_SESSIONS: '0'
         run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

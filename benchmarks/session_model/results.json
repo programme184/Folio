@@ -1,0 +1,51 @@
+{
+  "count": 2000,
+  "runs": 5,
+  "modes": {
+    "summary": {
+      "samples_seconds": {
+        "python": [
+          0.01265494499966735,
+          0.012784602993633598,
+          0.012631266996322665,
+          0.012514669993834104,
+          0.01252653499977896
+        ],
+        "rust_bridge": [
+          0.019186828001693357,
+          0.019507885997882113,
+          0.018640198002685793,
+          0.018818366996129043,
+          0.01868619200104149
+        ]
+      },
+      "median_seconds": {
+        "python": 0.012631266996322665,
+        "rust_bridge": 0.018818366996129043
+      }
+    },
+    "detail": {
+      "samples_seconds": {
+        "python": [
+          0.015436588997545186,
+          0.014556051006366033,
+          0.01442525799939176,
+          0.014724488006322645,
+          0.014684911999211181
+        ],
+        "rust_bridge": [
+          0.02537683700211346,
+          0.02568463999341475,
+          0.024877020994608756,
+          0.024657034999108873,
+          0.024945291996118613
+        ]
+      },
+      "median_seconds": {
+        "python": 0.014684911999211181,
+        "rust_bridge": 0.024945291996118613
+      }
+    }
+  },
+  "scope": "Existing Python host, full real projection + provider facts; no HTTP, persistence, SDK turn, startup or encoding. Payload references retained. Not a standalone Rust service benchmark."
+}

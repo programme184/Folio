@@ -21,3 +21,4 @@ agentsdock-cross-chat = { path = "../cross_chat" }
 agentsdock-mailbox = { path = "../mailbox" }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde_json = "1"
+agentsdock-sessions = { path = "../sessions" }

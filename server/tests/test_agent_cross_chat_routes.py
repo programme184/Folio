@@ -869,6 +869,9 @@ class AgentCrossChatRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(session["provider_cross_chat_route_audit"], [])
             self.assertNotIn(agent_server.PENDING_PROVIDER_CROSS_CHAT_GRANT_KEY, session)
 
+    # This checks Python syscall wiring, including simulated Windows behavior.
+    # Rust durability is checked through actual strace in test_rust_storage.
+    @patch.dict(agent_server.os.environ, {"AGENTSDOCK_RUST_STORAGE": "0"})
     async def test_durable_session_save_fsyncs_file_rename_and_directory(
         self,
     ) -> None:

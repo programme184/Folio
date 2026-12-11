@@ -29,7 +29,8 @@ impl NativeCrossChatStore {
         instance: String,
     ) -> PyResult<String> {
         py.detach(|| {
-            let args: Value = serde_json::from_str(&arguments).map_err(|e| e.to_string())?;
+            let args: Value =
+                agentsdock_contracts::json::parse(&arguments).map_err(|e| e.to_string())?;
             let mut store = self
                 .inner
                 .lock()

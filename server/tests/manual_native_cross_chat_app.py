@@ -9,6 +9,7 @@ from pathlib import Path
 from websockets.sync.client import connect
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--native-pythonpath',type=Path,required=True)
+parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
 options=parser.parse_args()
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
@@ -18,6 +19,7 @@ def port():
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
 server_port,debug_port=port(),port();url=f'http://127.0.0.1:{server_port}'
 env={**os.environ,'HOME':str(root/'home'),'XDG_CONFIG_HOME':str(root/'config-home'),'XDG_DATA_HOME':str(root/'data-home'),'XDG_CACHE_HOME':str(root/'cache-home'),'AGENTSDOCK_STATE_DIR':str(root/'state'),'AGENTS_SERVER_CONFIG_DIR':str(root/'server-config'),'CODEX_SESSIONS_ROOT':str(root/'codex'),'CLAUDE_PROJECTS_ROOT':str(root/'claude'),'PYTHONPATH':str(options.native_pythonpath.resolve())+':'+str(repo/'server'),'AGENTSDOCK_NATIVE_ACCEPTANCE_FIXTURE_ROOT':str(root),'AGENTSDOCK_RUST_CROSS_CHAT':'1','AGENTSDOCK_AGENT_TOKEN':'synthetic-mail-token','AGENTSDOCK_TEAM_HUB_MODE':'disabled','AGENTSDOCK_USER_DATA':str(root/'app'),'AGENTSDOCK_DISABLE_LOCAL_SERVER_DISCOVERY':'1','AGENTSDOCK_DISABLE_ANALYTICS':'1'}
+if options.session_model:env['AGENTSDOCK_RUST_SESSIONS']='1'
 for key in ('ELECTRON_RUN_AS_NODE','ELECTRON_RENDERER_URL'):env.pop(key,None)
 (root/'app/settings.json').write_text(json.dumps({'schemaVersion':2,'activeProfileId':'native-mail','profiles':[{'id':'native-mail','name':'Native Mail Test','nameSource':'custom','serverUrl':url,'serverUrls':[url],'serverSetupComplete':False,'createdAt':'2026-12-11T00:00:00Z','updatedAt':'2026-12-11T00:00:00Z'}]}))
 def get(path,auth=True):
@@ -83,6 +85,42 @@ try:
  cdp.click('document.querySelector(".chat-inbox-toggle")');cdp.click('document.querySelector(".chat-inbox-toggle")')
  wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-messages"))'))
  assert 'Native Rust mailbox acceptance message.' in cdp.evaluate('document.querySelector(".chat-inbox-messages").innerText')
+ if options.session_model:
+  sender='Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes("Rust Mail Sender"))'
+  cdp.click(sender)
+  wait(lambda:cdp.evaluate('document.querySelector(".session-row.selected")?.textContent.includes("Rust Mail Sender")'))
+  recipient='Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes("Rust Mail Recipient"))'
+  point=cdp.evaluate('(()=>{const e='+recipient+';const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+  for kind in ('mousePressed','mouseReleased'):cdp.call('Input.dispatchMouseEvent',{'type':kind,'button':'right','clickCount':1,**point})
+  item='Array.from(document.querySelectorAll("[role=menuitem]")).find(e=>e.textContent.trim().toLowerCase()==="mark as unread")'
+  wait(lambda:cdp.evaluate('Boolean('+item+')'))
+  cdp.click(item)
+  def recipient_record():return next(r for r in get('/api/sessions')['sessions'] if r['id']=='recipient')
+  wait(lambda:recipient_record()['manual_unread'] is True)
+  wait(lambda:cdp.evaluate('!document.querySelector("[role=menu]") && Array.from(document.querySelectorAll(".session-row")).some(e=>e.textContent.includes("Rust Mail Recipient") && e.classList.contains("unread"))'))
+  cdp.click(recipient)
+  wait(lambda:cdp.evaluate('document.querySelector(".session-row.selected")?.textContent.includes("Rust Mail Recipient")'))
+  wait(lambda:recipient_record()['manual_unread'] is False)
+  wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-toggle"))'))
+  if cdp.evaluate('document.querySelector(".chat-inbox-toggle").getAttribute("aria-expanded")')!='true':cdp.click('document.querySelector(".chat-inbox-toggle")')
+  wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-messages"))'))
+  # Drag the selected recipient above the sender with genuine pointer events.
+  def row_point(title):return cdp.evaluate('(()=>{const e=Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes('+json.dumps(title)+'));const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+  start,end=row_point('Rust Mail Recipient'),row_point('Rust Mail Sender')
+  cdp.call('Input.dispatchMouseEvent',{'type':'mouseMoved',**start})
+  cdp.call('Input.dispatchMouseEvent',{'type':'mousePressed','button':'left','buttons':1,'clickCount':1,**start})
+  time.sleep(1.2)  # Also covers background-window timer throttling in offscreen runs.
+  for ratio in (.15,.4,.7,1):
+   cdp.call('Input.dispatchMouseEvent',{'type':'mouseMoved','button':'left','buttons':1,'x':start['x']+(end['x']-start['x'])*ratio,'y':start['y']+(end['y']-start['y'])*ratio-8})
+   time.sleep(.08)
+  # Re-enter the target from above so the displayed insertion marker is before.
+  for y in (end['y']-50,end['y']-18):
+   cdp.call('Input.dispatchMouseEvent',{'type':'mouseMoved','button':'left','buttons':1,'x':end['x'],'y':y})
+   time.sleep(.2)
+  cdp.call('Input.dispatchMouseEvent',{'type':'mouseReleased','button':'left','clickCount':1,'x':end['x'],'y':end['y']-18})
+  time.sleep(.5)
+  wait(lambda:[row['id'] for row in get('/api/sessions')['sessions']]==['recipient','sender'])
+  print('PASS: Native session projections, unread/read and drag reorder used the real API.',flush=True)
  screenshot=cdp.call('Page.captureScreenshot',{'format':'png'})['data'];(root/'acceptance.png').write_bytes(base64.b64decode(screenshot))
  cdp.click('document.querySelector(".chat-inbox-message button.icon-button.danger")')
  wait(lambda:not get('/api/sessions/recipient/inbox')['messages'])
@@ -92,6 +130,10 @@ try:
  restarted=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=restart_log,stderr=restart_log,start_new_session=True);processes.append(restarted)
  wait(lambda:get('/api/health'))
  assert get('/api/sessions/recipient/inbox')['messages']==[]
+ if options.session_model:
+  assert [row['id'] for row in get('/api/sessions')['sessions']]==['recipient','sender']
+  assert recipient_record()['manual_unread'] is False
+  print('PASS: Native session order and read state survived server restart.',flush=True)
  wait(lambda:'WebSocket /api/sessions/recipient/events' in (root/'server-restart.log').read_text())
  assert not cdp.evaluate('Boolean(document.querySelector(".chat-inbox-message"))')
  print('PASS: Native app opened inbox twice, preserved unread mail, deleted it through real HTTP, and source server restart retained deletion.',flush=True)

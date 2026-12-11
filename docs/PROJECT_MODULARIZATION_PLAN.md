@@ -46,6 +46,18 @@ Rust listener still lacks the complete API; provider/permission/event services
 and the rest of persistence remain to migrate. This checkpoint does not close
 the full acceptance gates or mark the overall goal complete.
 
+Native session domain rules now live in a separate `sessions` crate: public
+projection, ordering/reorder, unread/read, backend fences and auto-title adoption.
+An opt-in adapter preserves host record identities and mutation/save semantics.
+A borrowed native wire serializer prepares the independent HTTP boundary.
+Session registry load/create/update/delete, provider observations, async save
+ownership and session routes still belong to Python and remain migration work.
+The isolated desktop has exercised unread/read and drag reorder over real HTTP,
+including restart persistence. The mixed projection bridge benchmark is slower
+than Python, so this slice remains default-off; standalone Rust performance is
+not established. Unicode-version, malformed ordering and integer-limit
+compatibility remain explicit gates before complete registry cutover.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
