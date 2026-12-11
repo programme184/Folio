@@ -24,11 +24,37 @@ pub struct Entry {
     pub handle: Weak<super::turns::Handle>,
     pub lease: u64,
 }
+/// A fork captures one epoch, without copying the known-thread index on later
+/// insertions. Identity tombstones last until this generation fully retires.
+#[derive(Default)]
+pub struct Known {
+    ids: BTreeMap<String, u64>,
+    epoch: u64,
+}
+impl Known {
+    pub fn insert(&mut self, id: String) {
+        if !self.ids.contains_key(&id) {
+            self.epoch = self.epoch.saturating_add(1);
+            self.ids.insert(id, self.epoch);
+        }
+    }
+    pub fn contains(&self, id: &str) -> bool {
+        self.ids.contains_key(id)
+    }
+    pub fn epoch(&self) -> u64 {
+        self.epoch
+    }
+    pub fn before(&self, id: &str, epoch: u64) -> bool {
+        self.ids.get(id).is_some_and(|seen| *seen <= epoch)
+    }
+}
 #[derive(Default)]
 pub struct StateData {
     pub closed: bool,
     pub loaded: BTreeSet<String>,
-    pub known: BTreeSet<String>,
+    pub known: Known,
+    pub claims: BTreeSet<String>,
+    pub fork_watches: BTreeMap<String, Arc<super::forks::Observation>>,
     pub names: BTreeMap<String, String>,
     pub name_order: VecDeque<String>,
     pub next_owner: u64,
@@ -132,6 +158,11 @@ impl Observer for Owned {
                 );
             }
             "thread/started" => {
+                if let Some(source) = value["params"]["thread"]["forkedFromId"].as_str()
+                    && let Some(watch) = state.fork_watches.get(source)
+                {
+                    watch.observe(&value["params"]["thread"], &state.known);
+                }
                 state.cache_name(&value["params"]["thread"]);
                 if !thread.is_empty() {
                     state.loaded.insert(thread.into());
@@ -199,7 +230,11 @@ impl Observer for Owned {
         let mut state = self.state.lock().expect("native ownership");
         state.closed = true;
         state.loaded.clear();
-        state.known.clear();
+        // Negative identity/claim evidence must outlive a disconnected process
+        // while its fork workers decide which history they may retire.
+        for watch in state.fork_watches.values() {
+            watch.changed.notify_waiters();
+        }
         state.names.clear();
         state.name_order.clear();
         state.active.clear();

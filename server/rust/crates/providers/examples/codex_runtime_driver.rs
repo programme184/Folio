@@ -1,6 +1,6 @@
 //! Test-only typed ownership harness. No installed application control API.
 use agentsdock_providers::codex::{
-    Client, Config, Error,
+    Client, Config, Error, Scope,
     runtime::{GoalPatch, Options, Runtime, TurnSnapshot},
 };
 use serde_json::{Value, json};
@@ -56,6 +56,12 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     }
     let client = Client::start(config).await?;
     let mut options = Options::default();
+    if let Some(ms) = setup["lifecycle_timeout_ms"].as_u64() {
+        options.lifecycle_timeout = Duration::from_millis(ms);
+    }
+    if let Some(ms) = setup["fork_cleanup_grace_ms"].as_u64() {
+        options.fork_cleanup_grace = Duration::from_millis(ms);
+    }
     if let Some(keys) = setup["protected_environment_keys"].as_array() {
         options.protected_environment_keys = keys
             .iter()
@@ -65,6 +71,8 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     let runtime = Runtime::attach(client, options)?;
     emit(json!({"initialized":runtime.client().initialize_result()})).await?;
     let mut turns = BTreeMap::new();
+    let mut forks = BTreeMap::new();
+    let mut subscriptions = BTreeMap::new();
     while let Some(line) = input.next_line().await? {
         let op = agentsdock_contracts::json::parse(&line)?;
         let params = op.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -75,6 +83,14 @@ async fn main() -> Result<(), Box<dyn StdError>> {
         }
         let result: Result<Value, Error> = async {
             Ok(match op["op"].as_str().unwrap_or("raw") {
+                "subscribe"=>{subscriptions.insert(name.to_owned(),runtime.client().subscribe(Scope::default())?);json!({})},
+                "next_notification"=>{let event=subscriptions.get_mut(name).expect("named subscription").next().await?;json!({"sequence":event.sequence,"notification":&*event.value})},
+                "thread_fork"=>match runtime.fork_thread(thread,params,op["last_turn_id"].as_str()).await {Ok(id)=>json!(id),Err(error)=>return Ok(json!({"fork_failure":{"kind":format!("{:?}",error.cause.kind),"request_sent":error.cause.request_sent(),"safe_to_retry":error.cause.safe_to_retry(),"unretired":error.unretired_thread_ids}}))},
+                "fork_begin"=>{forks.insert(name.to_owned(),runtime.begin_fork(thread,params,op["last_turn_id"].as_str())?);json!({})},
+                "fork_cancel"=>{if let Some(fork)=forks.remove(name){match fork.cancel_and_wait().await{Ok(id)=>json!(id),Err(error)=>json!({"fork_failure":{"kind":format!("{:?}",error.cause.kind),"request_sent":error.cause.request_sent(),"unretired":error.unretired_thread_ids}})}}else{json!(null)}},
+                "fork_drain"=>{runtime.drain_forks().await;json!({})},
+                "fork_pending"=>json!(runtime.pending_fork_cleanup().into_iter().map(|r|json!({"threadId":r.thread_id,"sourceThreadId":r.source_thread_id})).collect::<Vec<_>>()),
+                "fork_retry"=>json!(runtime.retry_fork_cleanup(thread).await?),
                 "thread_start" => json!(runtime.start_thread(params).await?),
                 "thread_resume" => json!(runtime.resume_thread(thread, params).await?),
                 "thread_read" => {
@@ -200,6 +216,7 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     for (_, turn) in turns {
         turn.turn().close();
     }
+    drop(forks);
     runtime.close().await;
     emit(json!({"closed":true})).await?;
     Ok(())

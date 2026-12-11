@@ -3,6 +3,21 @@ use super::super::{Error, ErrorKind};
 use super::{Runtime, protocol};
 use serde_json::{Value, json};
 impl Runtime {
+    fn remember_thread_response(&self, response: &Value) {
+        if let Some(id) = response["thread"]["id"]
+            .as_str()
+            .filter(|id| protocol::nonempty(id).is_ok())
+        {
+            self.inner
+                .owned
+                .state
+                .lock()
+                .expect("native ownership")
+                .known
+                .insert(id.into());
+        }
+    }
+
     pub async fn start_thread(&self, params: Value) -> Result<String, Error> {
         let thread = protocol::thread(
             self.request(
@@ -17,6 +32,10 @@ impl Runtime {
             None,
         )?;
         let id = thread["id"].as_str().expect("validated thread").to_owned();
+        self.claim_thread(&id).map_err(|mut error| {
+            error.delivery = super::super::Delivery::Sent;
+            error
+        })?;
         let mut state = self.inner.owned.state.lock().expect("native ownership");
         if state.closed {
             return Err(protocol::bad(
@@ -26,6 +45,7 @@ impl Runtime {
         state.cache_name(&thread);
         state.loaded.insert(id.clone());
         state.known.insert(id.clone());
+        state.claims.insert(id.clone());
         Ok(id)
     }
     pub async fn resume_thread(&self, id: &str, mut params: Value) -> Result<String, Error> {
@@ -36,21 +56,15 @@ impl Runtime {
                 "native resume parameters must be an object",
             ));
         }
-        self.inner
-            .owned
-            .state
-            .lock()
-            .expect("native ownership")
-            .known
-            .insert(id.into());
+        self.claim_thread(id)?;
         params["threadId"] = json!(id);
         params
             .as_object_mut()
             .expect("checked params")
             .entry("excludeTurns")
             .or_insert(json!(true));
-        let thread = protocol::thread(
-            self.request(
+        let response = self
+            .request(
                 "thread/resume",
                 params,
                 Some(self.inner.options.lifecycle_timeout),
@@ -58,9 +72,9 @@ impl Runtime {
                 None,
             )
             .await?
-            .value,
-            Some(id),
-        )?;
+            .value;
+        self.remember_thread_response(&response);
+        let thread = protocol::thread(response, Some(id))?;
         let mut state = self.inner.owned.state.lock().expect("native ownership");
         if state.closed {
             return Err(protocol::bad(
@@ -85,15 +99,9 @@ impl Runtime {
     }
     pub async fn read_thread(&self, id: &str, include_turns: bool) -> Result<Value, Error> {
         protocol::nonempty(id)?;
-        self.inner
-            .owned
-            .state
-            .lock()
-            .expect("native ownership")
-            .known
-            .insert(id.into());
-        let thread = protocol::thread(
-            self.request(
+        self.claim_thread(id)?;
+        let response = self
+            .request(
                 "thread/read",
                 json!({"threadId":id,"includeTurns":include_turns}),
                 None,
@@ -101,9 +109,9 @@ impl Runtime {
                 None,
             )
             .await?
-            .value,
-            Some(id),
-        )?;
+            .value;
+        self.remember_thread_response(&response);
+        let thread = protocol::thread(response, Some(id))?;
         self.inner
             .owned
             .state
@@ -127,11 +135,20 @@ impl Runtime {
         )?;
         let mut state = self.inner.owned.state.lock().expect("native ownership");
         state.loaded.remove(id);
-        state.known.remove(id);
+        // Keep the observed identity as negative fork evidence for this generation.
+        state.claims.remove(id);
+        drop(state);
+        self.inner
+            .forks
+            .retirements
+            .lock()
+            .expect("native fork retirement")
+            .remove(id);
         Ok(())
     }
     pub async fn compact_thread(&self, id: &str) -> Result<(), Error> {
         protocol::nonempty(id)?;
+        self.claim_thread(id)?;
         protocol::acknowledgement(
             self.request(
                 "thread/compact/start",
@@ -152,6 +169,7 @@ impl Runtime {
                 "rollback count must be positive",
             ));
         }
+        self.claim_thread(id)?;
         protocol::thread(
             self.request(
                 "thread/rollback",

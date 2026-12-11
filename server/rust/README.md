@@ -583,5 +583,12 @@ current/initial IDs, cancelled provisional owners, response watermarks and
 successor-safe retirement. Verified shell-environment exclusion merging is
 native, while connection and permission selection remain application ports.
 Typed real-peer differentials and an isolated native paused-goal restart check
-cover this component. Fork cleanup, the remaining provider helpers, application
-events/API integration and live model-output parity are still pending.
+cover this component. Fork operations now have bounded per-source admission,
+cancel/adoption receipts, late observation and joined cleanup in separate
+modules. Failed retirement references remain generation-local/in-memory; their
+durable application handoff still needs native provider bindings and recovery.
+A real native CLI with a loopback model stub exercised materialized history,
+fork/cancel, restart retention and child-only deletion with unchanged parent
+bytes. This is not a live-model or desktop parity acceptance. Remaining provider
+helpers, application events/API integration, busy/subagent overlap and signed
+upgrade acceptance remain pending.

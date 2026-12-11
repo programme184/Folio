@@ -55,6 +55,7 @@ impl Scenario {
             "config/read"
                 | "thread/start"
                 | "thread/resume"
+                | "thread/fork"
                 | "thread/read"
                 | "thread/delete"
                 | "thread/rollback"
@@ -75,6 +76,12 @@ impl Scenario {
             .get_mut(method)
             .and_then(VecDeque::pop_front)
             .unwrap_or(Value::Null);
+        if method == "thread/fork" {
+            super::emit(
+                output,
+                json!({"method":"fixture/fork/received","params":{"source":params["threadId"]}}),
+            );
+        }
         let thread = params["threadId"].as_str().unwrap_or("").to_owned();
         let mut events = vec![];
         let default = match method {
@@ -95,8 +102,21 @@ impl Scenario {
                     .clone();
                 json!({"thread":data})
             }
+            "thread/fork" => {
+                self.next_thread += 1;
+                let child = plan["child_id"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("native-fork-{}", self.next_thread));
+                let data = json!({"id":child,"forkedFromId":thread,"cwd":params["cwd"],"createdAt":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()});
+                self.threads.insert(child, data.clone());
+                events.push(json!({"method":"thread/started","params":{"thread":data}}));
+                json!({"thread":data})
+            }
             "thread/delete" => {
-                self.threads.remove(&thread);
+                if plan.get("error").is_none() {
+                    self.threads.remove(&thread);
+                }
                 json!({})
             }
             "thread/unsubscribe" => json!({"status":"unsubscribed"}),
@@ -126,8 +146,18 @@ impl Scenario {
         if let Some(replacement) = plan["events"].as_array() {
             events = replacement.clone();
         }
-        for event in events {
-            super::emit(output, event);
+        if let Some(delay) = plan["event_delay_ms"].as_u64().filter(|ms| *ms > 0) {
+            let output = output.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(delay));
+                for event in events {
+                    super::emit(&output, event);
+                }
+            });
+        } else {
+            for event in events {
+                super::emit(output, event);
+            }
         }
         if plan["no_response"] == true {
             return true;

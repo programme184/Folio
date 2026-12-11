@@ -23,7 +23,7 @@ class Driver:
         self.process = process
 
     @classmethod
-    async def start(cls, driver: Path, executable: Path, cwd: Path, env: dict[str, str]):
+    async def start(cls, driver: Path, executable: Path, cwd: Path, env: dict[str, str], *, options: dict | None = None):
         process = await asyncio.create_subprocess_exec(
             str(driver), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, env={"PATH": "/usr/bin:/bin", "HOME": str(cwd)},
@@ -32,7 +32,7 @@ class Driver:
         client = cls(process)
         try:
             result = await client.op({"executable": str(executable), "cwd": str(cwd),
-                                      "environment": env, "timeout_ms": 10000})
+                                      "environment": env, "timeout_ms": 10000, **(options or {})})
             assert isinstance(result.get("initialized"), dict), result
             return client
         except BaseException:

@@ -15303,3 +15303,45 @@ passed. Pinned license texts and the 265-route inventory remain unchanged.
 The final rebuilt driver repeated the real isolated native goal/restart journey.
 All owned fixture/provider processes stopped. Availability is development
 source/local test package only; no signed installer pins or deployed state changed.
+
+
+### Native Codex fork ownership and joined retirement (development source)
+
+Native fork admission, source-local serialization, request observation and
+cancel/adoption receipts now live in a separate runtime feature. Bounded workers
+retain cleanup after callers disappear, and a receipt transfers responsibility
+without another await after adoption. Queued cancellation sends no fork frame;
+ambiguous delivery never replays the creation request. Per-source locks remain
+held through cleanup while unrelated sources can progress.
+
+Late observations retain the maintained ancestry/cwd/time-window checks, exclude
+known identities and preserve history when candidates are ambiguous. Directory
+resolution runs outside stdout observation. Monotonic identity epochs avoid
+copying the thread index and preserve negative evidence through disconnection.
+Explicit claims protect identities adopted concurrently. Failed deletion keeps
+scoped retry references and blocks new thread/turn/goal/history adoption before
+transport. Shutdown joins workers and distinguishes persistent from ephemeral
+children. These references are generation-local/in-memory: native application
+provider binding, durable abandoned-fork handoff and crash recovery are still
+required before cutover. Busy/subagent overlap and older SDK/path-policy
+compatibility remain unaccepted boundaries.
+
+The real isolated Codex 0.177.1 CLI wrote a completed native turn against a
+loopback deterministic Responses model stub, forked at its completed boundary,
+retired an unadopted fork on cancellation, retained another fork across restart
+and deleted only that child. Its native history file disappeared while the
+source file's bytes stayed unchanged and its history remained readable. No
+native history was assembled/copied by the harness. The model backend was a
+stub; this is native CLI/history acceptance, not live model/desktop content or
+Codex/Claude parity. No existing credentials, active app or deployed server was
+used. The supported host still uses its original Python provider manager, and
+full application/public API integration remains pending with readiness false.
+
+Verification: 17 fork, 19 runtime and 17 transport subprocess tests passed,
+as did the Rust workspace and warning-free all-target/all-feature Clippy.
+The 81 Python 3.12 checks passed; nine focused real-peer comparisons passed on
+Python 3.13. The fresh source-distribution ABI3 wheel built and seven installed
+session-model smoke checks passed. Formatting, pinned licenses and the 265-route
+inventory are unchanged. The final real-SDK/model-stub journey passed after the
+rebuild; all owned SDK/fixture processes stopped. Availability remains development
+source/local test packages, with no release, signing-pin change or deployment.

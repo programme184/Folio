@@ -19,6 +19,8 @@ starts once per `Client::start`; it is never silently replaced or replayed.
   observation without reaping before group termination, and bounded shutdown.
 - `runtime`: one-generation thread/load/name ownership, provisional/retained
   turns, guarded control and continuation, unsubscribe fences and native goals.
+- `runtime/forks`: bounded per-source operations, receive-order observations,
+  cancellation/adoption receipts and joined cleanup workers.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never
@@ -61,8 +63,8 @@ the application's protected keys; that is not credential/permission selection.
 
 This is **not the complete Codex provider adapter**. The supported host still
 uses `codex_app_server.py`. Runtime connection/credential selection,
-account-usage/application callbacks, persisted session/thread bindings, fork
-orphan cleanup, descendant/profile enumeration, review/background terminals,
+account-usage/application callbacks, persisted session/thread bindings and fork
+recovery handoff, descendant/profile enumeration, review/background terminals,
 guarded developer notices, event publication, permissions, crash recovery and
 the full provider manager still need native application integration. Approval
 forwarding itself does not establish authorization. No public HTTP API or
@@ -96,6 +98,38 @@ Their synthetic reasoning/turn frames verify wire order and ownership only.
 `manual_native_codex_runtime.py` uses a separate real native home: it verifies
 upstream rejection of goals on ephemeral threads, then paused-goal set/get,
 restart persistence, clear and unsubscribe on a disposable persistent thread.
-It neither sends a model turn nor accepts app/provider content parity. Fork
-cleanup and full application/API cutover remain next; do not mark the complete
-provider or server migration accepted from these component checks.
+It neither sends a model turn nor accepts app/provider content parity. Full
+application/API cutover remains pending; do not mark the complete provider or
+server migration accepted from these component checks.
+
+Fork operations hold their source lock through outcome/cleanup and use bounded
+admission and candidate counts. Dropping a receipt cancels work, while an owned
+worker continues cleanup; `cancel_and_wait` and `drain_forks` expose completion.
+Receipt adoption has no following await, so cancellation cannot consume the
+child identity and lose it before returning. Adopted identities transfer
+responsibility to the application; it must bind/journal them before publishing
+the local session. Application admission must request deferred goal continuation
+and reconcile inherited goals before the child can execute. Requests that may
+have been delivered are never replayed.
+
+Late cleanup uses the maintained ancestry/cwd/time-window evidence, excludes
+known/claimed identities and preserves history when candidates are ambiguous.
+Directory resolution runs on a blocking worker, outside stdout observation.
+Generation-local identity epochs capture pre-request evidence without copying
+the full index, and tombstones survive disconnection until workers retire.
+Failed deletion retains typed cleanup references and fences thread/turn/goal/
+history adoption until a guarded retry succeeds. These references are currently
+**in memory**, scoped to this immutable runtime; they are not the application's
+durable provider-binding/abandoned-fork ledger. Persistent binding, process-crash
+recovery, busy/subagent-overlap authority and older SDK/path-policy acceptance
+remain explicit gates before provider or service cutover. Canonical-path errors
+fail closed rather than claiming an unverifiable child.
+
+`manual_native_codex_forks.py` exercises the actual native CLI using a loopback
+deterministic Responses model stub. The CLI produces its own persisted history,
+forks at a completed turn, retires an unadopted child on cancellation, retains an
+adopted child across restart and deletes only that child. Its file disappears
+while the parent's bytes remain unchanged. No existing credentials, desktop or
+deployed service are used. The [Responses streaming reference](https://developers.openai.com/api/reference/resources/responses/streaming-events)
+defines the fixture envelope; this synthetic backend does not accept live
+model output, reasoning retention or Codex/Claude desktop parity.

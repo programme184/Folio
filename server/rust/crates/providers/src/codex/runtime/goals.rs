@@ -37,6 +37,7 @@ fn goal(value: Value, thread: &str) -> Result<Value, Error> {
 impl Runtime {
     pub async fn set_goal(&self, thread: &str, patch: GoalPatch) -> Result<Value, Error> {
         protocol::nonempty(thread)?;
+        self.claim_thread(thread)?;
         let mut params = json!({"threadId":thread});
         if let Some(objective) = patch.objective {
             if !objective.is_null() {
@@ -83,6 +84,7 @@ impl Runtime {
     }
     pub async fn get_goal(&self, thread: &str) -> Result<Option<Value>, Error> {
         protocol::nonempty(thread)?;
+        self.claim_thread(thread)?;
         let result = protocol::object(
             self.request(
                 "thread/goal/get",
@@ -102,6 +104,7 @@ impl Runtime {
     }
     pub async fn clear_goal(&self, thread: &str) -> Result<bool, Error> {
         protocol::nonempty(thread)?;
+        self.claim_thread(thread)?;
         let result = protocol::object(
             self.request(
                 "thread/goal/clear",

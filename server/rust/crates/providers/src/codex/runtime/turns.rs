@@ -98,6 +98,7 @@ impl Runtime {
                 "native turn overrides must be an object",
             ));
         }
+        self.claim_thread(thread)?;
         let subscription = self.client().subscribe(Scope {
             thread: Some(thread.into()),
             turn: None,

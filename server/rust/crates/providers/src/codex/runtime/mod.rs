@@ -2,6 +2,7 @@
 //! HTTP, provider credentials and AgentsDock event persistence belong above
 //! this layer. No global discovery or implicit process replacement occurs here.
 mod continuation;
+mod forks;
 mod goals;
 mod ownership;
 mod protocol;
@@ -10,6 +11,7 @@ mod turn_control;
 mod turns;
 mod unsubscribe;
 use super::{Client, Error, ErrorKind, Reply, SendGuard, handles::Boundary};
+pub use forks::{ForkCleanupRef, ForkFailure, ForkOperation};
 pub use goals::GoalPatch;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -19,6 +21,9 @@ pub struct Options {
     pub lifecycle_timeout: Duration,
     pub protected_environment_keys: Vec<String>,
     pub turn_owner_limit: usize,
+    pub fork_operation_limit: usize,
+    pub fork_candidate_limit: usize,
+    pub fork_cleanup_grace: Duration,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -26,6 +31,9 @@ impl Default for Options {
             lifecycle_timeout: Duration::from_secs(300),
             protected_environment_keys: vec![],
             turn_owner_limit: 1024,
+            fork_operation_limit: 128,
+            fork_candidate_limit: 128,
+            fork_cleanup_grace: Duration::from_secs(30),
         }
     }
 }
@@ -33,6 +41,7 @@ struct Inner {
     client: Client,
     owned: Arc<ownership::Owned>,
     options: Options,
+    forks: Arc<forks::Shared>,
 }
 impl Drop for Inner {
     fn drop(&mut self) {
@@ -47,7 +56,10 @@ pub struct Runtime {
 }
 impl Runtime {
     pub fn attach(client: Client, options: Options) -> Result<Self, Error> {
-        if options.turn_owner_limit == 0 {
+        if options.turn_owner_limit == 0
+            || options.fork_operation_limit == 0
+            || options.fork_candidate_limit == 0
+        {
             return Err(Error::local(
                 ErrorKind::Protocol,
                 "invalid native turn owner limit",
@@ -55,11 +67,13 @@ impl Runtime {
         }
         let owned = Arc::new(ownership::Owned::new(&client.state()));
         client.observe(owned.clone())?;
+        let forks = Arc::new(forks::Shared::new(options.fork_operation_limit));
         Ok(Self {
             inner: Arc::new(Inner {
                 client,
                 owned,
                 options,
+                forks,
             }),
         })
     }
@@ -67,7 +81,9 @@ impl Runtime {
         &self.inner.client
     }
     pub async fn close(&self) {
+        self.inner.forks.stopping.send_replace(true);
         self.client().close().await;
+        self.drain_forks().await;
     }
     pub fn is_thread_loaded(&self, thread: &str) -> bool {
         self.inner
@@ -91,11 +107,18 @@ impl Runtime {
     async fn request(
         &self,
         method: &str,
-        mut params: Value,
+        params: Value,
         timeout: Option<Duration>,
         boundary: Option<&Boundary>,
         guard: Option<SendGuard>,
     ) -> Result<Reply, Error> {
+        let params = self.prepare(method, params).await?;
+        self.client()
+            .begin_bound_request(method, params, timeout, boundary, guard)?
+            .wait()
+            .await
+    }
+    async fn prepare(&self, method: &str, mut params: Value) -> Result<Value, Error> {
         if !params.is_object() {
             return Err(Error::local(
                 ErrorKind::Protocol,
@@ -160,9 +183,6 @@ impl Runtime {
             overrides.insert("shell_environment_policy.exclude".into(), json!(exclusions));
             params["config"] = Value::Object(overrides);
         }
-        self.client()
-            .begin_bound_request(method, params, timeout, boundary, guard)?
-            .wait()
-            .await
+        Ok(params)
     }
 }

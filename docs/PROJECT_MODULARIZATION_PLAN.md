@@ -167,7 +167,19 @@ restart, reads/clears it and unsubscribes without starting a model turn.
 
 This is native provider infrastructure, not the completed Codex adapter or its
 desktop cutover. The maintained host still uses its original Python manager.
-Next migrate fork retirement and remaining provider helpers, connection/
+Native fork operations now serialize each source through cancellation-resistant
+cleanup and bound concurrent work/candidate observations. Adopted receipts
+transfer ownership once; ambiguous delivery never replays. Known/claimed IDs,
+metadata correlation and off-reader directory resolution prevent blind history
+deletion; failed retirement retains guarded, generation-local references.
+Native epoch snapshots avoid copying the known-thread index. Real native SDK
+history with a loopback model stub passed fork/cancel, restart retention and
+child-only deletion, including unchanged parent bytes. This does not accept
+busy/subagent overlap, live model content or desktop/provider cutover. The
+in-memory references still require durable provider-binding/abandoned-fork
+handoff and process-crash recovery before application readiness.
+
+Next migrate that durable handoff and remaining provider helpers, connection/
 credential and permission selection, event publication and application admission,
 then separately accept real Codex content/interrupt behavior and Claude parity.
 The SDK exemption gates and all remaining public API/storage/workspace/job/
