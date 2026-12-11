@@ -1,29 +1,105 @@
-//! Bounded JSONL record projection used during the Python-to-Rust migration.
-//! The Python facade still owns cursors and receipt objects; native code now
-//! performs their bounded parsing and raw-byte hashing.
-
-use pyo3::create_exception;
-use pyo3::exceptions::PyValueError;
-use pyo3::prelude::*;
-use pyo3::types::PyAny;
+//! Bounded JSONL grammar and projection independent of the host runtime.
+//! I/O, cancellation and clocks are ports supplied by the caller.
 use std::collections::HashSet;
+use std::io::{Read, Seek, SeekFrom};
 
-create_exception!(_agentsdock_journal_scan, BudgetExceeded, PyValueError);
-
-enum ScanError {
+#[derive(Debug)]
+pub enum ScanError {
     Budget(String),
     Invalid,
     Value(String),
-    Python(PyErr),
+    Input(Box<dyn std::error::Error + Send + Sync>),
+}
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Budget(message) | Self::Value(message) => f.write_str(message),
+            Self::Invalid => f.write_str("malformed transcript record"),
+            Self::Input(error) => error.fmt(f),
+        }
+    }
+}
+impl std::error::Error for ScanError {}
+impl From<std::io::Error> for ScanError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Input(Box::new(error))
+    }
+}
+pub type ScanResult<T> = Result<T, ScanError>;
+
+pub trait ScanInput {
+    fn position(&mut self) -> ScanResult<u64>;
+    fn seek(&mut self, position: u64) -> ScanResult<()>;
+    fn read_chunk(&mut self, maximum: usize) -> ScanResult<Vec<u8>>;
+    fn check_budget(&mut self) -> ScanResult<()>;
 }
 
-impl From<PyErr> for ScanError {
-    fn from(error: PyErr) -> Self {
-        Self::Python(error)
+/// Native files and cursors use this adapter; it never calls an interpreter.
+pub struct ReaderInput<R, F> {
+    reader: R,
+    check: F,
+}
+impl<R, F> ReaderInput<R, F> {
+    pub fn new(reader: R, check: F) -> Self {
+        Self { reader, check }
+    }
+    pub fn into_inner(self) -> R {
+        self.reader
+    }
+}
+impl<R: Read + Seek, F: FnMut() -> ScanResult<()>> ScanInput for ReaderInput<R, F> {
+    fn position(&mut self) -> ScanResult<u64> {
+        Ok(self.reader.stream_position()?)
+    }
+    fn seek(&mut self, position: u64) -> ScanResult<()> {
+        self.reader.seek(SeekFrom::Start(position))?;
+        Ok(())
+    }
+    fn read_chunk(&mut self, maximum: usize) -> ScanResult<Vec<u8>> {
+        let mut bytes = vec![0; maximum];
+        let length = self.reader.read(&mut bytes)?;
+        bytes.truncate(length);
+        Ok(bytes)
+    }
+    fn check_budget(&mut self) -> ScanResult<()> {
+        (self.check)()
     }
 }
 
-type ScanResult<T> = Result<T, ScanError>;
+#[derive(Clone)]
+pub struct ScanOptions {
+    pub end: u64,
+    pub chunk_bytes: usize,
+    pub project: bool,
+    pub strict: bool,
+    pub require_newline: bool,
+    pub allow_nul_padding: bool,
+    pub retained_fields: Option<HashSet<String>>,
+    pub max_retained_bytes: usize,
+    pub max_nodes: Option<usize>,
+    pub max_depth: usize,
+    pub max_key_bytes: usize,
+    pub max_scalar_bytes: usize,
+}
+impl ScanOptions {
+    pub fn native_import(end: u64) -> Self {
+        Self {
+            end,
+            chunk_bytes: 65536,
+            project: true,
+            strict: false,
+            require_newline: true,
+            allow_nul_padding: false,
+            retained_fields: None,
+            max_retained_bytes: 32 * 1024 * 1024,
+            max_nodes: Some(250_000),
+            max_depth: 96,
+            max_key_bytes: 4096,
+            max_scalar_bytes: 1024,
+        }
+    }
+}
+
 // An internal depth override cannot exhaust the native thread stack. The
 // normal reader limit is 96; an iterative parser can remove this ceiling.
 const MAX_NATIVE_RECURSION: usize = 1024;
@@ -34,14 +110,9 @@ enum Segment {
     Index,
 }
 
-struct Scanner<'py> {
-    py: Python<'py>,
-    stream: Bound<'py, PyAny>,
-    now: Py<PyAny>,
-    cancelled: Option<Py<PyAny>>,
+struct Scanner<'a, I: ScanInput> {
+    input: &'a mut I,
     end: u64,
-    deadline: f64,
-    budget_seconds: Option<f64>,
     chunk_bytes: usize,
     project: bool,
     retained_fields: Option<HashSet<String>>,
@@ -56,6 +127,8 @@ struct Scanner<'py> {
     index: usize,
     final_chunk: bool,
     complete: bool,
+    sequence: Option<String>,
+    collect_sequence: bool,
 }
 
 fn byte_amount(size: usize) -> String {
@@ -105,45 +178,13 @@ fn is_opaque(path: &[Segment]) -> bool {
     false
 }
 
-fn check_scan_budget(
-    py: Python<'_>,
-    now: &Py<PyAny>,
-    deadline: f64,
-    budget_seconds: Option<f64>,
-    cancelled: Option<&Py<PyAny>>,
-) -> ScanResult<()> {
-    if let Some(callback) = cancelled
-        && callback.call0(py)?.extract::<bool>(py)?
-    {
-        return Err(ScanError::Budget("transcript scan cancelled".into()));
+impl<I: ScanInput> Scanner<'_, I> {
+    fn tell(&mut self) -> ScanResult<u64> {
+        self.input.position()
     }
-    let current: f64 = now.call0(py)?.extract(py)?;
-    if current >= deadline {
-        let limit = budget_seconds
-            .map(|seconds| format!(" ({seconds} seconds)"))
-            .unwrap_or_default();
-        return Err(ScanError::Budget(format!(
-            "Transcript scan exceeded its processing time budget{limit}. Reading stopped before completion; this is a processing timeout, not a file-size limit."
-        )));
+    fn check(&mut self) -> ScanResult<()> {
+        self.input.check_budget()
     }
-    Ok(())
-}
-
-impl<'py> Scanner<'py> {
-    fn tell(&self) -> ScanResult<u64> {
-        Ok(self.stream.call_method0("tell")?.extract()?)
-    }
-
-    fn check(&self) -> ScanResult<()> {
-        check_scan_budget(
-            self.py,
-            &self.now,
-            self.deadline,
-            self.budget_seconds,
-            self.cancelled.as_ref(),
-        )
-    }
-
     fn fill(&mut self) -> ScanResult<bool> {
         if self.index < self.buffer.len() {
             return Ok(true);
@@ -157,7 +198,7 @@ impl<'py> Scanner<'py> {
             .unwrap_or(usize::MAX)
             .min(self.chunk_bytes);
         self.buffer = if size > 0 {
-            self.stream.call_method1("read", (size,))?.extract()?
+            self.input.read_chunk(size)?
         } else {
             Vec::new()
         };
@@ -167,7 +208,8 @@ impl<'py> Scanner<'py> {
         if let Some(newline) = self.buffer.iter().position(|&byte| byte == b'\n') {
             let excess = self.buffer.len() - newline - 1;
             if excess > 0 {
-                self.stream.call_method1("seek", (-(excess as i64), 1))?;
+                let position = self.input.position()?;
+                self.input.seek(position - excess as u64)?;
                 self.buffer.truncate(newline + 1);
             }
         }
@@ -313,6 +355,13 @@ impl<'py> Scanner<'py> {
         mut retain: bool,
         depth: usize,
     ) -> ScanResult<Option<Vec<u8>>> {
+        let sequence_field = self.collect_sequence
+            && path.len() == 1
+            && matches!(&path[0], Segment::Key(Some(key)) if key == "seq");
+        if sequence_field {
+            // JSON duplicate-key semantics: only the last root seq is evidence.
+            self.sequence = None;
+        }
         self.nodes += 1;
         let depth_limit = self.max_depth.min(MAX_NATIVE_RECURSION);
         if depth > depth_limit {
@@ -429,6 +478,16 @@ impl<'py> Scanner<'py> {
                 {
                     return Err(ScanError::Invalid);
                 }
+                if sequence_field
+                    && token
+                        .first()
+                        .is_some_and(|byte| matches!(byte, b'1'..=b'9'))
+                    && token.iter().all(u8::is_ascii_digit)
+                {
+                    // Keep decimal digits rather than narrowing a Python cursor
+                    // to u64. The parser's scalar budget still applies.
+                    self.sequence = Some(String::from_utf8(token.clone()).expect("ASCII digits"));
+                }
                 Ok(retain.then_some(token))
             }
         }
@@ -485,41 +544,58 @@ fn valid_number(token: &[u8]) -> bool {
     i == token.len()
 }
 
-type RecordResult = (Option<Vec<u8>>, u64, bool, bool, bool);
+pub type RecordResult = (Option<Vec<u8>>, u64, bool, bool, bool);
 
-/// Scan one record from the stream's current offset without crossing `end`.
-/// The caller retains ownership of record count, raw receipts and file identity.
-#[pyfunction]
-#[pyo3(signature = (stream, end, now, deadline, budget_seconds, cancelled, project, strict, require_newline, allow_nul_padding, max_retained_bytes, retained_fields, max_nodes, max_depth, max_key_bytes, max_scalar_bytes, chunk_bytes))]
-#[allow(clippy::too_many_arguments)]
-pub fn scan_record<'py>(
-    py: Python<'py>,
-    stream: Bound<'py, PyAny>,
-    end: u64,
-    now: Py<PyAny>,
-    deadline: f64,
-    budget_seconds: Option<f64>,
-    cancelled: Option<Py<PyAny>>,
-    project: bool,
-    strict: bool,
-    require_newline: bool,
-    allow_nul_padding: bool,
-    max_retained_bytes: usize,
-    retained_fields: Option<HashSet<String>>,
-    max_nodes: Option<usize>,
-    max_depth: usize,
-    max_key_bytes: usize,
-    max_scalar_bytes: usize,
-    chunk_bytes: usize,
-) -> PyResult<RecordResult> {
-    let mut scanner = Scanner {
-        py,
-        stream,
-        now,
-        cancelled,
+pub fn scan_record<I: ScanInput>(input: &mut I, options: ScanOptions) -> ScanResult<RecordResult> {
+    let record = scan_record_impl(input, options, false)?;
+    Ok((
+        record.projected,
+        record.end,
+        record.complete,
+        record.blank,
+        record.malformed,
+    ))
+}
+
+/// Metadata needed by native journal recovery without decoding through Python.
+pub struct ScannedRecord {
+    pub projected: Option<Vec<u8>>,
+    pub end: u64,
+    pub complete: bool,
+    pub blank: bool,
+    pub malformed: bool,
+    pub sequence: Option<String>,
+}
+
+pub fn scan_record_details<I: ScanInput>(
+    input: &mut I,
+    options: ScanOptions,
+) -> ScanResult<ScannedRecord> {
+    scan_record_impl(input, options, true)
+}
+
+fn scan_record_impl<I: ScanInput>(
+    input: &mut I,
+    options: ScanOptions,
+    collect_sequence: bool,
+) -> ScanResult<ScannedRecord> {
+    let ScanOptions {
         end,
-        deadline,
-        budget_seconds,
+        chunk_bytes,
+        project,
+        strict,
+        require_newline,
+        allow_nul_padding,
+        retained_fields,
+        max_retained_bytes,
+        max_nodes,
+        max_depth,
+        max_key_bytes,
+        max_scalar_bytes,
+    } = options;
+    let mut scanner = Scanner {
+        input,
+        end,
         chunk_bytes: chunk_bytes.max(1),
         project,
         retained_fields,
@@ -534,8 +610,10 @@ pub fn scan_record<'py>(
         index: 0,
         final_chunk: false,
         complete: false,
+        sequence: None,
+        collect_sequence,
     };
-    let start = scanner.tell().map_err(to_python)?;
+    let start = scanner.tell()?;
     let mut path = Vec::new();
     let mut blank = false;
     let mut malformed = false;
@@ -567,21 +645,21 @@ pub fn scan_record<'py>(
     let value = match parsed {
         Ok(value) => value,
         Err(ScanError::Invalid) if !strict => {
-            scanner.drain().map_err(to_python)?;
+            scanner.drain()?;
             malformed = true;
             None
         }
-        Err(error) => return Err(to_python(error)),
+        Err(error) => return Err(error),
     };
-    let stop = scanner.tell().map_err(to_python)?;
+    let stop = scanner.tell()?;
     if stop <= start {
-        return Err(PyValueError::new_err(
-            "transcript was truncated during reading",
+        return Err(ScanError::Value(
+            "transcript was truncated during reading".into(),
         ));
     }
     if require_newline && !scanner.complete {
-        return Err(PyValueError::new_err(
-            "transcript cursor does not end on a complete line",
+        return Err(ScanError::Value(
+            "transcript cursor does not end on a complete line".into(),
         ));
     }
     if strict
@@ -590,64 +668,57 @@ pub fn scan_record<'py>(
             .as_ref()
             .is_some_and(|bytes| bytes.first() == Some(&b'{'))
     {
-        return Err(PyValueError::new_err("transcript object expected"));
+        return Err(ScanError::Value("transcript object expected".into()));
     }
-    Ok((value, stop, scanner.complete, blank, malformed || blank))
+    let sequence = if malformed || blank {
+        None
+    } else {
+        scanner.sequence
+    };
+    Ok(ScannedRecord {
+        projected: value,
+        end: stop,
+        complete: scanner.complete,
+        blank,
+        malformed: malformed || blank,
+        sequence,
+    })
 }
 
-fn to_python(error: ScanError) -> PyErr {
-    match error {
-        ScanError::Budget(message) => BudgetExceeded::new_err(message),
-        ScanError::Invalid => PyValueError::new_err("malformed transcript record"),
-        ScanError::Value(message) => PyValueError::new_err(message),
-        ScanError::Python(error) => error,
-    }
-}
-
-/// Hash one previously parsed raw record, restoring the stream position even
-/// when the source is truncated, cancelled, or the digest raises.
-#[pyfunction]
-#[pyo3(signature = (stream, start, end, digest, now, deadline, budget_seconds, cancelled, chunk_bytes))]
-#[allow(clippy::too_many_arguments)]
-pub fn hash_record<'py>(
-    py: Python<'py>,
-    stream: Bound<'py, PyAny>,
+/// Hash an exact raw extent and restore the caller's cursor on all outcomes.
+pub fn hash_record<I: ScanInput, F: FnMut(&[u8]) -> ScanResult<()>>(
+    input: &mut I,
     start: u64,
     end: u64,
-    digest: Bound<'py, PyAny>,
-    now: Py<PyAny>,
-    deadline: f64,
-    budget_seconds: Option<f64>,
-    cancelled: Option<Py<PyAny>>,
     chunk_bytes: usize,
-) -> PyResult<()> {
-    let saved: u64 = stream.call_method0("tell")?.extract()?;
-    let operation = (|| -> PyResult<()> {
-        stream.call_method1("seek", (start,))?;
+    mut update: F,
+) -> ScanResult<()> {
+    let saved = input.position()?;
+    let operation = (|| {
+        input.seek(start)?;
         let mut remaining = end.saturating_sub(start);
         while remaining > 0 {
-            check_scan_budget(py, &now, deadline, budget_seconds, cancelled.as_ref())
-                .map_err(to_python)?;
+            input.check_budget()?;
             let amount = usize::try_from(remaining)
                 .unwrap_or(usize::MAX)
                 .min(chunk_bytes.max(1));
-            let chunk: Vec<u8> = stream.call_method1("read", (amount,))?.extract()?;
+            let chunk = input.read_chunk(amount)?;
             if chunk.is_empty() {
-                return Err(PyValueError::new_err(
-                    "transcript was truncated during record hashing",
+                return Err(ScanError::Value(
+                    "transcript was truncated during record hashing".into(),
                 ));
             }
             if chunk.len() > amount {
-                return Err(PyValueError::new_err(
-                    "transcript stream over-read during record hashing",
+                return Err(ScanError::Value(
+                    "transcript stream over-read during record hashing".into(),
                 ));
             }
-            digest.call_method1("update", (chunk.as_slice(),))?;
+            update(&chunk)?;
             remaining -= chunk.len() as u64;
         }
         Ok(())
     })();
-    stream.call_method1("seek", (saved,))?;
+    input.seek(saved)?;
     operation
 }
 

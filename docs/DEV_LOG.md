@@ -14786,3 +14786,38 @@ after termination. Tests used disposable state/configuration and a synthetic
 home. No existing service was changed. Full shutdown, execution ownership and
 provider lifecycle remain to be migrated. Availability: development source
 and local native wheel only; no release/deployment.
+
+### Interpreter-independent journal engine and chat recovery
+
+Removed the Python dependency from the journal parser and introduced runtime
+ports for streams, budgets and digest updates. Standard Rust streams can now
+use the same bounded grammar/projection engine. Python-specific stream/clock/
+error handling is isolated in the compatibility adapter. Added a native chat
+crate with non-overflowing decimal event sequences and reverse journal scan/
+tail repair. The opt-in host recovery adapter preserves its original JSON
+decoder policy; the standalone bounded decoder has separately explicit limits.
+
+Differential recovery checks cover duplicate seq keys, booleans/floats,
+arbitrary-size integers, malformed/partial tails, non-finite JSON values,
+Unicode and configured integer digit limits. Native budget failure leaves the
+source intact, and a decoding interrupt does not mutate the tail.
+
+Actual app surface: isolated offscreen Linux app and source server, synthetic
+interrupted chat with a partial final journal record and all native switches
+enabled. Startup repaired the tail and appended exactly one recovered stop.
+The app rendered the committed message and stopped state through its real
+authenticated HTTP/WebSocket transport. A second server restart retained the
+message and did not append another recovered stop. No provider turn ran.
+All test processes were stopped and disposable state removed. Full standalone
+server/provider/SQLite/API acceptance remains pending. Availability: development
+source and isolated native wheel; no release/deployment.
+
+The rebuilt source-distribution wheel passed 337 targeted tests with native
+scan, storage, identity, lifecycle and ledger switches enabled. Standalone Rust
+tests cover parser projection, fixed extents, receipt position restoration,
+sequence precision and budget-safe repair. A same-policy synthetic recovery
+benchmark (five warmed reads per backend) reported median times of 0.000115 s
+Python versus 0.000013 s native for the ordinary tail, and 0.043456 s versus
+0.038458 s for a 2 MiB record followed by 30,000 malformed rows. Both backends
+returned the same sequences and source digests. These are recovery timings,
+not a claim of whole-server or user-visible latency improvement.

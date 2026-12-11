@@ -6063,6 +6063,13 @@ def durable_event_seq(event: Any) -> int | None:
 
 def last_event_seq_from_file(path: Path) -> int:
     """Read the last JSONL event seq without scanning huge chat histories."""
+    if os.environ.get("AGENTSDOCK_RUST_LEDGER") == "1":
+        import _agentsdock_journal_scan as native
+        try:
+            return int(native.journal_last_sequence(path))
+        except Exception as exc:
+            logger.warning("failed to read last event seq for %s: %s", path, exc)
+            return 0
     if not path.exists():
         return 0
     try:
@@ -6112,6 +6119,13 @@ def repair_event_log_tail(path: Path) -> int:
     This slow path runs only when a process-local sequence cache is cold (or a
     prior append failed), and callers serialize it with ``event_delivery_lock``.
     """
+    if os.environ.get("AGENTSDOCK_RUST_LEDGER") == "1":
+        import _agentsdock_journal_scan as native
+        try:
+            return int(native.journal_repair_tail(path))
+        except OSError as exc:
+            logger.error("failed to repair event log tail for %s: %s", path, exc)
+            raise
 
     if not path.exists():
         return 0

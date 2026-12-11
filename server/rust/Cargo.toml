@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/journal_scan", "crates/unread_projection", "crates/storage", "crates/identity", "crates/contracts", "crates/python_bridge", "crates/lifecycle"]
+members = ["crates/journal_scan", "crates/unread_projection", "crates/storage", "crates/identity", "crates/contracts", "crates/python_bridge", "crates/lifecycle", "crates/chat"]
 resolver = "2"
 
 [workspace.package]

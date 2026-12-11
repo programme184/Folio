@@ -8,14 +8,16 @@
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
 | `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
-| `journal_scan` | Bounded record parsing/projection and receipt hashing | Python stream adapter remains |
+| `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
+| `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
 | `python_bridge` | Extension assembly and compatibility bindings | PyO3 |
 
 The extension name stays `_agentsdock_journal_scan` for compatibility; its
 assembly now lives in `crates/python_bridge`. Feature implementations are
-separate libraries. `identity` and `storage` can be built without an embedded
-Python interpreter. There is not yet a standalone Rust HTTP server binary.
+separate libraries. `identity`, `storage`, `lifecycle`, `journal_scan` and
+`chat` build without an embedded Python interpreter. There is not yet a
+standalone Rust HTTP server binary.
 
 `AGENTSDOCK_RUST_IDENTITY=1` enables the native authentication policy in the
 existing server. Ordinary token matching and strict privileged header handling
@@ -30,6 +32,21 @@ permission cases, and closes the descriptor on release without unlinking it.
 The lock is not inherited across exec. Startup also retains the separate
 `execution_ownership` fence; migrating one lease does not remove that fence or
 complete provider shutdown/update lifecycle migration.
+
+`AGENTSDOCK_RUST_LEDGER=1` moves reverse last-sequence discovery and crash-tail
+repair into the native chat journal. Existing async sequence/cache/delivery
+ownership remains in the host. The Python adapter supplies the legacy JSON
+decoder policy, preserving non-finite values, invalid UTF-8 replacement,
+duplicate keys, arbitrary-size integers and configured Python digit limits.
+`NativeSequenceDecoder` supplies a bounded interpreter-free policy for native
+callers; its budgets are explicit and are not assumed equivalent to the legacy
+decoder on every input. Budget failures never cause native repair to truncate.
+
+The pure scanner uses `ScanInput` ports for I/O and clocks and `ReaderInput`
+for standard Rust `Read + Seek` streams. Python streams/clocks/digests live
+only in the bridge. `scan_record_details` exposes the last canonical positive
+root `seq` as decimal digits, without narrowing it to u64 or treating booleans
+and floats as event sequences.
 
 ## Registered API baseline
 

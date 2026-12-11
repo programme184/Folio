@@ -5,9 +5,9 @@ HTTP/WebSocket API, application logic, persistence, scheduling, workspace,
 security and Team Hub. Python remains temporarily where a provider integration
 has no verified Rust replacement, with an explicit removal gate. Electron and
 the website remain in their current languages. No public app/server version
-or deployed server has changed. Mobile needs a separate task. The initial Rust
-journal scanner is available only behind a local opt-in; packaged and real-app
-acceptance are pending.
+or deployed server has changed. Mobile needs a separate task. Native modules
+are opt-in, with isolated app checks for their specific paths; packaged
+upgrades and full provider parity remain pending.
 
 ## 1. What is concentrated today
 
@@ -229,6 +229,15 @@ second server on the same state, then released the lease after termination.
 The separate execution-ownership fence, full startup/shutdown and provider
 straggler handling still need migration. The full rewrite remains an active
 continuous objective, with the original completion scope retained.
+
+The journal scanner now has runtime-independent I/O/budget ports; Python
+streams, clocks, digests and exceptions live in the bridge. A native chat crate
+provides unbounded decimal sequence values, reverse sequence discovery and
+crash-tail framing repair. The current Python host can use that recovery core
+via `AGENTSDOCK_RUST_LEDGER`, with its original JSON decoder policy supplied as
+a port. A bounded native decoder is also available, but its resource policy
+must be validated for standalone-host use. Async cache/sequence allocation,
+delivery locks, durable state authority and API ownership remain pending.
 
 ## 5. Bridge, compatibility and rollback
 

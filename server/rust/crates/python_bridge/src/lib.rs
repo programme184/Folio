@@ -1,7 +1,9 @@
 //! Compatibility extension assembly. Feature logic lives in workspace crates.
 use agentsdock_unread_projection as unread;
 use pyo3::prelude::*;
+mod chat_journal;
 mod identity;
+mod journal_scan;
 mod lifecycle;
 mod storage;
 
@@ -12,6 +14,11 @@ fn api_contract_inventory_json() -> &'static str {
 
 #[pymodule]
 fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        chat_journal::journal_last_sequence,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(chat_journal::journal_repair_tail, module)?)?;
     module.add_class::<lifecycle::NativeStateLease>()?;
     module.add_function(wrap_pyfunction!(lifecycle::acquire_state_lease, module)?)?;
     module.add_function(wrap_pyfunction!(api_contract_inventory_json, module)?)?;
@@ -32,17 +39,9 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(unread::recover_unread_events, module)?)?;
     module.add(
         "BudgetExceeded",
-        module
-            .py()
-            .get_type::<agentsdock_journal_scan::BudgetExceeded>(),
+        module.py().get_type::<journal_scan::BudgetExceeded>(),
     )?;
-    module.add_function(wrap_pyfunction!(
-        agentsdock_journal_scan::scan_record,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        agentsdock_journal_scan::hash_record,
-        module
-    )?)?;
+    module.add_function(wrap_pyfunction!(journal_scan::scan_record, module)?)?;
+    module.add_function(wrap_pyfunction!(journal_scan::hash_record, module)?)?;
     Ok(())
 }
