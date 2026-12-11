@@ -71,6 +71,18 @@ owned-file cleanup, startup normalization/provider recovery and public HTTP/WS
 remain next. Strict JSON depth/nonfinite/surrogate policy also needs compatibility
 acceptance. No desktop acceptance of the independent registry is claimed.
 
+Native session update rules now live in `sessions/update` and `sessions/policy`,
+including permissions, backend/provider identities, custom runtime staging,
+manual title ownership and section moves. The legacy-host opt-in installs a
+thin provider/event/save coordinator in `native_session_updates.py`; original
+host records remain stable. Startup checks native operations and permission
+vocabulary against the request contract. Differential and maintained provider
+configuration tests cover transitions and rollback. A real isolated desktop
+exercised settings, permissions, a failed expansion with no retained authority,
+retry and restart. Independent native transaction coordination and HTTP/WS
+update handlers have not cut over; creation/deletion and provider ownership
+remain part of the full goal. The mixed bridge remains default-off.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

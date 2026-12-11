@@ -48,7 +48,7 @@ impl From<crate::Error> for Error {
     fn from(error: crate::Error) -> Self {
         Self {
             status: match &error {
-                crate::Error::Rule(code, _) => *code,
+                crate::Error::Rule(code, _) | crate::Error::Message(code, _) => *code,
                 _ => 400,
             },
             message: error.to_string(),

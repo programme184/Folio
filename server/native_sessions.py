@@ -15,7 +15,11 @@ ORDER_FIELDS = ('id', 'folder', 'pinned', 'archived', 'sort_order', 'created_at'
 
 
 def install(namespace):
-    from _agentsdock_journal_scan import session_model_json, session_public as native_projection
+    from _agentsdock_journal_scan import session_model_json, session_model_operations, session_public as native_projection
+    required = {'permission_catalog', 'plan_update', 'mark_read', 'mark_unread', 'mark_backend_started', 'sorted_indices', 'missing_orders', 'reorder', 'adopt_auto_title'}
+    missing = required.difference(session_model_operations())
+    if missing:
+        raise ImportError('Native session model is incomplete: ' + ', '.join(sorted(missing)))
 
     def model(operation, **payload):
         result = json.loads(session_model_json(operation, json.dumps(payload, ensure_ascii=True, separators=(',', ':'))))
@@ -23,6 +27,13 @@ def install(namespace):
             error = result['error']
             raise namespace['HTTPException'](status_code=error['status'], detail=error['message'])
         return result['ok']
+
+    catalog = model('permission_catalog')
+    schema = namespace['UpdateSessionRequest'].model_json_schema()['properties']
+    for field, choices in catalog.items():
+        declared = {choice for variant in schema[field].get('anyOf', [schema[field]]) for choice in variant.get('enum', [])}
+        if set(choices) != declared:
+            raise ImportError('Native permission vocabulary differs from supported API: ' + field)
 
     def metadata(session):
         result = {key: session[key] for key in ORDER_FIELDS if key in session}
@@ -164,3 +175,6 @@ def install(namespace):
         setattr(cls, function.__name__, functools.wraps(original)(function))
     namespace['public_session'] = public_session
     namespace['sorted_sessions'] = functools.wraps(namespace['sorted_sessions'])(sorted_sessions)
+
+    from native_session_updates import install as install_updates
+    install_updates(namespace, model=model, apply=apply, metadata=metadata)

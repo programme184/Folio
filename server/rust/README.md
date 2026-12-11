@@ -355,3 +355,40 @@ with `--session-model --native-registry-binary /path/to/agentsd`. It exercises t
 existing app transport, then loads a disposable copy of its produced snapshot
 in the interpreter-free process and checks authentication/counts and unchanged
 bytes. This validates format handoff, not UI use of native session APIs.
+
+## Native session settings transitions
+
+`update` owns the post-preflight SessionStore settings transition rules, using a
+separate `policy` module for permission vocabularies, profile/prompt bounds and
+subagent validation. The plan separates pre-event backend effects from settings,
+reports backend/title effects and specifies runtime/authorization restoration
+requirements. It handles parked backend identities, active versus desired
+custom Codex runtime, OpenCode permission-triggered identity rotation, inherited
+effort reset, manual title ownership and sidebar section placement.
+
+The existing `AGENTSDOCK_RUST_SESSIONS=1` adapter installs the native update path.
+`native_session_updates.py` retains provider/catalog/cwd observations, the host
+admission lock, event publication and awaited save/rollback coordination. It
+preserves original session objects and unknown/private values. Native operation
+coverage and the public request schema's permission vocabularies are checked
+before installation; an explicit opt-in with a stale bridge fails startup.
+Native planning validates all settings before returning effects. Invalid raw
+internal patches therefore leave no partial settings effect; supported HTTP
+requests already undergo the existing request schema validation.
+
+This does not add an independent native update endpoint. A privileged plan must
+not be passed to generic nontransactional registry patch admission without its
+restoration contract. Native transaction coordination, creation/deletion effects,
+provider runtime ownership and public HTTP/WS cutover remain migration work.
+The Python default is still retained; no runtime performance gain follows from
+moving rules across this compatibility bridge.
+
+An isolated offscreen desktop exercised repeated rename, pin/unpin,
+archive/unarchive, all scheduled-jobs access modes and restart retention over
+real authenticated HTTP. Replacing only its disposable snapshot path with a
+directory caused a genuine write failure during blocked-to-full expansion;
+the API returned 500, the public session and UI retained blocked access, and
+restoring the path allowed a successful retry. No scheduled/provider turn ran.
+Reproduce with `manual_native_cross_chat_app.py --session-model --settings-update`
+and the required `--native-pythonpath` for the tested extension. Custom endpoint
+and live-provider content parity still need their own acceptance.

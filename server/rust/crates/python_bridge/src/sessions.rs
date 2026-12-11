@@ -77,6 +77,25 @@ fn resolve<'py>(
     }
 }
 #[pyfunction]
+pub fn session_model_operations() -> Vec<&'static str> {
+    vec![
+        "plan_update",
+        "permission_catalog",
+        "mark_read",
+        "mark_unread",
+        "mark_backend_started",
+        "backend_locked",
+        "provider_id",
+        "sorted_indices",
+        "sorted_ids",
+        "missing_orders",
+        "reorder",
+        "adopt_auto_title",
+        "casefold",
+        "integer",
+    ]
+}
+#[pyfunction]
 pub fn session_public<'py>(
     py: Python<'py>,
     session: Bound<'py, PyDict>,
@@ -175,6 +194,24 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
         };
         let result: sessions::Result<Value> = (|| {
             Ok(match operation.as_str() {
+                "permission_catalog" => sessions::policy::catalog(),
+                "plan_update" => sessions::update::plan(
+                    &a["session"],
+                    &a["patch"],
+                    &a["runtime"],
+                    rows()?,
+                    &sessions::update::Context {
+                        default_backend: text("default_backend"),
+                        defaults: &a["defaults"],
+                        max_prompt_chars: a["max_prompt_chars"]
+                            .as_u64()
+                            .ok_or(sessions::Error::Invalid("Missing prompt bound"))?
+                            as usize,
+                        subagent_control: &a["subagent_control"],
+                        now: text("now"),
+                    },
+                )?
+                .wire(),
                 "mark_read" => {
                     sessions::read_state::mark_read(&a["session"], a.get("requested"), text("now"))?
                         .wire()
@@ -239,7 +276,9 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
             Ok(value) => json!({"ok":value}),
             Err(error) => {
                 let status = match error {
-                    sessions::Error::Rule(status, _) => status,
+                    sessions::Error::Rule(status, _) | sessions::Error::Message(status, _) => {
+                        status
+                    }
                     _ => 400,
                 };
                 json!({"error":{"status":status,"message":error.to_string()}})

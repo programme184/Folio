@@ -1,21 +1,25 @@
 //! Session domain rules independent of HTTP, provider SDKs and Python.
 pub mod identity;
 pub mod ordering;
+pub mod policy;
 pub mod projection;
 pub mod read_state;
 pub mod registry;
 pub mod scalar;
 pub mod title;
+pub mod update;
 use serde_json::{Map, Value, json};
 #[derive(Debug)]
 pub enum Error {
     Invalid(&'static str),
     Rule(u16, &'static str),
+    Message(u16, String),
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Invalid(s) | Self::Rule(_, s) => f.write_str(s),
+            Self::Message(_, s) => f.write_str(s),
         }
     }
 }

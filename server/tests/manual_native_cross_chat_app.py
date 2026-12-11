@@ -10,6 +10,7 @@ from websockets.sync.client import connect
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--native-pythonpath',type=Path,required=True)
 parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
+parser.add_argument('--settings-update',action='store_true',help='Exercise native rename, pin/unpin, archive/unarchive and restart')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 options=parser.parse_args()
 repo=Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ def port():
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
 server_port,debug_port=port(),port();url=f'http://127.0.0.1:{server_port}'
 env={**os.environ,'HOME':str(root/'home'),'XDG_CONFIG_HOME':str(root/'config-home'),'XDG_DATA_HOME':str(root/'data-home'),'XDG_CACHE_HOME':str(root/'cache-home'),'AGENTSDOCK_STATE_DIR':str(root/'state'),'AGENTS_SERVER_CONFIG_DIR':str(root/'server-config'),'CODEX_SESSIONS_ROOT':str(root/'codex'),'CLAUDE_PROJECTS_ROOT':str(root/'claude'),'PYTHONPATH':str(options.native_pythonpath.resolve())+':'+str(repo/'server'),'AGENTSDOCK_NATIVE_ACCEPTANCE_FIXTURE_ROOT':str(root),'AGENTSDOCK_RUST_CROSS_CHAT':'1','AGENTSDOCK_AGENT_TOKEN':'synthetic-mail-token','AGENTSDOCK_TEAM_HUB_MODE':'disabled','AGENTSDOCK_USER_DATA':str(root/'app'),'AGENTSDOCK_DISABLE_LOCAL_SERVER_DISCOVERY':'1','AGENTSDOCK_DISABLE_ANALYTICS':'1'}
-if options.session_model:env['AGENTSDOCK_RUST_SESSIONS']='1'
+if options.session_model or options.settings_update:env['AGENTSDOCK_RUST_SESSIONS']='1'
 for key in ('ELECTRON_RUN_AS_NODE','ELECTRON_RENDERER_URL'):env.pop(key,None)
 (root/'app/settings.json').write_text(json.dumps({'schemaVersion':2,'activeProfileId':'native-mail','profiles':[{'id':'native-mail','name':'Native Mail Test','nameSource':'custom','serverUrl':url,'serverUrls':[url],'serverSetupComplete':False,'createdAt':'2026-12-11T00:00:00Z','updatedAt':'2026-12-11T00:00:00Z'}]}))
 def get(path,auth=True):
@@ -138,6 +139,76 @@ try:
  wait(lambda:'WebSocket /api/sessions/recipient/events' in (root/'server-restart.log').read_text())
  assert not cdp.evaluate('Boolean(document.querySelector(".chat-inbox-message"))')
  print('PASS: Native app opened inbox twice, preserved unread mail, deleted it through real HTTP, and source server restart retained deletion.',flush=True)
+ if options.settings_update:
+  def setting_record():return next(row for row in get('/api/sessions')['sessions'] if row['id']=='recipient')
+  current_title='Rust Mail Recipient'
+  def context_action(label):
+   wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=menu]"))'))
+   expression='Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes('+json.dumps(current_title)+'))'
+   wait(lambda:cdp.evaluate('Boolean('+expression+')'))
+   point=cdp.evaluate('(()=>{const r=('+expression+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+   for kind in ('mousePressed','mouseReleased'):cdp.call('Input.dispatchMouseEvent',{'type':kind,'button':'right','clickCount':1,**point})
+   item='Array.from(document.querySelectorAll("[role=menuitem]")).find(e=>e.textContent.trim().toLowerCase()==='+json.dumps(label.lower())+')'
+   wait(lambda:cdp.evaluate('Boolean('+item+')'));cdp.click(item)
+  for title in ('Native Updated Chat','Native Final Chat'):
+   context_action('Rename Chat')
+   target='document.querySelector("[role=dialog] .dialog-form input")'
+   wait(lambda:cdp.evaluate('Boolean('+target+')'));cdp.click(target)
+   for kind in ('keyDown','keyUp'):cdp.call('Input.dispatchKeyEvent',{'type':kind,'key':'a','code':'KeyA','windowsVirtualKeyCode':65,'modifiers':2})
+   cdp.call('Input.insertText',{'text':title});cdp.click(cdp.button('Rename'))
+   wait(lambda:setting_record()['title']==title)
+   wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=dialog]"))'))
+   current_title=title
+  context_action('Pin Chat');wait(lambda:setting_record()['pinned'] is True)
+  context_action('Unpin Chat');wait(lambda:setting_record()['pinned'] is False)
+  context_action('Archive Chat');wait(lambda:setting_record()['archived'] is True)
+  archived='document.querySelector(".section-header button[aria-label=Archived]")'
+  wait(lambda:cdp.evaluate('Boolean('+archived+')'))
+  if cdp.evaluate('('+archived+').getAttribute("aria-expanded")')=='false':cdp.click(archived)
+  context_action('Unarchive Chat');wait(lambda:setting_record()['archived'] is False)
+  cdp.click('Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes("Native Final Chat"))')
+  jobs_button='Array.from(document.querySelectorAll("button")).find(e=>/scheduled.*jobs/i.test(e.getAttribute("aria-label") || e.getAttribute("title") || ""))'
+  wait(lambda:cdp.evaluate('Boolean('+jobs_button+')'))
+  cdp.click(jobs_button);wait(lambda:cdp.evaluate('Boolean(document.querySelector(".jobs-menu"))'))
+  def access_button(label):return 'Array.from(document.querySelectorAll(".jobs-menu-access")).find(e=>e.textContent.trim()==='+json.dumps(label)+')'
+  def assert_access(mode,label):
+   wait(lambda:get('/api/sessions/recipient')['session']['provider_jobs_access']==mode)
+   wait(lambda:cdp.evaluate('('+access_button(label)+').getAttribute("aria-pressed")==="true"'))
+  cdp.click(access_button('Blocked'));assert_access('blocked','Blocked')
+  sessions_path=root/'state/sessions.json';preserved_path=root/'sessions-before-write-failure.json'
+  sessions_path.rename(preserved_path);sessions_path.mkdir(mode=0o700)
+  try:
+   cdp.click(access_button('Full access'))
+   wait(lambda:'"PATCH /api/sessions/recipient HTTP/1.1" 500' in (root/'server-restart.log').read_text())
+   assert_access('blocked','Blocked')
+   wait(lambda:cdp.evaluate('Boolean(document.querySelector(".error-toast[role=alert]"))'))
+   assert '500' in cdp.evaluate('document.querySelector(".error-toast").textContent')
+   (root/'settings-write-failure.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
+  finally:
+   sessions_path.rmdir();preserved_path.replace(sessions_path)
+  for label,mode in [('Full access','full'),('Read-only','read_only'),('Blocked','blocked')]:
+   cdp.click(access_button(label));assert_access(mode,label)
+  cdp.click(jobs_button)
+  if cdp.evaluate('Boolean(document.querySelector(".error-toast button"))'):
+   cdp.click('document.querySelector(".error-toast button")')
+  wait(lambda:not cdp.evaluate('Boolean(document.querySelector(".error-toast"))'))
+  saved=json.loads((root/'state/sessions.json').read_text())['recipient']
+  assert saved['title']=='Native Final Chat' and saved['_title_source']=='manual'
+  assert '_title_auto_value' not in saved and saved['pinned'] is False and saved['archived'] is False
+  assert saved['provider_jobs_access']=='blocked'
+  (root/'settings-acceptance.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
+  os.killpg(restarted.pid,signal.SIGTERM)
+  exit_code=restarted.wait(timeout=15)
+  assert exit_code in (0,-signal.SIGTERM)
+  assert 'Application shutdown complete.' in (root/'server-restart.log').read_text()
+  settings_restart_log=(root/'settings-restart.log').open('w');logs.append(settings_restart_log)
+  settings_server=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=settings_restart_log,stderr=settings_restart_log,start_new_session=True);processes.append(settings_server)
+  wait(lambda:get('/api/health'))
+  assert setting_record()['title']=='Native Final Chat' and setting_record()['pinned'] is False and setting_record()['archived'] is False
+  wait(lambda:'WebSocket /api/sessions/recipient/events' in (root/'settings-restart.log').read_text())
+  wait(lambda:'Native Final Chat' in cdp.evaluate('document.body.innerText'))
+  assert get('/api/sessions/recipient')['session']['provider_jobs_access']=='blocked'
+  print('PASS: Native settings handled repeated rename, pin/unpin, archive/unarchive and job permissions; a real write failure kept permissions blocked, retry succeeded, and restart retained state.',flush=True)
  if options.native_registry_binary:
   native_state=root/'native-registry-state';native_state.mkdir(mode=0o700)
   snapshot=(root/'state/sessions.json').read_bytes()

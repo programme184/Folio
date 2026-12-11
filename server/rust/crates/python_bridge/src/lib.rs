@@ -23,6 +23,10 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(chat_journal::journal_repair_tail, module)?)?;
     module.add_class::<lifecycle::NativeStateLease>()?;
     module.add_class::<cross_chat::NativeCrossChatStore>()?;
+    module.add_function(wrap_pyfunction!(
+        sessions::session_model_operations,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(sessions::session_public, module)?)?;
     module.add_function(wrap_pyfunction!(sessions::session_model_json, module)?)?;
     module.add_function(wrap_pyfunction!(lifecycle::acquire_state_lease, module)?)?;

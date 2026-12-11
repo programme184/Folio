@@ -14995,3 +14995,36 @@ second independent Rust process loaded a disposable copy of the resulting
 actual app snapshot, reported two records and retained exact source bytes.
 This tests snapshot format handoff; the UI still used its existing host API.
 Independent-registry UI acceptance and full service migration remain pending.
+
+
+### Native session settings rules and authorization rollback (development source)
+
+Moved session settings transitions into separate Rust update/policy modules:
+permission vocabularies and bounds, backend identity parking, custom Codex
+active/desired settings, OpenCode identity rotation, title ownership and folder/
+pin/archive ordering. The opt-in host adapter retains provider observations,
+event publication and cancellation-aware save/rollback ownership. Native
+operation coverage and permission vocabulary must match before installation.
+Existing session objects and private fields remain intact. Native planning
+validates settings before returning effects; invalid raw internal patches do
+not apply partial settings, while the public request schema remains unchanged.
+
+Differential checks compare random supported settings and backend transitions,
+custom desired runtimes and failed/cancelled saves with the original method.
+An isolated source-built offscreen desktop exercised repeated rename, pin/unpin,
+archive/unarchive and scheduled-jobs access modes through real authenticated
+HTTP. A deliberate failure to replace its disposable snapshot file returned
+500 on blocked-to-full expansion; both public state and UI remained blocked.
+Restoring the path enabled retry, and a server restart retained final state.
+No provider turn or scheduled task ran. Independent Rust transaction handlers,
+complete create/delete lifecycle, provider content parity and supported signed
+upgrades remain pending. Availability is development source/isolated native
+package; the complete service is still migrating. No new performance claim.
+
+The rebuilt source-distribution wheel passed 233 targeted settings/provider
+configuration tests and 495 combined native regressions. A 100-test Python
+rollback check passed. Rust workspace tests, warning-free Clippy, formatting,
+license verification and the 265-route baseline check passed. The offscreen
+Linux desktop (source version 1.0.12-beta.8) repeated the failure/retry journey
+with the installed wheel; the error notice was observed and dismissed through
+its actual UI after recovery. All owned app/server processes were stopped.
