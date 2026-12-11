@@ -14,12 +14,14 @@ parser.add_argument('--session-model',action='store_true',help='Exercise native 
 parser.add_argument('--settings-update',action='store_true',help='Exercise native rename, pin/unpin, archive/unarchive and restart')
 parser.add_argument('--creation',action='store_true',help='Exercise native creation rules, failed save/retry and repeated creation; requires --session-model')
 parser.add_argument('--startup-recovery',action='store_true',help='Seed stale Codex/Claude process state and a staged history import; requires --session-model')
+parser.add_argument('--deletion',action='store_true',help='Exercise delete failure/retry, pair retirement and owned cleanup; requires --creation')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 parser.add_argument('--registry-recovery-fixture',type=Path,help='Test-only prepared-transaction generator; requires --native-registry-binary')
 options=parser.parse_args()
 if options.registry_recovery_fixture and not options.native_registry_binary:parser.error('--registry-recovery-fixture requires --native-registry-binary')
 if options.creation and not options.session_model:parser.error('--creation requires --session-model')
 if options.startup_recovery and not options.session_model:parser.error('--startup-recovery requires --session-model')
+if options.deletion and not options.creation:parser.error('--deletion requires --creation')
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
 (root/'.native-acceptance-fixture').touch(mode=0o600)
@@ -27,7 +29,13 @@ root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
 def port():
  with socket.socket() as sock:sock.bind(('127.0.0.1',0));return sock.getsockname()[1]
 server_port,debug_port=port(),port();url=f'http://127.0.0.1:{server_port}'
-env={**os.environ,'HOME':str(root/'home'),'XDG_CONFIG_HOME':str(root/'config-home'),'XDG_DATA_HOME':str(root/'data-home'),'XDG_CACHE_HOME':str(root/'cache-home'),'AGENTSDOCK_STATE_DIR':str(root/'state'),'AGENTS_SERVER_CONFIG_DIR':str(root/'server-config'),'CODEX_SESSIONS_ROOT':str(root/'codex'),'CLAUDE_PROJECTS_ROOT':str(root/'claude'),'PYTHONPATH':str(options.native_pythonpath.resolve())+':'+str(repo/'server'),'AGENTSDOCK_NATIVE_ACCEPTANCE_FIXTURE_ROOT':str(root),'AGENTSDOCK_RUST_CROSS_CHAT':'1','AGENTSDOCK_AGENT_TOKEN':'synthetic-mail-token','AGENTSDOCK_TEAM_HUB_MODE':'disabled','AGENTSDOCK_USER_DATA':str(root/'app'),'AGENTSDOCK_DISABLE_LOCAL_SERVER_DISCOVERY':'1','AGENTSDOCK_DISABLE_ANALYTICS':'1'}
+base_env={key:value for key,value in os.environ.items() if not key.startswith(('AGENTSDOCK_','AGENTS_SERVER_','ZENITHBOT_AGENT_','ZENITHDOCK_')) or key.startswith('AGENTSDOCK_RUST_')}
+env={**base_env,'HOME':str(root/'home'),'XDG_CONFIG_HOME':str(root/'config-home'),'XDG_DATA_HOME':str(root/'data-home'),'XDG_CACHE_HOME':str(root/'cache-home'),'AGENTSDOCK_STATE_DIR':str(root/'state'),'AGENTS_SERVER_CONFIG_DIR':str(root/'server-config'),'CODEX_SESSIONS_ROOT':str(root/'codex'),'CLAUDE_PROJECTS_ROOT':str(root/'claude'),'PYTHONPATH':str(options.native_pythonpath.resolve())+':'+str(repo/'server'),'AGENTSDOCK_NATIVE_ACCEPTANCE_FIXTURE_ROOT':str(root),'AGENTSDOCK_RUST_CROSS_CHAT':'1','AGENTSDOCK_AGENT_TOKEN':'synthetic-mail-token','AGENTSDOCK_TEAM_HUB_MODE':'disabled','AGENTSDOCK_USER_DATA':str(root/'app'),'AGENTSDOCK_DISABLE_LOCAL_SERVER_DISCOVERY':'1','AGENTSDOCK_DISABLE_ANALYTICS':'1'}
+# Terminal retirement must also stay inside this fixture, even when launched
+# from an existing developer tmux session. Never inherit its active socket.
+(root/'tmux').mkdir(mode=0o700)
+env['TMUX_TMPDIR']=str(root/'tmux');env.pop('TMUX',None)
+env['AGENTS_SERVER_INSTANCE']='default'  # Custom-root binding, with a private tmux socket directory.
 if options.session_model or options.settings_update:env['AGENTSDOCK_RUST_SESSIONS']='1'
 for key in ('ELECTRON_RUN_AS_NODE','ELECTRON_RENDERER_URL'):env.pop(key,None)
 (root/'app/settings.json').write_text(json.dumps({'schemaVersion':2,'activeProfileId':'native-mail','profiles':[{'id':'native-mail','name':'Native Mail Test','nameSource':'custom','serverUrl':url,'serverUrls':[url],'serverSetupComplete':False,'createdAt':'2026-12-11T00:00:00Z','updatedAt':'2026-12-11T00:00:00Z'}]}))
@@ -325,6 +333,73 @@ try:
   wait(lambda:'WebSocket /api/sessions/'+created[-1]+'/events' in (root/'creation-restart.log').read_text())
   wait(lambda:'Native Created Two' in cdp.evaluate('document.body.innerText'))
   print('PASS: Real desktop creation rejected a failed save with no retained record, retried twice through native rules, emitted creation events and retained both chats after restart.',flush=True)
+ if options.deletion:
+  files_root=root/'state/files'
+  for file_id,owner in [('file_native_deleted','sender'),('file_native_peer','recipient')]:
+   entry=files_root/file_id;entry.mkdir(mode=0o700)
+   (entry/'body').write_text('synthetic '+owner)
+   (entry/'meta.json').write_text(json.dumps({'id':file_id,'session_id':owner,'name':'synthetic.txt','size':16,'content_type':'text/plain'}))
+  outside=root/'cleanup-outside';outside.mkdir();(outside/'keep').write_text('preserve outside')
+  (files_root/'outside-link').symlink_to(outside,target_is_directory=True)
+  (files_root/'file_native_deleted/external-link').symlink_to(outside,target_is_directory=True)
+  for parent in (root/'state/sessions',root/'state/code_diffs'):
+   path=parent/'sender';path.mkdir(parents=True,exist_ok=True);(path/'synthetic-owned').write_text('remove with sender')
+  def confirm_delete(title):
+   wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=dialog]"))'))
+   target='Array.from(document.querySelectorAll(".session-row")).find(e=>e.textContent.includes('+json.dumps(title)+'))'
+   wait(lambda:cdp.evaluate('Boolean('+target+')'))
+   point=cdp.evaluate('(()=>{const r=('+target+').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+   for kind in ('mousePressed','mouseReleased'):cdp.call('Input.dispatchMouseEvent',{'type':kind,'button':'right','clickCount':1,**point})
+   item='Array.from(document.querySelectorAll("[role=menuitem]")).find(e=>e.textContent.trim().toLowerCase()==="delete from agentsdock")'
+   wait(lambda:cdp.evaluate('Boolean('+item+')'));cdp.click(item)
+   wait(lambda:cdp.evaluate('Boolean(document.querySelector("[role=dialog] .danger-button"))'))
+  confirm_delete('Rust Mail Sender')
+  snapshot_path=root/'state/sessions.json';preserved=root/'sessions-before-delete-failure.json'
+  snapshot_path.rename(preserved);snapshot_path.mkdir(mode=0o700)
+  try:
+   cdp.click('document.querySelector("[role=dialog] .danger-button")')
+   wait(lambda:'"DELETE /api/sessions/sender HTTP/1.1" 500' in (root/'creation-restart.log').read_text())
+   wait(lambda:cdp.evaluate('Boolean(document.querySelector(".error-toast[role=alert]"))'))
+   assert any(row['id']=='sender' for row in get('/api/sessions')['sessions'])
+   assert (files_root/'file_native_deleted/body').exists() and (root/'state/sessions/sender/synthetic-owned').exists()
+   assert get('/api/sessions/recipient/agent-handoff-routes?unlimited_routes=true')['routes']
+   (root/'deletion-write-failure.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
+  finally:
+   snapshot_path.rmdir();preserved.replace(snapshot_path)
+  cdp.click('document.querySelector(".error-toast button")')
+  wait(lambda:not cdp.evaluate('Boolean(document.querySelector(".error-toast"))'))
+  if cdp.evaluate('Boolean(document.querySelector("[role=dialog] .quiet-button"))'):
+   cdp.click('document.querySelector("[role=dialog] .quiet-button")')
+  confirm_delete('Rust Mail Sender')
+  wait(lambda:cdp.evaluate('!document.querySelector("[role=dialog] .danger-button").disabled'))
+  cdp.click('document.querySelector("[role=dialog] .danger-button")')
+  wait(lambda:not any(row['id']=='sender' for row in get('/api/sessions')['sessions']))
+  wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=dialog]"))'))
+  assert not (files_root/'file_native_deleted').exists()
+  assert not (root/'state/sessions/sender').exists() and not (root/'state/code_diffs/sender').exists()
+  assert (files_root/'file_native_peer/body').read_text()=='synthetic recipient'
+  assert (outside/'keep').read_text()=='preserve outside' and (files_root/'outside-link').is_symlink()
+  records=json.loads(snapshot_path.read_text());recipient=records['recipient']
+  assert recipient['provider_cross_chat_routes']==[]
+  assert 'route_'+'2'*32 in recipient['_revoked_provider_cross_chat_route_ids']
+  assert recipient['provider_cross_chat_route_audit'][-1]['event']=='deleted'
+  confirm_delete('Native Created One');cdp.click('document.querySelector("[role=dialog] .danger-button")')
+  wait(lambda:not any(row['id']==created[0] for row in get('/api/sessions')['sessions']))
+  wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=dialog]"))'))
+  assert not (root/'state/sessions'/created[0]).exists()
+  assert not cdp.evaluate('Boolean(document.querySelector(".error-toast"))')
+  (root/'deletion-acceptance.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
+  os.killpg(creation_server.pid,signal.SIGTERM);assert creation_server.wait(timeout=15) in (0,-signal.SIGTERM)
+  deletion_log=(root/'deletion-restart.log').open('w');logs.append(deletion_log)
+  deletion_server=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=deletion_log,stderr=deletion_log,start_new_session=True);processes.append(deletion_server)
+  wait(lambda:get('/api/health'))
+  assert len(get('/api/sessions')['sessions'])==2
+  assert get('/api/sessions/recipient/agent-handoff-routes?unlimited_routes=true')['routes']==[]
+  assert (files_root/'file_native_peer/body').read_text()=='synthetic recipient'
+  wait(lambda:'WebSocket /api/sessions/'+created[-1]+'/events' in (root/'deletion-restart.log').read_text())
+  wait(lambda:'Native Created Two' in cdp.evaluate('document.body.innerText'))
+  assert not cdp.evaluate('Array.from(document.querySelectorAll(".session-row")).some(e=>e.textContent.includes("Rust Mail Sender") || e.textContent.includes("Native Created One"))')
+  print('PASS: Real desktop deletion failed safely before file cleanup, retried and retired the exact reciprocal grant, removed only owned trees/files, preserved other chats/symlink targets, repeated deletion and retained state across restart.',flush=True)
  if options.native_registry_binary:
   native_state=root/'native-registry-state';native_state.mkdir(mode=0o700)
   snapshot=(root/'state/sessions.json').read_bytes()

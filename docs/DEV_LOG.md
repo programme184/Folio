@@ -15131,3 +15131,39 @@ formatting, pinned licenses, the 265-route baseline, 13 real-process/guard check
 and 23 isolated runtime-inventory/package checks. The final desktop repeated
 recovery, settings failure/retry, creation and restart with that installed wheel
 and rebuilt daemon. All owned application/server processes were stopped.
+
+
+### Native retirement authority and owned cleanup (development source)
+
+Added separate native persisted-route projection, exact-pair retirement and
+Unix owned-file/tree cleanup modules. Registry deletion now requires an observed
+revision and durable transaction, derives current route authority and checks
+audit observations before removing a row and its surviving reciprocal grant.
+Native cleanup uses directory descriptors, rejects child/metadata symlink
+traversal and special metadata files, and checks entry identity against renames.
+Unknown/private session state and unrelated resources remain intact.
+
+The opt-in host adapter retains provider/task fences, audit-date normalization,
+secure-peer/ledger/job/tunnel lifecycle and joined save/rollback ownership.
+Runtime source inventories include the adapter; accepted installer pins and
+public releases are unchanged. Full native application deletion, a durable
+cleanup outbox, old-install cleanup-policy compatibility, native public APIs
+and live provider parity remain pending. No complete-server or performance
+claim follows from this component migration.
+
+A source-built offscreen desktop (1.0.12-beta.8) exercised a real failed delete
+save with retained record/files and reciprocal grant, retried through the UI,
+retired the exact paired grant, removed owned files and local roots, preserved
+another chat's files and external symlink targets, deleted a second chat and
+restarted. No active provider turn was interrupted or accepted by this test.
+
+The rebuilt source-distribution ABI3 wheel completed 373 affected Python 3.12
+checks: 372 passed and one Darwin-only descriptor check was skipped on Linux.
+The same wheel passed 36 focused session checks on Python 3.13. All 51 native
+session tests and the Rust workspace passed, along with all-feature warning-free
+Clippy, formatting, pinned licenses, the 265-route baseline, 14 real-process/
+guard checks and 23 isolated source-package inventory/reproducibility checks.
+The final offscreen desktop repeated recovery, settings, creation and deletion
+with all existing native switches enabled. Its home, state, profile and tmux
+socket directory were disposable; inherited application instance bindings were
+excluded. All owned application/server processes were stopped.

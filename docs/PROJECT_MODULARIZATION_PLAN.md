@@ -120,6 +120,18 @@ provider imports and full deletion/startup lifecycle remain pending. Optional
 host adapters are now part of source runtime inventories; this does not accept
 the signed upgrade bridge or change the supported entry point/readiness gate.
 
+Native retirement now includes persisted route projection, exact reciprocal pair
+revocation and descriptor-relative owned-file/local-tree cleanup in separate
+modules. The independent registry derives authority from its current records,
+requires an observed revision and commits row removal plus peer changes as one
+durable transaction. Historical audit normalization remains a checked policy
+observation. The host opt-in preserves existing provider/task/lifecycle fences
+and save/rollback joins. An isolated desktop covers failed save, retry, paired
+authority, owned cleanup, unrelated/symlink-target preservation and restart.
+The full native application deletion coordinator, durable cleanup outbox,
+busy/live-provider acceptance and public endpoint remain pending. Native cleanup
+root/decoder/depth compatibility also remains an old-install acceptance gate.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

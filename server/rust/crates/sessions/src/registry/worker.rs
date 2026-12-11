@@ -117,6 +117,12 @@ fn execute(
     command: Command,
     expected: Option<u64>,
 ) -> Result<Receipt> {
+    if command.requires_revision() && expected.is_none() {
+        return Err(Error {
+            status: 400,
+            message: "prepared deletion requires an observed registry revision".into(),
+        });
+    }
     if expected.is_some_and(|expected| expected != *revision) {
         return Err(Error {
             status: 409,

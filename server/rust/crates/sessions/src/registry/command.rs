@@ -1,12 +1,17 @@
 //! Commands operate only on prepared domain data. Provider runtime validation,
-//! cross-chat authority retirement and filesystem deletion are application
-//! transactions, not implied by inserting/removing a registry record.
+//! external-ledger retirement and filesystem deletion are application
+//! transactions. Delete commits registry pair authority; raw row primitives
+//! do not imply a complete application lifecycle.
 use super::Records;
 use crate::{Mutation, identity, ordering, read_state, title};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    Delete {
+        id: String,
+        input: Box<crate::deletion::pairs::Request>,
+    },
     RestartProjection {
         id: String,
         input: Box<crate::recovery::normalize::Request>,
@@ -58,9 +63,17 @@ pub enum Command {
     },
 }
 impl Command {
+    pub(super) fn requires_revision(&self) -> bool {
+        match self {
+            Self::Delete { .. } => true,
+            Self::Batch(commands) => commands.iter().any(Self::requires_revision),
+            _ => false,
+        }
+    }
     pub(super) fn requires_transaction(&self) -> bool {
         match self {
-            Self::RestartProjection { .. }
+            Self::Delete { .. }
+            | Self::RestartProjection { .. }
             | Self::Create(_)
             | Self::Settings { .. }
             | Self::Batch(_) => true,
@@ -85,6 +98,8 @@ impl Command {
                             "codex_permission_profile",
                             "system_prompt",
                             "subagent_limit",
+                            "provider_cross_chat_routes",
+                            "_revoked_provider_cross_chat_route_ids",
                         ]
                         .contains(&key)
                 }),
@@ -95,6 +110,46 @@ impl Command {
     // This permits in-place commands when no reader/write snapshot is held.
     pub(super) fn apply(self, records: &mut Records) -> crate::Result<Value> {
         match self {
+            Self::Delete { id, input } => {
+                let Some(record) = records.get(&id) else {
+                    return Ok(json!({"deleted":false,"cleanup":false}));
+                };
+                let cleanup = crate::scalar::truth(record);
+                let deleted_routes =
+                    crate::deletion::routes::normalize(&record["provider_cross_chat_routes"]);
+                let mut peers = serde_json::Map::new();
+                for route in &deleted_routes {
+                    if let Some(peer_id) = route["target_session_id"].as_str()
+                        && let Some(peer) = records.get(peer_id)
+                    {
+                        peers.insert(peer_id.into(),json!({"routes":crate::deletion::routes::normalize(&peer["provider_cross_chat_routes"]),
+                            "revoked":peer.get("_revoked_provider_cross_chat_route_ids").cloned().unwrap_or_else(||json!([]))}));
+                    }
+                }
+                let mut peers = Value::Object(peers);
+                let members = crate::deletion::pairs::discover(&deleted_routes, &id, &peers)?;
+                for member in &members {
+                    let peer_id = member["peer_id"].as_str().expect("discovered peer");
+                    let observation = input
+                        .audits
+                        .get(peer_id)
+                        .ok_or(crate::Error::Invalid("Missing delete audit observation"))?;
+                    if observation.stored != records[peer_id]["provider_cross_chat_route_audit"] {
+                        return Err(crate::Error::Rule(409, "delete audit observation changed"));
+                    }
+                    peers[peer_id]["audit"] = Value::Array(observation.normalized.clone());
+                }
+                let changes = crate::deletion::pairs::plan(
+                    &members,
+                    &peers,
+                    &input.audit_ids,
+                    &input.now,
+                    input.audit_limit,
+                )?;
+                batch(records, changes)?;
+                records.shift_remove(&id);
+                Ok(json!({"deleted":true,"cleanup":cleanup}))
+            }
             Self::RestartProjection { id, input } => {
                 let plan = input.plan()?;
                 let changed = plan.apply(row(records, &id)?)?;

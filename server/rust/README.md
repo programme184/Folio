@@ -356,7 +356,43 @@ existing app transport, then loads a disposable copy of its produced snapshot
 in the interpreter-free process and checks authentication/counts and unchanged
 bytes. This validates format handoff, not UI use of native session APIs.
 
-## Native session startup recovery
+## Native session retirement and owned files
+
+`sessions/deletion/routes` owns the fail-closed persisted route projection,
+including ordering, deduplication, paired identities and allowed actions.
+`deletion/pairs` retires only exact surviving reciprocal members, records revoked
+route identities and appends bounded deletion audits. The independent registry
+requires both a durable transaction and an observed revision for deletion. It
+derives route authority from current records and checks historical-audit
+observations against stored data before publishing row removal and peer changes.
+Raw record removal remains a low-level primitive, not application deletion.
+
+`deletion/files` owns Unix descriptor-relative cleanup below explicit
+application-owned roots. It never follows child directory or metadata symlinks;
+special metadata files cannot block reads. Entry identity is checked between
+ownership observation and removal, and before unlinking a traversed directory.
+Only files with explicit matching metadata ownership and the named session/code
+diff trees are removed. Other chats, provider history and working directories
+are excluded. Unsafe roots and malformed metadata fail closed or retain files;
+Unix root modes/identity, decoder and depth policies still need acceptance
+against supported old installations. Removal errors are reported;
+uninterpretable metadata is retained.
+Unsupported cleanup platforms do not advertise the required operations, so an
+explicit session opt-in fails startup before any session mutation can commit.
+
+The session opt-in installs these rules and native file operations through
+`native_session_deletion.py`. The maintained host retains historical audit-date
+normalization, lifecycle/provider/approval quiescence, cross-chat terminalization,
+secure-peer fences, jobs/tunnels, save/rollback joins and sequence-cache cleanup.
+There is still no standalone public native deletion endpoint or complete
+crash-recoverable application cleanup outbox. Full service readiness stays false.
+
+An isolated offscreen desktop exercised failed-delete-save preservation, retry,
+exact paired-route retirement, owned files/tree removal, unrelated resource and
+external symlink-target preservation, repeated delete and restart. Provider chats
+were idle; no live provider stop/output parity is accepted by this journey.
+
+## Native session startup recovery rules
 
 `sessions/recovery/staging` owns abandoned import/fork classification, proposed
 provider-cleanup references and the durable-reference deletion barrier.

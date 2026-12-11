@@ -22,6 +22,30 @@ DRIVER = os.environ.get('AGENTSDOCK_NATIVE_SESSION_REGISTRY_DRIVER')
 
 @unittest.skipUnless(DRIVER and Path(DRIVER).is_file(), 'native registry driver not built')
 class NativeSessionRegistryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_interpreter_free_delete_uses_actual_authority_and_revision(self):
+        from server.tests.test_rust_session_deletion import route
+        with tempfile.TemporaryDirectory(prefix='native-delete-contract-') as directory:
+            state=Path(directory)/'state';process=self.start_driver(state)
+            deleted={'id':'deleted','provider_cross_chat_routes':[route(1,'peer')]}
+            peer={'id':'peer','provider_cross_chat_routes':[route(2,'deleted',reverse=1)],'_private_future':{'retain':True}}
+            for row in (deleted,peer):self.assertIn('ok',self.call(process,{'op':'insert_prepared','session':row,'save':'durable'}))
+            snapshot=self.call(process,{'op':'snapshot'})['ok'];revision=snapshot['revision']
+            request={'op':'delete_session','id':'deleted','now':'2026-12-12T00:00:00Z','transaction':True,
+                     'expected_revision':revision,'audits':{'peer':{'stored':None,'normalized':[]}},'audit_ids':['audit_'+'f'*32]}
+            stale={**request,'expected_revision':revision-1};self.assertEqual(self.call(process,stale)['error']['status'],409)
+            wrong={**request,'audits':{'peer':{'stored':['wrong-profile-audit'],'normalized':[]}}}
+            self.assertEqual(self.call(process,wrong)['error']['status'],409)
+            self.assertIn('deleted',self.call(process,{'op':'snapshot'})['ok']['sessions'])
+            result=self.call(process,request)['ok']['result'];self.assertEqual(result,{'deleted':True,'cleanup':True})
+            self.stop_driver(process);process=self.start_driver(state)
+            records=self.call(process,{'op':'snapshot'})['ok']['sessions'];self.assertNotIn('deleted',records)
+            self.assertEqual(records['peer']['provider_cross_chat_routes'],[])
+            self.assertEqual(records['peer']['_revoked_provider_cross_chat_route_ids'],['route_'+'2'*32])
+            self.assertEqual(records['peer']['_private_future'],{'retain':True})
+            current=self.call(process,{'op':'snapshot'})['ok']['revision']
+            retry=self.call(process,{**request,'expected_revision':current})
+            self.assertEqual(retry['ok']['result'],{'deleted':False,'cleanup':False})
+
     async def test_interpreter_free_restart_projection_commits_and_reopens(self):
         with tempfile.TemporaryDirectory(prefix='native-restart-projection-') as directory:
             state=Path(directory)/'state'

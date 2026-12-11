@@ -29,6 +29,8 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(sessions::session_public, module)?)?;
     module.add_function(wrap_pyfunction!(sessions::session_model_json, module)?)?;
+    module.add_function(wrap_pyfunction!(sessions::cleanup_session_files, module)?)?;
+    module.add_function(wrap_pyfunction!(sessions::cleanup_session_roots, module)?)?;
     module.add_function(wrap_pyfunction!(lifecycle::acquire_state_lease, module)?)?;
     module.add_function(wrap_pyfunction!(api_contract_inventory_json, module)?)?;
     module.add_function(wrap_pyfunction!(identity::identity_token_matches, module)?)?;

@@ -5,7 +5,7 @@ use agentsdock_sessions::{
     projection::{self, Metadata, Source},
 };
 use pyo3::{
-    exceptions::{PyRuntimeError, PyValueError},
+    exceptions::{PyOSError, PyRuntimeError, PyValueError},
     prelude::*,
     types::{PyBool, PyDict, PyInt, PyString},
 };
@@ -78,7 +78,10 @@ fn resolve<'py>(
 }
 #[pyfunction]
 pub fn session_model_operations() -> Vec<&'static str> {
-    vec![
+    let operations = vec![
+        "route_projection",
+        "delete_pairs_discover",
+        "delete_pairs_plan",
         "recovery_staging",
         "recovery_normalize",
         "creation_backend",
@@ -99,7 +102,15 @@ pub fn session_model_operations() -> Vec<&'static str> {
         "adopt_auto_title",
         "casefold",
         "integer",
-    ]
+    ];
+    // Never admit the complete host switch on an unsupported cleanup platform:
+    // otherwise an error could occur only after a deletion committed.
+    #[cfg(unix)]
+    let operations = operations
+        .into_iter()
+        .chain(["cleanup_session_files", "cleanup_session_roots"])
+        .collect();
+    operations
 }
 #[pyfunction]
 pub fn session_public<'py>(
@@ -200,6 +211,28 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
         };
         let result: sessions::Result<Value> = (|| {
             Ok(match operation.as_str() {
+                "route_projection" => json!(sessions::deletion::routes::normalize(&a["routes"])),
+                "delete_pairs_discover" => json!(sessions::deletion::pairs::discover(
+                    a["deleted_routes"]
+                        .as_array()
+                        .ok_or(sessions::Error::Invalid("Missing delete routes"))?,
+                    text("sid"),
+                    &a["peers"]
+                )?),
+                "delete_pairs_plan" => patches(sessions::deletion::pairs::plan(
+                    a["members"]
+                        .as_array()
+                        .ok_or(sessions::Error::Invalid("Missing delete members"))?,
+                    &a["peers"],
+                    a["audit_ids"]
+                        .as_array()
+                        .ok_or(sessions::Error::Invalid("Missing delete audit identities"))?,
+                    text("now"),
+                    a["audit_limit"]
+                        .as_u64()
+                        .ok_or(sessions::Error::Invalid("Missing delete audit limit"))?
+                        as usize,
+                )?),
                 "recovery_staging" => {
                     let records: Vec<sessions::recovery::staging::Record> =
                         serde_json::from_value(a["records"].clone()).map_err(|_| {
@@ -360,4 +393,31 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
         serde_json::to_string(&response).map_err(|e| e.to_string())
     })
     .map_err(PyValueError::new_err)
+}
+
+#[pyfunction]
+pub fn cleanup_session_files(py: Python<'_>, root: String, sid: String) -> PyResult<String> {
+    py.detach(|| {
+        let report = sessions::deletion::files::owned_files(std::path::Path::new(&root), &sid)
+            .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        serde_json::to_string(&report).map_err(|e| PyValueError::new_err(e.to_string()))
+    })
+}
+#[pyfunction]
+pub fn cleanup_session_roots(
+    py: Python<'_>,
+    session_parent: String,
+    diff_parent: String,
+    sid: String,
+) -> PyResult<String> {
+    py.detach(|| {
+        let mut report =
+            sessions::deletion::files::local_tree(std::path::Path::new(&session_parent), &sid)
+                .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        let other = sessions::deletion::files::local_tree(std::path::Path::new(&diff_parent), &sid)
+            .map_err(|e| PyOSError::new_err(e.to_string()))?;
+        report.removed += other.removed;
+        report.failures.extend(other.failures);
+        serde_json::to_string(&report).map_err(|e| PyValueError::new_err(e.to_string()))
+    })
 }

@@ -43,6 +43,35 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         _ => (),
     }
     let command = match operation {
+        "delete_session" => {
+            let audits = value["audits"]
+                .as_object()
+                .ok_or_else(invalid)?
+                .iter()
+                .map(|(id, observation)| {
+                    let normalized = observation["normalized"]
+                        .as_array()
+                        .ok_or_else(invalid)?
+                        .clone();
+                    Ok((
+                        id.clone(),
+                        agentsdock_sessions::deletion::pairs::AuditObservation {
+                            stored: observation["stored"].clone(),
+                            normalized,
+                        },
+                    ))
+                })
+                .collect::<Result<_, Error>>()?;
+            Command::Delete {
+                id: text(&value, "id")?,
+                input: Box::new(agentsdock_sessions::deletion::pairs::Request {
+                    audits,
+                    audit_ids: value["audit_ids"].as_array().ok_or_else(invalid)?.clone(),
+                    now: text(&value, "now")?,
+                    audit_limit: 64,
+                }),
+            }
+        }
         "restart_projection" => Command::RestartProjection {
             id: text(&value, "id")?,
             input: Box::new(agentsdock_sessions::recovery::normalize::Request {

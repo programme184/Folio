@@ -15,8 +15,9 @@ ORDER_FIELDS = ('id', 'folder', 'pinned', 'archived', 'sort_order', 'created_at'
 
 
 def install(namespace):
-    from _agentsdock_journal_scan import session_model_json, session_model_operations, session_public as native_projection
+    from _agentsdock_journal_scan import session_model_json, session_model_operations, session_public as native_projection, cleanup_session_files, cleanup_session_roots
     required = {'recovery_staging', 'recovery_normalize', 'creation_backend', 'creation_runtime_source', 'creation_identities', 'creation_record', 'permission_catalog', 'plan_update', 'mark_read', 'mark_unread', 'mark_backend_started', 'sorted_indices', 'missing_orders', 'reorder', 'adopt_auto_title'}
+    required.update(('route_projection', 'delete_pairs_discover', 'delete_pairs_plan', 'cleanup_session_files', 'cleanup_session_roots'))
     missing = required.difference(session_model_operations())
     if missing:
         raise ImportError('Native session model is incomplete: ' + ', '.join(sorted(missing)))
@@ -183,3 +184,5 @@ def install(namespace):
     install_creation(namespace, model=model, metadata=metadata)
     from native_session_recovery import install as install_recovery
     install_recovery(namespace, model=model)
+    from native_session_deletion import install as install_deletion
+    install_deletion(namespace, model=model, apply=apply, cleanup_files=cleanup_session_files, cleanup_roots=cleanup_session_roots)

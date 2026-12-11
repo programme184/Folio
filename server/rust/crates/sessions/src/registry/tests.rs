@@ -47,6 +47,63 @@ fn long_window() -> Config {
         max_latency: Duration::from_secs(120),
     }
 }
+#[tokio::test]
+async fn deletion_requires_revision_and_commits_exact_pair_retirement_before_reopen() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(Command::InsertPrepared(json!({"id":"deleted","provider_cross_chat_routes":crate::deletion::tests::deleted_routes()})), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    registry
+        .apply(Command::InsertPrepared(json!({"id":"peer","provider_cross_chat_routes":crate::deletion::tests::peer_observations()["peer"]["routes"],"private":{"$serde_json::private::Number":"123"}})), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    let revision = registry.snapshot().await.unwrap().revision;
+    let command = || Command::Delete {
+        id: "deleted".into(),
+        input: Box::new(crate::deletion::tests::request()),
+    };
+    assert_eq!(
+        registry.transact(command(), None).await.unwrap_err().status,
+        400
+    );
+    assert_eq!(
+        registry
+            .transact(command(), Some(revision - 1))
+            .await
+            .unwrap_err()
+            .status,
+        409
+    );
+    assert!(
+        registry
+            .snapshot()
+            .await
+            .unwrap()
+            .records
+            .contains_key("deleted")
+    );
+    let result = registry.transact(command(), Some(revision)).await.unwrap();
+    assert_eq!(result.value, json!({"deleted":true,"cleanup":true}));
+    registry.shutdown().await.unwrap();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let snapshot = registry.snapshot().await.unwrap();
+    assert!(!snapshot.records.contains_key("deleted"));
+    assert_eq!(
+        snapshot.records["peer"]["provider_cross_chat_routes"],
+        json!([])
+    );
+    assert_eq!(
+        snapshot.records["peer"]["_revoked_provider_cross_chat_route_ids"],
+        json!([format!("route_{}", "2".repeat(32))])
+    );
+    assert_eq!(
+        snapshot.records["peer"]["private"],
+        json!({"$serde_json::private::Number":"123"})
+    );
+    registry.shutdown().await.unwrap();
+}
 
 #[tokio::test]
 async fn restart_projection_is_a_durable_transaction_and_survives_reopen() {
