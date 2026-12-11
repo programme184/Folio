@@ -4,7 +4,11 @@ async function openWorkspaceLink(vscode, bridge, reference, isCurrent) {
   if (!isCurrent()) return
   const path = paths.length === 1 ? paths[0] : await vscode.window.showQuickPick(paths, { title: 'Choose workspace file', placeHolder: reference.path })
   if (!path || !isCurrent()) return
-  const uri = vscode.Uri.from({ scheme: 'folio-remote', path: '/' + path })
+  const uri = vscode.Uri.from({ scheme: 'folio-remote', path: path.startsWith('/') ? path : '/' + path })
+  if (/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(uri.path)) {
+    await vscode.commands.executeCommand('vscode.open', uri, { viewColumn: vscode.ViewColumn.One, preview: false })
+    return
+  }
   const document = await vscode.workspace.openTextDocument(uri)
   if (!isCurrent()) return
   const line = Number.isSafeInteger(reference.line) && reference.line > 0 ? reference.line - 1 : 0

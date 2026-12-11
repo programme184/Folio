@@ -403,6 +403,7 @@ export interface AppServiceOptions {
   serverRestartHealthTimeoutMs?: number
   /** Test seam for loopback-only remote port forwarding. */
   portTunnelManager?: PortTunnelManager
+  portTunnelClientFactory?: (serverUrl: string, accessToken: string) => AgentServerClient
   /** Remove profile-scoped Teamspace state before its parent server profile is deleted. */
   removeTeamHubProfile?: (profileId: string) => Promise<void | { rollback(): void; cleanupWarning?: string }>
   /** Test seam for main-owned native file capabilities. */
@@ -537,6 +538,8 @@ export class AppService {
   private terminalConnections = new Map<string, TerminalConnection>()
   private terminalLeases = new Map<string, number>()
   private readonly portTunnels: PortTunnelManager
+  private readonly portTunnelClientFactory: (serverUrl: string, accessToken: string) => AgentServerClient
+  private readonly portTunnelClients = new Map<string, { identity: string; revision: number; client: AgentServerClient }>()
   private readonly removeTeamHubProfile: (profileId: string) => Promise<void | { rollback(): void; cleanupWarning?: string }>
   private readonly fileUploadGrants: FileUploadGrantRegistry
   private readonly clipboardTempRoot: string
@@ -576,7 +579,7 @@ export class AppService {
     this.removeTeamHubProfile = options.removeTeamHubProfile ?? (async () => undefined)
     this.fileUploadGrants = options.fileUploadGrants ?? new FileUploadGrantRegistry()
     this.clipboardTempRoot = options.clipboardTempRoot ?? app.getPath('temp')
-    this.portTunnels.setChangeListener?.(ports => this.emitForwardedPorts(ports))
+    this.portTunnels.setChangeListener?.(() => this.emitForwardedPorts(this.portTunnels.list(this.activeProfileId)))
     appLog('startup', 'local cache ready')
     this.clientFactory = options.clientFactory ?? ((serverUrl, accessToken) => {
       // One durable identity per desktop data directory, shared by server aliases.
@@ -587,6 +590,7 @@ export class AppService {
       }
       return new AgentServerClient(serverUrl, accessToken, { placeholderClientId: id })
     })
+    this.portTunnelClientFactory = options.portTunnelClientFactory ?? this.clientFactory
     this.onServerReachable = options.onServerReachable
     this.onServerUnavailable = options.onServerUnavailable
     this.serverRestartReconnectTimeoutMs = options.serverRestartReconnectTimeoutMs ?? SERVER_RESTART_RECONNECT_TIMEOUT_MS
@@ -910,7 +914,7 @@ export class AppService {
     this.rendererTargets.clear()
     cleanup(() => this.disconnectAllTerminals())
     this.terminalLeases.clear()
-    cleanup(() => this.portTunnels.disposeAll())
+    cleanup(() => { this.portTunnels.disposeAll(); this.disposeAllPortTunnelClients() })
     cleanup(() => this.fileUploadGrants.clear())
     cleanup(() => this.removeClipboardStagingDirectory())
     cleanup(() => this.flushEventCache())
@@ -1020,13 +1024,14 @@ export class AppService {
     columns: number,
     rows: number,
     onData: (data: string, receipt?: { streamId: string; offset: number }) => void,
-    onState: (state: TerminalStateEvent) => void
+    onState: (state: TerminalStateEvent) => void,
+    cwd?: string
   ): TerminalConnection {
     const scope = this.requireProfileScope(profileId, profileGeneration)
     const remoteHost = this.remoteSSHHost(profileId)
     return scope.client.terminal(sessionId, {
-      columns, rows,
-      ...(remoteHost ? { cwd: null, remoteHost } : { remoteHost: null })
+      columns, rows, cwd,
+      remoteHost: remoteHost || null
     }, onData, onState)
   }
 
@@ -1875,6 +1880,8 @@ export class AppService {
     // old identity after a partial purge would recreate trust with missing data.
     const profile = this.persistServerUpdate(profileId, patch)
     if (before && profileConnectionChanged(before, patch)) {
+      this.portTunnels.disposeProfile(profileId)
+      this.disposePortTunnelClient(profileId)
       this.invalidateProfileHealthProbe(profileId)
       this.setProfileRuntime(profileId, {
         connectionState: 'cached',
@@ -2084,6 +2091,8 @@ export class AppService {
       // persistence subsequently fails, safe cache loss is preferable to
       // retaining confidential rows for a profile the user chose to remove.
       this.cache.removeServerNamespaces(cacheNamespaces)
+      this.portTunnels.disposeProfile(profileId)
+      this.disposePortTunnelClient(profileId)
       this.settings.removeProfile(profileId)
       this.sideQuestions.cancelProfile(profileId)
     } catch (error) { throw error }
@@ -3232,7 +3241,7 @@ export class AppService {
     this.assertCurrentScope(scope)
     if (session.archived) {
       this.disconnectTerminal(sessionId)
-      this.portTunnels.disposeSession(sessionId)
+      this.portTunnels.disposeSession(sessionId, scope.profileId)
     }
     this.upsertSession(scope, session)
     return session
@@ -3284,7 +3293,7 @@ export class AppService {
     this.assertCurrentScope(scope)
     if (removed) {
       this.unbindLocalSession(sessionId)
-      this.portTunnels.disposeSession(sessionId)
+      this.portTunnels.disposeSession(sessionId, scope.profileId)
       this.sessions = this.sessions.filter(session => session.id !== sessionId)
       this.cache.removeSession(scope.namespace, sessionId)
       this.emitSessions(scope, this.sessions)
@@ -4369,7 +4378,11 @@ export class AppService {
     return revised
   }
 
-  ideRendererContext() { return { health: this.health, runtimeCatalog: this.runtimeCatalog, locale: getLocale() } }
+  ideRendererContext(sessionId?: string) {
+    const subscription = sessionId ? this.timelineSubscriptions.get(sessionId) : undefined
+    return { health: this.health, runtimeCatalog: this.runtimeCatalog, locale: getLocale(),
+      syncStatus: subscription?.connected ? 'live' : subscription ? 'syncing' : 'idle' }
+  }
 
   /** Upload grants for an authenticated IDE connection; never accepts caller file paths. */
   createIdeFileOwner(): number {
@@ -5770,7 +5783,7 @@ export class AppService {
   }
   listForwardedPorts(profileId: string, profileGeneration: number): ForwardedPort[] {
     this.requireProfileScope(profileId, profileGeneration)
-    return this.portTunnels.list()
+    return this.portTunnels.list(profileId)
   }
   async startForwardedPort(
     profileId: string,
@@ -5784,20 +5797,23 @@ export class AppService {
     this.assertCurrentScope(scope)
     this.requirePortForwardingCapability()
     this.requireActivePortTunnelSession(sessionId)
+    const identity = this.settings.getProfile(profileId)?.serverIdentity
+    if (!identity) throw new Error('The server profile has not passed its identity check.')
+    const tunnelClient = this.portTunnelClient(profileId, identity)
     const createRemoteSocket = (): WebSocket => {
-      if (!this.isValidatedScope(scope)) {
+      if (this.settings.getProfile(profileId)?.serverIdentity !== identity
+        || this.portTunnelClients.get(profileId)?.client !== tunnelClient) {
         throw new Error('The server profile has not passed its identity check.')
       }
-      this.requirePortForwardingCapability()
-      this.requireActivePortTunnelSession(sessionId)
-      return scope.client.portTunnelSocket(sessionId, remotePort)
+      return tunnelClient.portTunnelSocket(sessionId, remotePort)
     }
     const forwarded = await this.portTunnels.start(
       sessionId,
       remotePort,
       preferredLocalPort,
       createRemoteSocket,
-      portForwardingSessionBridgeLimit(this.health)
+      portForwardingSessionBridgeLimit(this.health),
+      profileId
     )
     try {
       this.assertCurrentScope(scope)
@@ -5806,7 +5822,7 @@ export class AppService {
       this.requireActivePortTunnelSession(sessionId)
       return forwarded
     } catch (error) {
-      this.portTunnels.disposeIfOwned(sessionId, remotePort, createRemoteSocket)
+      this.portTunnels.disposeIfOwned(sessionId, remotePort, createRemoteSocket, profileId)
       throw error
     }
   }
@@ -5816,7 +5832,7 @@ export class AppService {
     remotePort: number
   ): Promise<void> {
     const scope = this.requireProfileScope(profileId, profileGeneration)
-    await this.portTunnels.stop(remotePort)
+    await this.portTunnels.stop(remotePort, profileId)
     this.assertCurrentScope(scope)
   }
   async openForwardedPort(
@@ -5825,7 +5841,7 @@ export class AppService {
     remotePort: number
   ): Promise<void> {
     const scope = this.requireProfileScope(profileId, profileGeneration)
-    const url = this.portTunnels.url(remotePort)
+    const url = this.portTunnels.url(remotePort, profileId)
     this.assertCurrentScope(scope)
     await shell.openExternal(url)
     this.assertCurrentScope(scope)
@@ -5947,6 +5963,15 @@ export class AppService {
     }, path)
     this.assertCurrentScope(scope)
     return response
+  }
+
+  /** The IDE shares the desktop media pipeline, including TIFF conversion. */
+  async ideWorkspaceImageBytes(expected: WorkspaceProfileScope, sessionId: string, path: string): Promise<Uint8Array> {
+    const scope = this.requireWorkspaceScope(expected)
+    const response = await this.workspaceMediaResponse(scope.profileId, scope.generation,
+      sessionId, path, new Request('https://folio.invalid/workspace-preview'))
+    this.assertCurrentScope(scope)
+    return this.finishPreviewBytes(scope, response)
   }
 
   async workspacePreviewBytes(sessionId: string, path: string): Promise<Uint8Array> {
@@ -6288,7 +6313,8 @@ export class AppService {
           return
         }
         if (!this.isCurrentScope(scope)) return
-        this.portTunnels.disposeAll()
+        this.portTunnels.disposeProfile(scope.profileId)
+        this.disposePortTunnelClient(scope.profileId)
         this.health = null
         this.validatedGeneration = null
         this.suspendTimelineSubscriptions()
@@ -6318,7 +6344,10 @@ export class AppService {
       const transient = health.reason instanceof TypeError
         || health.reason instanceof Error && health.reason.name === 'TimeoutError'
         || health.reason instanceof ServerError && health.reason.status >= 500
-      this.portTunnels.disposeAll()
+      if (!transient) {
+        this.portTunnels.disposeProfile(scope.profileId)
+        this.disposePortTunnelClient(scope.profileId)
+      }
       this.health = null
       this.validatedGeneration = null
       this.suspendTimelineSubscriptions(transient)
@@ -6613,7 +6642,10 @@ export class AppService {
         }, health.capabilities?.team_mail_hints_v1, health.capabilities?.team_mail_hints_v2)
       } catch { this.mailHints.retire() }
     } else this.mailHints.retire()
-    if (!portForwardingCapabilityAvailable(health)) this.portTunnels.disposeAll()
+    if (!portForwardingCapabilityAvailable(health)) {
+      this.portTunnels.disposeProfile(scope.profileId)
+      this.disposePortTunnelClient(scope.profileId)
+    }
     return scope
   }
 
@@ -7333,6 +7365,12 @@ export class AppService {
       }
     }
 
+    const ownedTunnelClient = this.portTunnelClients.get(profileId)
+    if (ownedTunnelClient && (ownedTunnelClient.revision !== this.settings.connectionRevision(profileId)
+      || ownedTunnelClient.identity !== this.settings.getProfile(profileId)?.serverIdentity)) {
+      this.portTunnels.disposeProfile(profileId)
+      this.disposePortTunnelClient(profileId)
+    }
     const previous = this.captureScope()
     this.profileTransitionWarning = null
     this.profileGeneration += 1
@@ -7355,7 +7393,8 @@ export class AppService {
     this.focusedSessionId = null
     retire(() => this.disconnectAllTerminals())
     this.terminalLeases.clear()
-    retire(() => this.portTunnels.disposeAll())
+    // Port forwards own their authenticated transport across profile navigation.
+    if (resetPendingNamespaces?.length) retire(() => { this.portTunnels.disposeProfile(profileId); this.disposePortTunnelClient(profileId) })
     retire(() => this.subagentProjector.reset())
     retire(() => this.abortAllRendererFileOperations())
     const previousClientAvailable = this.clientAvailable
@@ -7945,6 +7984,27 @@ export class AppService {
     this.emit('server:sync', { sessionId, state, error, profileId: scope.profileId, profileGeneration: scope.generation })
   }
 
+  private portTunnelClient(profileId: string, identity: string): AgentServerClient {
+    const existing = this.portTunnelClients.get(profileId)
+    const revision = this.settings.connectionRevision(profileId)
+    if (existing?.identity === identity && existing.revision === revision) return existing.client
+    if (existing) { this.portTunnels.disposeProfile(profileId); this.disposePortTunnelClient(profileId) }
+    const client = this.portTunnelClientFactory(this.settings.serverUrl(profileId), this.settings.accessToken(profileId))
+    this.portTunnelClients.set(profileId, { identity, revision, client })
+    return client
+  }
+
+  private disposePortTunnelClient(profileId: string): void {
+    const owned = this.portTunnelClients.get(profileId)
+    if (!owned) return
+    this.portTunnelClients.delete(profileId)
+    owned.client.dispose()
+  }
+
+  private disposeAllPortTunnelClients(): void {
+    for (const profileId of this.portTunnelClients.keys()) this.disposePortTunnelClient(profileId)
+  }
+
   private emitForwardedPorts(ports: ForwardedPort[]): void {
     const scope = this.captureScope()
     if (!this.isCurrentScope(scope)) return
@@ -8028,7 +8088,7 @@ export class AppService {
     for (const session of previous) {
       if (session.archived) continue
       const current = nextById.get(session.id)
-      if (!current || current.archived) this.portTunnels.disposeSession(session.id)
+      if (!current || current.archived) this.portTunnels.disposeSession(session.id, this.activeProfileId)
     }
   }
 

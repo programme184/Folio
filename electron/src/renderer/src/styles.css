@@ -3729,3 +3729,9 @@ button.tool-event-toggle:hover { background: #242424; }
 }
 .codex-endpoint-pending button:hover { background: var(--surface-3); }
 .codex-endpoint-pending button:disabled { opacity: .55; cursor: default; }
+.code-changes-footer { margin: 14px 0; border: 1px solid var(--line, #444); border-radius: 8px; padding: 10px; }
+.code-changes-footer header { display: flex; justify-content: space-between; margin-bottom: 6px; gap: 8px; }
+.code-changes-footer button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 2px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.code-changes-footer button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-changes-footer b { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
+.code-changes-footer i { color: var(--vscode-gitDecoration-deletedResourceForeground, #f48771); font-style: normal; }

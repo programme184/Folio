@@ -1,5 +1,53 @@
 # Folio IDE integration contract
 
+Stop and prompt editing use Folio's shared Composer and turn services. The IDE
+host supplies asynchronous native confirmations because webview sandboxing blocks
+browser confirm dialogs. Cancellation preserves the current draft; consent is
+revalidated against the mounted chat, draft and active delivery. Timeline stream
+status comes from the desktop subscription and subsequent scoped sync events.
+The pending prompt-revision target is persisted with the draft across reloads;
+hidden revision replies retain their display/continuation fields over the bridge.
+Leaving the webview for workbench commands flushes the shared composer draft
+before its usual delayed save, including rapid Reload Window after typing.
+
+The right chat pane keeps multiple project chat tabs, including chats opened
+from the left list and the title-bar New Chat action. Closing a tab does not
+delete the chat; the last active tab stays open. Tab order is workspace-scoped
+and retained on IDE reload. A shared draft-flush handshake completes before
+the authenticated session switch, preserving local draft text and references.
+
+The right Folio Chat title bar exposes a native plus/New Chat command. It shares
+the left project list's create-and-select method, keeps project scope, and
+coalesces concurrent creation requests. Reload the IDE window after installing
+an updated extension manifest to register its title-bar action.
+
+Recorded patch whitespace is preserved verbatim: a context line consisting of
+one space is part of the patch, not removable formatting. Native structured
+review filters the selected file before parsing other files. Failed opens emit
+a native notification so errors cannot be hidden above a scrolled chat.
+
+Every completed owning run has an automatic change-status footer, shared with
+the main Folio GUI. It reads full trace pages once per scoped run revision to
+recover tools omitted by compact history, and follows any published media.
+No recorded edits, loading and recoverable read errors are shown explicitly.
+The cumulative-history button is optional; it is not needed to populate each
+turn's footer. Native trace reads retain recovered events for editor diff opening.
+
+Video uses the existing session-authenticated media chunk reader, with the same
+100 MiB inline bound, then plays through Folio's shared media dialog. Image
+preview behavior is unchanged. Per-turn summaries merge canonical records by
+path and retain structured-only files. The explicit Chat changes action scans
+history plus full per-run traces on demand; it reports incomplete scans and
+labels totals as recorded edits rather than net workspace changes. Each file
+opens its latest recorded owning run in the native diff editor. Unrecorded shell
+writes are not inferred from tool command strings.
+
+IDE changes are summarized by file after the owning turn's final response.
+Clicks open native Code OSS diffs in the first editor group, using recorded
+server diffs or provider-authored structured patches from that exact chat/run.
+The chat does not open a separate review overlay. Existing-file Keep/Undo uses
+the original revision guard; new/deleted files support preview and manual review.
+
 ## Current implementation (2026-12-09)
 
 The top-right button opens the selected chat in a separate Code OSS window.
@@ -179,3 +227,45 @@ The renderer reuses Folio's scoped draft append and workspace mention formatter;
 the extension resolves file/directory types through the actual workspace provider.
 Isolated Linux native acceptance covered files, folders with spaces, mixed
 multiselect and repeat drops with system mouse input and real server transport.
+
+### Remote definition navigation
+
+The bundled extension registers Python and TypeScript/JavaScript definition
+providers for `folio-remote:` documents. Native F12, Peek Definition and
+modifier-click forward through the authenticated local bridge to the existing
+AgentsServer workspace-intelligence WebSocket. Language processes are scoped to
+the opened project and released when the IDE connection closes. Navigation uses
+the current unsaved document text; unrelated unsaved buffers are not synchronized.
+Targets outside the project (including external dependency files) are omitted.
+Pyright or typescript-language-server must already be installed on the connected
+server; missing executables surface the server's setup hint. This does not install
+a local Python extension or add language services to standalone local-folder IDE
+windows. Real-app definition navigation acceptance remains pending.
+
+### Project workspace roots
+
+IDE launch writes a native `.code-workspace` containing the project's configured
+directories in their saved order. Older projects fall back to chat cwd. Remote
+Explorer URIs carry absolute server paths, while the filesystem bridge fences
+absolute operations to those roots and retains server authorization and revision
+checks. Ctrl+J creates the bridged project terminal on first use and toggles the
+panel on subsequent uses. Its explicit cwd is the first configured directory.
+
+### IDE image reads
+
+`folio-remote:` filesystem image reads request binary data through the scoped
+local bridge. The desktop calls the same `workspaceMediaResponse` pipeline used
+by its main media viewer, including TIFF conversion, and bounds the response
+with its existing preview byte limit. The IDE decodes base64 to bytes rather
+than re-encoding UTF-8 content. Workspace image links invoke the Code OSS image
+editor. Binary writes remain unsupported. Actual native image editor acceptance
+is pending; supported file associations remain those of Code OSS.
+
+### Restricted multi-root workspaces
+
+The Folio manifest declares virtual workspace support and limited untrusted
+workspace support. Restricted Mode retains project browsing and chat views;
+opening project terminals or requesting a definition requires Workspace Trust.
+The filesystem provider is registered before updating workspace folders. Chat
+restoration failures are reported without preventing either view registration.
+Global workspace trust is never disabled by the launcher.

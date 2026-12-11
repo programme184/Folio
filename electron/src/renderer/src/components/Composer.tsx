@@ -1,4 +1,5 @@
 import { composerChatTargets } from '../lib/composer-chat-targets'
+import { confirmAction, hostConfirmation } from '../lib/confirm-action'
 import { composerRuntimeChoices } from '@shared/composer-runtime'
 import { isQueuedTurnStarting } from '@shared/queue'
 // Localized display strings use semantic catalog keys.
@@ -510,9 +511,32 @@ function confirmInboundDeliveryInterruption(
   const delivery = currentInboundDelivery(sessionId)
   if (!delivery) return { identity: null }
   if (priorConsent?.identity === delivery.identity) return priorConsent
+  // A changed delivery needs fresh consent. Sandboxed hosts cannot show a
+  // synchronous modal during the final queue admission check.
+  if (hostConfirmation()) return null
   return window.confirm(inboundDeliveryInterruptionMessage(delivery.kind, action))
     ? { identity: delivery.identity }
     : null
+}
+
+function requestInboundDeliveryInterruption(
+  sessionId: string,
+  action: InboundDeliveryInterruption
+): InboundDeliveryConsent | null | Promise<InboundDeliveryConsent | null> {
+  if (!hostConfirmation()) return confirmInboundDeliveryInterruption(sessionId, action)
+  const delivery = currentInboundDelivery(sessionId)
+  if (!delivery) return { identity: null }
+  const scope = useAppStore.getState()
+  return Promise.resolve(confirmAction(inboundDeliveryInterruptionMessage(delivery.kind, action))).then(confirmed => {
+    if (!confirmed) return null
+    // Never apply an old dialog's consent to a newly started delivery.
+    const latest = currentInboundDelivery(sessionId)
+    return latest?.identity === delivery.identity ? { identity: delivery.identity } : null
+  }).catch(error => {
+    const state = useAppStore.getState()
+    if (state.activeProfileId === scope.activeProfileId && state.profileGeneration === scope.profileGeneration && state.selectedSessionId === sessionId) reportActionError(error)
+    return null
+  })
 }
 
 export const Composer = memo(function Composer({ dropActive = false, sessionId, writeDisabled: externallyWriteDisabled = false }: { dropActive?: boolean; sessionId?: string | null; writeDisabled?: boolean }) {
@@ -1381,7 +1405,7 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
     if (steer && running && session?.backend === 'opencode') { liveState.setError(t('opencode.steerUnavailable')); return }
     let steerConsent: InboundDeliveryConsent | undefined
     if (steer && selectedId) {
-      const consent = confirmInboundDeliveryInterruption(selectedId, 'send_now')
+      const consent = await requestInboundDeliveryInterruption(selectedId, 'send_now')
       if (!consent) return
       steerConsent = consent
     }
@@ -1763,10 +1787,15 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
   }
 
   // Shared by the Stop button and Escape in the composer.
-  const requestStop = () => {
+  const requestStop = async () => {
     if (!session || writeDisabled || stopping || !(running || liveCodexChildren > 0)) return
-    if (!confirmInboundDeliveryInterruption(session.id, 'stop')) return
-    void useAppStore.getState().stopTurnForSession(session.id)
+    try {
+      const consent = requestInboundDeliveryInterruption(session.id, 'stop')
+      if (consent instanceof Promise) {
+        if (!await consent || !composerSessionIsCurrent(activeProfileId, profileGeneration, serverIdentity, session.id, draftContextRef, mountedRef)) return
+      } else if (!consent) return
+      await useAppStore.getState().stopTurnForSession(session.id)
+    } catch (error) { reportActionError(error) }
   }
 
   const steerFirstQueued = async () => {
@@ -1774,7 +1803,7 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
     if (writeDisabled) return
     if (!selectedId || !steeringScope) return
     if (!profileIsActive(activeProfileId, profileGeneration)) return
-    const steerConsent = confirmInboundDeliveryInterruption(selectedId, 'send_now')
+    const steerConsent = await requestInboundDeliveryInterruption(selectedId, 'send_now')
     if (!steerConsent) return
     try {
       const request = useAppStore.getState().beginQueuedTurnsRequest(selectedId)
@@ -1917,37 +1946,44 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
         }
         const hasCurrentDraft = Boolean(draftRef.current.trim())
           || (state.uploadsBySession[selectedId] ?? []).length > 0
-        if (hasCurrentDraft && !window.confirm(t('timeline.ui.replaceDraftConfirm'))) {
-          detail.result = 'cancelled'
-          return
+        const originalDraft = draftRef.current
+        const originalUploads = state.uploadsBySession[selectedId]
+        const applyReplacement = (confirmed: boolean): 'applied' | 'cancelled' => {
+          if (!confirmed || !composerSessionIsCurrent(activeProfileId, profileGeneration, serverIdentity, selectedId, draftContextRef, mountedRef)
+            || draftRef.current !== originalDraft || useAppStore.getState().uploadsBySession[selectedId] !== originalUploads
+            || (useAppStore.getState().uploadPathsBySession[selectedId] ?? []).length > 0) return 'cancelled'
+          const nextText = detail.text
+          const nextReferences = validComposerReferences(
+            nextText,
+            detail.chatReferences ?? [],
+            detail.teamReferences ?? [],
+            (text, candidates) => validChatReferences(text, candidates, selectedId)
+          )
+          draftRef.current = nextText
+          draftDirtyRef.current = true
+          referencesRef.current = nextReferences.chatReferences
+          referencesDirtyRef.current = true
+          teamReferencesRef.current = nextReferences.teamReferences
+          teamReferencesDirtyRef.current = true
+          const revisionEventId = detail.replacesPromptEventId?.trim() || ''
+          if (revisionEventId) rememberPromptRevision(activeProfileId, profileGeneration, serverIdentity, selectedId, revisionEventId)
+          else forgetPromptRevision(activeProfileId, profileGeneration, serverIdentity, selectedId)
+          pendingCaretRef.current = nextText.length
+          setDraft(nextText)
+          setReferences(nextReferences.chatReferences)
+          setTeamReferences(nextReferences.teamReferences)
+          useAppStore.setState(currentState => ({
+            drafts: { ...currentState.drafts, [selectedId]: nextText },
+            chatReferencesBySession: { ...currentState.chatReferencesBySession, [selectedId]: nextReferences.chatReferences },
+            teamReferencesBySession: { ...currentState.teamReferencesBySession, [selectedId]: nextReferences.teamReferences },
+            uploadsBySession: { ...currentState.uploadsBySession, [selectedId]: detail.files?.map(file => ({ ...file })) ?? [] }
+          }))
+          return 'applied'
         }
-        const nextText = detail.text
-        const nextReferences = validComposerReferences(
-          nextText,
-          detail.chatReferences ?? [],
-          detail.teamReferences ?? [],
-          (text, candidates) => validChatReferences(text, candidates, selectedId)
-        )
-        draftRef.current = nextText
-        draftDirtyRef.current = true
-        referencesRef.current = nextReferences.chatReferences
-        referencesDirtyRef.current = true
-        teamReferencesRef.current = nextReferences.teamReferences
-        teamReferencesDirtyRef.current = true
-        const revisionEventId = detail.replacesPromptEventId?.trim() || ''
-        if (revisionEventId) rememberPromptRevision(activeProfileId, profileGeneration, serverIdentity, selectedId, revisionEventId)
-        else forgetPromptRevision(activeProfileId, profileGeneration, serverIdentity, selectedId)
-        pendingCaretRef.current = nextText.length
-        setDraft(nextText)
-        setReferences(nextReferences.chatReferences)
-        setTeamReferences(nextReferences.teamReferences)
-        useAppStore.setState(currentState => ({
-          drafts: { ...currentState.drafts, [selectedId]: nextText },
-          chatReferencesBySession: { ...currentState.chatReferencesBySession, [selectedId]: nextReferences.chatReferences },
-          teamReferencesBySession: { ...currentState.teamReferencesBySession, [selectedId]: nextReferences.teamReferences },
-          uploadsBySession: { ...currentState.uploadsBySession, [selectedId]: detail.files?.map(file => ({ ...file })) ?? [] }
-        }))
-        detail.result = 'applied'
+        const confirmation = hasCurrentDraft ? confirmAction(t('timeline.ui.replaceDraftConfirm')) : true
+        detail.result = typeof confirmation === 'boolean'
+          ? applyReplacement(confirmation)
+          : confirmation.then(applyReplacement, error => { reportActionError(error); return 'cancelled' as const })
         return
       }
       event.preventDefault()
@@ -2195,9 +2231,8 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
   if (!session) return <div className="composer disabled"><span>{t("ui.Composer.Composer.select_or_create_a_chat_to_begin_3a0c22a")}</span></div>
   return (
     <div className="composer-dock">
-      {(!window.agentsDock.sharedChat || activeInboundDeliveryKind === 'unknown') && <div className="composer-context-row">
+      {!window.agentsDock.sharedChat && <div className="composer-context-row">
         {!window.agentsDock.sharedChat && <WorkingDirectoryPopover session={session} />}
-        {activeInboundDeliveryKind === 'unknown' && <span className="composer-sync-status" role="status">{t("ui.Composer.Composer.an_active_turn_is_running_while_chat_sync__2265ac1")}</span>}
       </div>}
       <fieldset className="composer-goal-controls" disabled={writeDisabled}><CodexGoalBar /></fieldset>
       <ClaudeGoalControls open={claudeGoalOpen} onOpenChange={setClaudeGoalOpen} disabled={writeDisabled} />
@@ -4323,7 +4358,7 @@ const QueueShelf = memo(function QueueShelf({
     if (!profileIsActive(profileId, profileGeneration)) return
     let steerConsent: InboundDeliveryConsent | undefined
     if (steer) {
-      const consent = confirmInboundDeliveryInterruption(sessionId, 'send_now')
+      const consent = await requestInboundDeliveryInterruption(sessionId, 'send_now')
       if (!consent) return
       steerConsent = consent
     }
@@ -4844,7 +4879,7 @@ function QueuedRow({ profileId, profileGeneration, steeringScope, turn, sourceSe
   const steer = async () => {
     if (openCodeSteeringBlocked) { reportActionError(t('opencode.steerUnavailable')); return }
     if (!profileIsActive(profileId, profileGeneration)) return
-    const steerConsent = confirmInboundDeliveryInterruption(sessionId, 'send_now')
+    const steerConsent = await requestInboundDeliveryInterruption(sessionId, 'send_now')
     if (!steerConsent) return
     try {
       const latestQueue = useAppStore.getState().snapshots[sessionId]?.queuedTurns

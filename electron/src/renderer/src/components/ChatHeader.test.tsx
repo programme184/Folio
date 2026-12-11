@@ -374,7 +374,7 @@ describe('ChatHeader', () => {
     expect(screen.getByLabelText('Folder: General')).toHaveTextContent('General')
   })
 
-  it('keeps context usage out of the header now that it lives in the composer', () => {
+  it('omits the Codex status button even when native controls are available', () => {
     const session = { id: 'chat', title: 'Chat', backend: 'codex' as const }
     Object.defineProperty(window, 'agentsDock', {
       configurable: true,
@@ -409,11 +409,11 @@ describe('ChatHeader', () => {
       </CodexRuntimeProvider>
     )
 
-    expect(screen.getByRole('button', { name: /Codex controls:/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Codex controls:/ })).not.toBeInTheDocument()
     expect(container.querySelector('.codex-context-indicator')).toBeNull()
   })
 
-  it('keeps the running status visible for Codex without the controls capability', () => {
+  it('keeps the Codex running status out of the header', () => {
     const session = { id: 'chat', title: 'Chat', backend: 'codex' as const }
     useAppStore.setState({
       sessions: [session],
@@ -423,7 +423,7 @@ describe('ChatHeader', () => {
 
     render(<ChatHeader />)
 
-    expect(screen.getByRole('status', { name: 'Codex Running' })).toHaveTextContent('CodexRunning')
+    expect(screen.queryByRole('status', { name: 'Codex Running' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Codex controls:/ })).not.toBeInTheDocument()
   })
 
@@ -449,7 +449,7 @@ describe('ChatHeader', () => {
     expect(screen.queryByRole('status', { name: 'Claude Running' })).not.toBeInTheDocument()
   })
 
-  it('shows Syncing from the displayed pane without leaking the focused pane status', () => {
+  it('keeps Syncing hidden in either chat pane', () => {
     const selected = { id: 'selected', title: 'Selected', backend: 'codex' as const }
     const displayed = { id: 'displayed', title: 'Displayed', backend: 'claude' as const }
     useAppStore.setState({
@@ -465,7 +465,7 @@ describe('ChatHeader', () => {
     })
 
     render(<ChatHeader session={displayed} focused={false} />)
-    expect(screen.getByRole('status', { name: 'Syncing' })).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Syncing' })).not.toBeInTheDocument()
 
     act(() => useAppStore.setState({
       syncStatus: 'syncing',

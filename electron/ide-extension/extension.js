@@ -1,10 +1,13 @@
+const { registerCodeNavigation } = require('./code-navigation.js')
 const { openWorkspaceLink } = require('./workspace-link.js')
+const { openChatTab, closeChatTab } = require('./chat-tabs.js')
 const vscode = require('vscode')
 const net = require('node:net')
 const { randomUUID } = require('node:crypto')
 const { EventEmitter } = require('node:events')
 const { readFileSync } = require('node:fs')
 const { join } = require('node:path')
+const reviewActions = new Map()
 
 class FolioBridge extends EventEmitter {
   constructor(address, secret) {
@@ -24,7 +27,7 @@ class FolioBridge extends EventEmitter {
     })
     this.socket.on('data', chunk => {
       this.buffer += chunk.toString('utf8')
-      if (this.buffer.length > 48000000) { this.socket.destroy(); return }
+      if (this.buffer.length > 144000000) { this.socket.destroy(); return }
       for (let index = this.buffer.indexOf('\n'); index >= 0; index = this.buffer.indexOf('\n')) {
         const line = this.buffer.slice(0, index)
         this.buffer = this.buffer.slice(index + 1)
@@ -59,7 +62,13 @@ class FolioBridge extends EventEmitter {
 const reviewDocuments = new Map()
 
 const fileType = kind => kind === 'directory' ? vscode.FileType.Directory : vscode.FileType.File
-const relativePath = uri => decodeURIComponent(uri.path).replace(/^\/+/, '')
+let workspaceDirectories = []
+let chatDirectory = ''
+const workspacePath = uri => {
+  const path = uri.path
+  if (workspaceDirectories.some(root => path === root || path.startsWith(root.replace(/\/$/, '') + '/'))) return path
+  return chatDirectory.replace(/\/$/, '') + path
+}
 
 class FolioFileSystem {
   constructor(bridge) {
@@ -69,10 +78,10 @@ class FolioFileSystem {
     this.onDidChangeFile = this.changes.event
     bridge.on('timelineEvent', event => {
       if (typeof event?.type === 'string' && /file|patch|edit|tool/.test(event.type)) {
-        this.changes.fire([{ type: vscode.FileChangeType.Changed, uri: vscode.Uri.parse('folio-remote:/') }])
+        this.changes.fire(workspaceDirectories.map(path => ({ type: vscode.FileChangeType.Changed, uri: vscode.Uri.from({ scheme: 'folio-remote', path }) })))
       }
     })
-    bridge.on('files.changed', () => this.changes.fire([{ type: vscode.FileChangeType.Changed, uri: vscode.Uri.parse('folio-remote:/') }]))
+    bridge.on('files.changed', () => this.changes.fire(workspaceDirectories.map(path => ({ type: vscode.FileChangeType.Changed, uri: vscode.Uri.from({ scheme: 'folio-remote', path }) }))))
   }
   async entries(path) {
     let offset = 0
@@ -86,8 +95,8 @@ class FolioFileSystem {
     }
   }
   async entry(uri) {
-    const path = relativePath(uri)
-    if (!path) return { kind: 'directory', size: 0, mtime_ns: 0 }
+    const path = workspacePath(uri)
+    if (!path || vscode.workspace.workspaceFolders?.some(folder => folder.uri.path === path)) return { kind: 'directory', size: 0, mtime_ns: 0 }
     const parts = path.split('/')
     const name = parts.pop()
     const parent = parts.join('/')
@@ -99,14 +108,18 @@ class FolioFileSystem {
     const entry = await this.entry(uri)
     return { type: fileType(entry.kind), ctime: 0, mtime: Math.floor((entry.mtime_ns || 0) / 1000000), size: entry.size || 0 }
   }
-  async readDirectory(uri) { return (await this.entries(relativePath(uri))).map(entry => [entry.name, fileType(entry.kind)]) }
+  async readDirectory(uri) { return (await this.entries(workspacePath(uri))).map(entry => [entry.name, fileType(entry.kind)]) }
   async readFile(uri) {
-    const file = await this.bridge.request('file', { path: relativePath(uri) })
-    this.revisions.set(relativePath(uri), file.revision)
+    if (/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(uri.path)) {
+      const image = await this.bridge.request('image', { path: workspacePath(uri) })
+      return Buffer.from(image.data, 'base64')
+    }
+    const file = await this.bridge.request('file', { path: workspacePath(uri) })
+    this.revisions.set(workspacePath(uri), file.revision)
     return Buffer.from(file.content, 'utf8')
   }
   async writeFile(uri, content, options) {
-    const path = relativePath(uri)
+    const path = workspacePath(uri)
     let revision = this.revisions.get(path)
     if (!revision) {
       try {
@@ -128,13 +141,13 @@ class FolioFileSystem {
     this.changes.fire([{ type: vscode.FileChangeType.Changed, uri }])
   }
   async createDirectory(uri) {
-    await this.bridge.request('create', { path: relativePath(uri), kind: 'directory' })
+    await this.bridge.request('create', { path: workspacePath(uri), kind: 'directory' })
     this.changes.fire([{ type: vscode.FileChangeType.Created, uri }])
   }
   async delete(uri, options) {
     const entry = await this.entry(uri)
-    await this.bridge.request('delete', { path: relativePath(uri), revision: entry.revision, recursive: options.recursive })
-    this.revisions.delete(relativePath(uri))
+    await this.bridge.request('delete', { path: workspacePath(uri), revision: entry.revision, recursive: options.recursive })
+    this.revisions.delete(workspacePath(uri))
     this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri }])
   }
   async rename(oldUri, newUri, options) {
@@ -146,19 +159,24 @@ class FolioFileSystem {
       try { await this.entry(newUri); throw vscode.FileSystemError.FileExists(newUri) }
       catch (error) { if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) throw error }
     }
-    await this.bridge.request('rename', { path: relativePath(oldUri), name: newUri.path.split('/').pop(), revision: entry.revision })
-    this.revisions.delete(relativePath(oldUri))
+    await this.bridge.request('rename', { path: workspacePath(oldUri), name: newUri.path.split('/').pop(), revision: entry.revision })
+    this.revisions.delete(workspacePath(oldUri))
     this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri: oldUri }, { type: vscode.FileChangeType.Created, uri: newUri }])
   }
   watch() { return { dispose() {} } }
 }
 
 class AgentView {
-  constructor(bridge, context) {
+  constructor(bridge, context, workspaceState) {
     this.bridge = bridge
     this.context = context
     this.session = context.session
     this.sessions = context.sessions || [context.session]
+    this.workspaceState = workspaceState
+    const savedTabs = workspaceState?.get('folio.chatTabs', [])
+    this.tabIds = (Array.isArray(savedTabs) ? savedTabs : []).filter(id => this.sessions.some(session => session.id === id && !session.archived))
+    this.tabIds = openChatTab(this.tabIds, this.session.id)
+    this.savedActiveTab = workspaceState?.get('folio.activeChatTab', this.session.id)
     this.routeTargets = context.routeTargets || []
     this.capabilities = context.capabilities || {}
     this.pins = []
@@ -193,15 +211,63 @@ class AgentView {
     if (typeof hasMore === 'boolean') this.hasMore = hasMore
     this.publish()
   }
-  publish() { this.view?.webview.postMessage({ kind: 'events', session: this.session, events: [...this.events.values()], files: [...this.files.values()], routeTargets: this.routeTargets, capabilities: this.capabilities, pins: this.pins, hasMore: this.hasMore }) }
-  publishList() { this.listView?.webview.postMessage({ kind: 'sessions', sessions: this.sessions, selectedId: this.session.id }) }
+  publishTabs() {
+    const available = new Map(this.sessions.filter(session => !session.archived).map(session => [session.id, session]))
+    if (!available.has(this.session.id)) available.set(this.session.id, this.session)
+    this.tabIds = openChatTab(this.tabIds.filter(id => available.has(id)), this.session.id)
+    const message = { kind: 'tabs', selectedId: this.session.id, tabs: this.tabIds.map(id => ({ id, title: available.get(id).title })) }
+    const signature = JSON.stringify(message)
+    if (signature === this.lastTabSignature) return
+    this.lastTabSignature = signature
+    this.view?.webview.postMessage(message)
+    void this.workspaceState?.update('folio.chatTabs', this.tabIds).catch(error => console.error('Could not persist Folio chat tabs', error))
+    void this.workspaceState?.update('folio.activeChatTab', this.session.id).catch(error => console.error('Could not persist the active Folio tab', error))
+  }
+  async restoreActiveTab() {
+    if (typeof this.savedActiveTab === 'string' && this.tabIds.includes(this.savedActiveTab) && this.savedActiveTab !== this.session.id) await this.select(this.savedActiveTab)
+  }
+  async closeTab(id) {
+    const next = closeChatTab(this.tabIds, this.session.id, id)
+    if (next.activeId !== this.session.id) await this.select(next.activeId)
+    this.tabIds = next.ids
+    this.publishTabs()
+  }
+  publish() { this.view?.webview.postMessage({ kind: 'events', session: this.session, events: [...this.events.values()], files: [...this.files.values()], routeTargets: this.routeTargets, capabilities: this.capabilities, pins: this.pins, hasMore: this.hasMore }); this.publishTabs() }
+  publishList() { this.listView?.webview.postMessage({ kind: 'sessions', sessions: this.sessions, selectedId: this.session.id }); this.publishTabs() }
   async refreshList() { this.sessions = await this.bridge.request('sessions'); this.publishList() }
+  async flushDraft() {
+    if (!this.viewReady || !this.view) return
+    if (this.draftFlush) return this.draftFlush.promise
+    const requestId = randomUUID(), sessionId = this.session.id
+    const promise = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.draftFlush = null; reject(new Error('Could not save the current draft. Try switching again.')) }, 15000)
+      this.draftFlush = { requestId, sessionId, finish: error => { clearTimeout(timer); this.draftFlush = null; error ? reject(new Error(error)) : resolve() } }
+      this.view.webview.postMessage({ kind: 'draft.flush', requestId, sessionId })
+    })
+    this.draftFlush.promise = promise
+    await promise
+  }
+  createChat() {
+    if (this.creatingChat) return this.creatingChat
+    this.creatingChat = (async () => {
+      const created = await this.bridge.request('session.create')
+      await this.refreshList()
+      await this.select(created.id)
+      this.view?.show(false)
+      await vscode.commands.executeCommand('folio.chat.focus')
+      return created
+    })().finally(() => { this.creatingChat = null })
+    return this.creatingChat
+  }
   async select(sessionId) {
     if (sessionId === this.session.id) return
     const selection = ++this.selection
+    await this.flushDraft()
+    if (selection !== this.selection) return
     const session = await this.bridge.request('select', { sessionId })
     if (selection !== this.selection) return
     this.session = session
+    this.tabIds = openChatTab(this.tabIds, session.id)
     this.events.clear()
     this.files.clear()
     this.pins = []
@@ -236,8 +302,9 @@ class AgentView {
         if (message?.kind === 'ready') this.publishList()
         if (message?.kind === 'refresh') await this.refreshList()
         if (message?.kind === 'select' && typeof message.sessionId === 'string') await this.select(message.sessionId)
-        if (message?.kind === 'create' || message?.kind === 'fork') {
-          const created = await this.bridge.request(message.kind === 'create' ? 'session.create' : 'session.fork', { sessionId: message.sessionId })
+        if (message?.kind === 'create') await this.createChat()
+        if (message?.kind === 'fork') {
+          const created = await this.bridge.request('session.fork', { sessionId: message.sessionId })
           await this.refreshList()
           await this.select(created.id)
         }
@@ -256,15 +323,28 @@ class AgentView {
   }
   resolveWebviewView(view) {
     this.view = view
+    view.onDidDispose(() => { if (this.view === view) { this.viewReady = false; this.view = null; this.draftFlush?.finish('The chat view was closed.') } })
+    this.lastTabSignature = null
     view.webview.options = { enableScripts: true }
     view.webview.html = agentHtml()
     view.webview.onDidReceiveMessage(async message => {
+      if (message?.kind === 'draft.flushed') {
+        if (this.draftFlush?.requestId === message.requestId && this.draftFlush.sessionId === message.sessionId) this.draftFlush.finish(message.error)
+        return
+      }
       const requestSessionId = this.session.id
       try {
         if (message?.kind === 'rpc' && typeof message.requestId === 'string') {
           if (message.sessionId !== this.session.id) throw new Error('The selected chat changed.')
-          const allowed = new Set(['renderer.api', 'send', 'revise', 'stop', 'timeline', 'older', 'pins.list', 'media.save', 'entries'])
+          const allowed = new Set(['renderer.api', 'send', 'revise', 'stop', 'timeline', 'older', 'pins.list', 'media.save', 'media.read', 'review.summary', 'entries'])
           try {
+            if (message.op === 'confirm') {
+              if (typeof message.data?.message !== 'string' || message.data.message.length > 10000) throw new Error('Invalid confirmation.')
+              const accept = { title: 'Continue' }
+              const answer = await vscode.window.showWarningMessage(message.data.message, { modal: true }, accept)
+              view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, result: answer === accept && this.session.id === requestSessionId })
+              return
+            }
             if (message.op === 'workspace.drop') {
               const uris = message.data?.uris
               if (!Array.isArray(uris) || uris.length > 100) throw new Error('Drop at most 100 workspace items.')
@@ -273,7 +353,7 @@ class AgentView {
                 const uri = vscode.Uri.parse(raw)
                 if (uri.scheme !== 'folio-remote' || uri.authority || /(^|\/)\.\.(\/|$)/.test(uri.path)) throw new Error('Drop files from this Folio workspace.')
                 const stat = await vscode.workspace.fs.stat(uri)
-                result.push({ path: relativePath(uri) || '.', kind: stat.type & vscode.FileType.Directory ? 'directory' : 'file' })
+                result.push({ path: workspacePath(uri) || '.', kind: stat.type & vscode.FileType.Directory ? 'directory' : 'file' })
               }
               view.webview.postMessage({ kind: 'rpc.response', requestId: message.requestId, sessionId: requestSessionId, result })
               return
@@ -295,7 +375,8 @@ class AgentView {
           return
         }
         if (message?.kind === 'selectChat' && typeof message.sessionId === 'string') { await this.select(message.sessionId); return }
-        if (message?.kind === 'ready') { this.publish(); await this.refresh(); await this.refreshPins() }
+        if (message?.kind === 'closeChatTab' && typeof message.sessionId === 'string') { await this.closeTab(message.sessionId); return }
+        if (message?.kind === 'ready') { this.viewReady = true; this.lastTabSignature = null; this.publish(); await this.refresh(); await this.refreshPins() }
         if (message?.kind === 'refresh') { await this.refresh(); await this.refreshPins() }
         if (message?.kind === 'older') await this.older()
         if (message?.kind === 'terminal') await vscode.commands.executeCommand('folio.openTerminal')
@@ -305,17 +386,17 @@ class AgentView {
         }
         if (message?.kind === 'openExternal' && typeof message.url === 'string' && /^(https?:|mailto:)/i.test(message.url)) await vscode.env.openExternal(vscode.Uri.parse(message.url))
         if (message?.kind === 'review.open') {
-          const reviews = await this.bridge.request('review.open', { runId: message.runId })
-          if (!reviews.length) throw new Error('No safely reversible text modifications remain. New, deleted, renamed or subsequently edited files require manual review.')
+          if (message.sessionId !== this.session.id) return
+          const reviews = await this.bridge.request('review.preview', { runId: message.runId, path: message.path })
+          if (!reviews.length) throw new Error('No recorded diff is available for this file in the selected turn.')
           for (const review of reviews) {
             if (requestSessionId !== this.session.id) return
             const before = vscode.Uri.parse(`folio-review:/${review.id}/before/${review.path}`)
             const after = vscode.Uri.parse(`folio-review:/${review.id}/after/${review.path}`)
             reviewDocuments.set(before.toString(), review.before)
             reviewDocuments.set(after.toString(), review.after)
-            await vscode.commands.executeCommand('vscode.diff', before, after, `${review.path} — Agent changes`, { preview: false })
-            const choice = await vscode.window.showInformationMessage(`Review ${review.path}: Accept keeps the current changes; Reject restores the reviewed text.`, 'Accept changes', 'Reject changes')
-            if (choice && requestSessionId === this.session.id) await this.bridge.request('review.decide', { reviewId: review.id, accept: choice === 'Accept changes' })
+            reviewActions.set(review.id, { sessionId: requestSessionId, reviewable: review.reviewable })
+            await vscode.commands.executeCommand('vscode.diff', before, after, `${review.path} — Agent changes`, { preview: false, viewColumn: vscode.ViewColumn.One })
           }
           return
         }
@@ -353,6 +434,7 @@ class AgentView {
           if (sessionId === this.session.id) { view.webview.postMessage({ kind: 'sent', sessionId }); await this.refresh() }
         }
       } catch (error) {
+        if (message?.kind === 'review.open' && requestSessionId === this.session.id) vscode.window.showErrorMessage(`Could not open recorded changes: ${String(error)}`)
         if (requestSessionId === this.session.id) view.webview.postMessage({ kind: 'error', sessionId: requestSessionId, error: String(error) })
       }
     })
@@ -423,20 +505,64 @@ async function activate(extensionContext) {
   try { await bridge.connect() }
   catch (error) { vscode.window.showErrorMessage(`Folio IDE bridge: ${error}`); return }
   const context = await bridge.request('context')
+  const directories = context.directories || [context.session.cwd]
+  chatDirectory = context.session.cwd.replace(/\\/g, '/')
+  workspaceDirectories = directories.map(path => path.replace(/\\/g, '/'))
   const files = new FolioFileSystem(bridge)
-  const agent = new AgentView(bridge, context)
+  // Register before any workspace update can cause filesystem resolution or a
+  // host restart. Chat restoration must not delay registration of the provider.
   extensionContext.subscriptions.push(
+    { dispose: () => bridge.dispose() },
+    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true })
+  )
+  const roots = directories.map(path => ({ uri: vscode.Uri.from({ scheme: 'folio-remote', path: path.replace(/\\/g, '/') }), name: path.split(/[\\/]/).filter(Boolean).pop() || path }))
+  if (vscode.workspace.workspaceFolders?.map(folder => folder.uri.path).join('\n') !== roots.map(folder => folder.uri.path).join('\n')) {
+    vscode.workspace.updateWorkspaceFolders(0, vscode.workspace.workspaceFolders?.length || 0, ...roots)
+  }
+  const agent = new AgentView(bridge, context, extensionContext.workspaceState)
+  let projectTerminal
+  await vscode.commands.executeCommand('setContext', 'folio.connected', true)
+  extensionContext.subscriptions.push(
+    vscode.commands.registerCommand('folio.toggleTerminal', async () => {
+      if (!vscode.workspace.isTrusted && !await vscode.workspace.requestWorkspaceTrust()) return
+      if (projectTerminal && vscode.window.terminals.includes(projectTerminal)) {
+        await vscode.commands.executeCommand('workbench.action.togglePanel')
+      } else {
+        projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
+        projectTerminal.show()
+      }
+    }),
+    registerCodeNavigation(vscode, bridge),
     vscode.workspace.registerTextDocumentContentProvider('folio-review', { provideTextDocumentContent: uri => reviewDocuments.get(uri.toString()) || '' }),
-    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true }),
     vscode.window.registerWebviewViewProvider('folio.chats', { resolveWebviewView: view => agent.resolveChatsView(view) }, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.window.registerWebviewViewProvider('folio.chat', agent, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.commands.registerCommand('folio.refreshChat', () => agent.refresh()),
-    vscode.commands.registerCommand('folio.openTerminal', () => {
-      const terminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
-      terminal.show()
+    vscode.commands.registerCommand('folio.newChat', async () => {
+      try { await agent.createChat() }
+      catch (error) { vscode.window.showErrorMessage(`Could not create chat: ${String(error)}`) }
     }),
-    { dispose: () => bridge.dispose() }
+    ...[['folio.keepChanges', true], ['folio.undoChanges', false]].map(([command, accept]) => vscode.commands.registerCommand(command, async uri => {
+      const resource = uri || vscode.window.activeTextEditor?.document.uri
+      const id = resource?.scheme === 'folio-review' ? resource.path.split('/')[1] : null
+      const action = reviewActions.get(id)
+      if (!action || action.sessionId !== agent.session.id) return
+      if (!action.reviewable) { vscode.window.showInformationMessage('New, deleted or renamed files require manual review.'); return }
+      try {
+        await bridge.request('review.decide', { reviewId: id, accept })
+        reviewActions.delete(id)
+        if (!accept) await vscode.commands.executeCommand('workbench.action.closeActiveEditor')
+      } catch (error) { vscode.window.showErrorMessage(String(error)) }
+    })),
+    vscode.commands.registerCommand('folio.openTerminal', async () => {
+      if (!vscode.workspace.isTrusted && !await vscode.workspace.requestWorkspaceTrust()) return
+      if (!projectTerminal || !vscode.window.terminals.includes(projectTerminal)) {
+        projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
+      }
+      projectTerminal.show()
+    })
   )
+  try { await agent.restoreActiveTab() }
+  catch (error) { vscode.window.showErrorMessage(`Folio: Could not restore the selected chat: ${error.message}`) }
   await vscode.commands.executeCommand('workbench.view.extension.folio')
   await vscode.commands.executeCommand('workbench.view.extension.folio-chat')
   vscode.window.setStatusBarMessage(`Folio: ${context.session.title}`, 8000)

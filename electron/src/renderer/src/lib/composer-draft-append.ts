@@ -11,7 +11,7 @@ export interface ComposerDraftAppendDetail {
   chatReferences?: ChatReference[]
   teamReferences?: TeamReference[]
   replacesPromptEventId?: string
-  result?: 'applied' | 'cancelled'
+  result?: 'applied' | 'cancelled' | Promise<'applied' | 'cancelled'>
 }
 
 /** Let the matching mounted composer append to its current, possibly unsaved text. */
@@ -34,7 +34,7 @@ export function replaceComposerDraft(
   chatReferences: readonly ChatReference[],
   teamReferences: readonly TeamReference[],
   replacesPromptEventId: string
-): 'applied' | 'cancelled' | 'unavailable' {
+): 'applied' | 'cancelled' | 'unavailable' | Promise<'applied' | 'cancelled'> {
   if (!source.isConnected || !text.trim() && files.length === 0) return 'unavailable'
   const detail: ComposerDraftAppendDetail = {
     scope: { ...scope }, sessionId, text, mode: 'replace', replacesPromptEventId,

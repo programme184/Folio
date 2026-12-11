@@ -1,5 +1,243 @@
 # Public development log
 
+## IDE restricted multi-root activation
+
+Opening a generated multi-root workspace can enter Code OSS Restricted Mode.
+The Folio extension previously declared no untrusted-workspace support, leaving
+both its filesystem and chat views inactive. It now declares limited support
+for restricted virtual workspaces. Project terminal commands and definition
+language-server startup request Workspace Trust; the global trust setting is
+unchanged. The filesystem registers before any workspace-folder update, and
+chat restoration no longer delays or prevents registration of the two views.
+
+Validation: manifest and full activation regressions cover two virtual roots,
+filesystem registration order, both chat providers, and declined trust preventing
+terminal/language startup. These use a simulated VS Code host and bridge, not a
+real app acceptance test. Six activation/navigation checks and 15 targeted desktop checks passed, as did
+TypeScript validation and the production build. Native extension logs from the
+reported failure showed no Folio activation. Actual restricted-workspace UI and
+server file listing acceptance remain pending while computer access is blocked.
+Local extension installation is updated without restarting user windows or
+changing trust settings. No release or server deployment is included.
+
+## IDE project roots and image reading
+
+The IDE package now includes the configured project directory workspace and
+remote definition provider. Definition URI mapping accepts the absolute paths
+used by multi-root workspaces. Image filesystem reads use binary bytes through
+the same `workspaceMediaResponse` / `imagePreviewResponse` pipeline as the main
+app, including TIFF conversion and bounded preview reads. Workspace image links
+select the native image editor instead of opening a UTF-8 text document.
+
+Validation: desktop 1.0.12-beta.8 working tree; 40 targeted Vitest checks and four
+navigation protocol checks passed, along with TypeScript and production build.
+Socket regressions cover the configured second root, rejected outside paths and
+binary image forwarding. Native image pipeline tests exercise TIFF decoding.
+These tests use mocked service responses at the IDE socket boundary; actual
+app-to-server image loading, directory display and F12 interaction are pending
+because the computer interaction host is unavailable. Local installation files
+and two active IDE extension profiles were backed up and updated. Running
+processes were preserved; a desktop restart and IDE reopen are required to load
+the new bridge. No release or server deployment was performed. Existing absolute
+workspace/media and intelligence server support is required.
+
+
+## IDE remote go to definition
+
+The bundled Folio extension registers Code OSS definition navigation for Python
+and TypeScript/JavaScript remote project documents. F12, Peek Definition and
+modifier-click use the existing authenticated workspace language-server channel
+(Pyright for Python). Requests snapshot the selected unsaved buffer; returned
+locations stay within the opened project. Missing language servers report setup
+guidance. No language-server dependency is installed automatically.
+
+Validation: targeted navigation protocol tests, bridge/connection regressions,
+TypeScript check and production compilation (see implementation handoff for
+results). Actual IDE interaction and live server language resolution remain
+pending: computer access exposes no app or browser surface. Availability: source
+only; no release, deployment or installed-app replacement. Existing servers must
+support workspace intelligence and have the relevant language server installed.
+
+## IDE Stop and prompt editing
+
+Fixed blocked Stop and draft-replacement actions: Code OSS webviews disallow
+browser confirmation dialogs. The existing shared Composer now accepts host
+confirmations, with scoped consent and stale-draft checks. IDE stream state is
+forwarded from the desktop subscription instead of remaining idle. Prompt edit
+targets now persist across reloads, and revision follow-up requests retain their
+hidden-reply fields through the authenticated bridge. Leaving the chat iframe
+for a workbench command flushes the shared draft immediately, covering Reload
+Window before the normal debounce has elapsed.
+
+Validation on the working tree based on `966a23a4`, desktop 1.0.12-beta.8:
+isolated native Linux Electron and Code OSS, real AgentsServer and Codex. Clicked
+Stop during a terminal tool, observed the successful server stop and interrupted
+turn, cancelled and accepted native draft replacement, reloaded the workbench,
+submitted the retained edit and received a real response with one user bubble.
+A further turn and second Stop also succeeded. The updated local package was
+reopened with an isolated profile and repeated real Stop, native cancel/confirm,
+rapid reload and edited-response acceptance. All 310 targeted composer/IDE and
+socket regressions, TypeScript and production compilation passed. No mocked
+boundary in the native Codex journey; Claude and other
+providers were not exercised. Source/local desktop update only; no server
+deployment or public release.
+
+## Hide chat synchronization labels
+
+Removed the header Syncing badge and the composer's unknown-origin Syncing
+label, together with the remaining non-interactive Codex Running header chip.
+Internal synchronization/admission state, active-turn tracking and Stop/Send now
+confirmation rules remain unchanged. The working-directory and model controls
+remain available; shared compact input no longer has an empty sync context row.
+
+Validation: 322 header/composer regressions, TypeScript and production build
+passed. An isolated native Linux Electron client connected to a real test server
+verified the selected Codex chat has no header status/sync label or composer
+sync label while its composer and model picker remain present. Updated the local
+desktop and IDE bundles with recoverable backups and installed-byte checks.
+No server deployment or public release.
+
+## Remove the chat-header Codex status button
+
+The desktop chat header no longer exposes the interactive Codex status/control
+chip. Composer model selection, context controls and turn actions are retained.
+Active work still has a non-interactive running indicator; idle chats have no
+Codex status chip.
+
+Validation: 37 ChatHeader regressions, TypeScript and production build passed.
+An isolated native Linux Electron app connected to a real test AgentsServer
+opened a Codex chat through the sidebar. Its header contained no Codex status
+button while the composer and model picker remained present. No provider turn
+was needed for this UI-only change. No deployment or public release.
+
+## IDE multi-chat tabs
+
+Folio Chat now retains an ordered tab for each opened project chat, including
+new chats. Selecting a tab reuses the existing authenticated chat switch, while
+closing it only removes the tab and selects a neighboring open chat; the chat
+remains available in the project list. Tabs survive IDE window reload within
+the scoped workspace. Arrow keys and Home/End switch tabs.
+
+Before switching, the extension waits for Folio's shared workspace/draft flush
+to complete on the old chat's transport scope. Rapid selections share that
+flush and only the latest selection proceeds, preserving uncommitted text and
+structured draft references. Unchanged tab state does not generate persistence
+writes for timeline/token updates.
+
+Validation: tab model and renderer regressions, Electron typecheck, extension
+syntax and production build passed. Isolated native Linux Code OSS/Folio with
+real authenticated AgentsServer exercised New Chat retaining the original tab,
+switching with independent drafts, closing without deleting, reopening from the
+project list, and IDE reload restoring both tabs and the selected draft. Server
+chat count remained unchanged after closing/reopening. Native Reload Window
+also restored the active tab and its draft after the tab-state ready handshake.
+No provider turn was needed. Local extension updated with recoverable backups
+and byte verification; no deployment or public release.
+
+## IDE chat title-bar New Chat action
+
+The right-side Folio Chat title bar now has a native plus action beside its
+existing layout controls. It reuses the project chat list's create/select path,
+with one in-flight creation shared across both entry points. New chats retain
+the current project's existing server-side inheritance behavior.
+
+Validation: extension syntax, Electron typecheck and production build passed.
+In an isolated native Linux Code OSS/Folio app with real authenticated server
+transport, clicked the visible title-bar plus, observed the newly selected chat
+and its persisted server record, then repeated successfully. Existing chats
+remained present and project directory/backend were retained. No provider turn
+was required. Local extension update only; no deployment or public release.
+
+## Preserve blank context when opening IDE diffs
+
+Structured provider patch extraction and native diff normalization no longer
+trim significant whitespace from hunk context. A trailing blank context line
+previously lost its required space, making the patch invalid. Because previews
+parsed every file before filtering, one invalid patch blocked all file clicks.
+Structured previews now select the requested path before parsing, and IDE review
+errors appear as visible native notifications as well as chat errors.
+
+Validation: the reported four-file patch set parsed after the fix. Focused
+whitespace/extraction, selected-file isolation, timeline and IDE regressions,
+TypeScript and production build passed. In an isolated native Linux Electron/
+Code OSS app, a real Codex turn modified four files with trailing blank context;
+clicking each opened its native diff in the first editor group with no errors.
+Real app/server/provider boundaries were used, without mocked responses.
+Local desktop and extension updated with recoverable backups and installed-byte
+verification. Restart Folio and reopen IDE to replace the running bridge parser.
+No server deployment or public release.
+
+## Always show completed-turn change status
+
+Folio main chat and IDE now share an automatic end-of-turn change footer.
+Completed turns recover full paginated trace records when compact history has
+omitted their edit tools, without requiring the cumulative-history button.
+Known canonical summaries remain available when the trace contains only tools.
+The footer follows published media as well as the final response. No-record,
+loading and retryable-error states remain visible instead of hiding the section.
+Idle imported answers with an owning run can recover changes without a finish
+marker. Completed trace results are bounded and deduplicated per server scope,
+chat, run and revision; typing and idle renders do not start repeated requests.
+
+Validation: focused loader, timeline, IDE and review regressions, TypeScript and
+production build. An isolated native Linux Electron/Code OSS session completed
+a real Codex turn editing two files and a second answer-only turn. Both main
+Folio and IDE automatically showed their respective file-list/no-record footers.
+Main reload and IDE close/reopen retained the lists without manual expansion;
+clicking a recovered file opened its native IDE diff. No mocked server/provider
+was used in this native check. Unrecorded shell writes remain explicitly outside
+the recorded-change contract. Installed locally with recoverable desktop and
+extension backups and installed-byte verification. Restart Folio and reopen IDE
+to load the shared footer and bridge update. No server deployment or public release.
+
+## IDE video playback and scoped change totals
+
+IDE media now loads video via the existing authenticated, bounded media-range
+transport and supplies a Blob source to Folio's shared video thumbnail/player.
+Session changes cancel pending reads and prevent old media from populating the
+new chat. The existing 100 MiB inline-preview limit remains in force.
+
+Per-turn file summaries now merge partial canonical records by path with
+structured provider patches, retaining the latest canonical count per file.
+The header explicitly labels Turn changes. Chat changes is an on-demand history
+scan, including full run traces because semantic history can omit old tools.
+It deduplicates paths across turns and opens each file's latest recorded diff.
+Totals count recorded additions/removals, not net workspace differences; shell
+writes without change records remain outside this total. Incomplete scans are
+labelled instead of presented as complete history.
+
+Validation: 14 focused regressions, TypeScript and production build passed.
+Actual native Electron/Code OSS on an isolated Linux display used authenticated
+AgentsServer upload/range transport with a real H.264 MP4. Clicking native Play
+advanced currentTime with paused=false and no decoder error. Two live Codex
+turns edited different files; the cumulative action recovered both, including
+the earlier trace omitted from compact history. Clicking the earlier file opened
+its native editor diff. Local desktop/extension update only; no server deployment
+or public release.
+
+Installed the verified desktop renderer/main and IDE extension locally with
+recoverable backups and byte checks. Restart Folio and reopen the IDE to load
+the new history-summary bridge. Existing server APIs are sufficient.
+
+## IDE end-of-turn file summaries and native editor review
+
+Folio IDE lists changed files after each turn's response with per-file added and
+removed line counts. It shares Folio's timeline and structured provider patch
+parser. Clicking a file opens Code OSS's native red/green diff in the first
+editor group, preserving the chat sidebar. Existing text edits expose Keep and
+revision-checked Undo in the editor toolbar; new/deleted files remain manual
+review. Structured apply-patch records work even without a canonical code_diff
+event. Desktop Folio retains its existing review surface.
+
+Validation: isolated Linux native Electron/Code OSS with a real authenticated
+AgentsServer and live Codex turn modified an existing file and added another.
+Clicked the resulting end-of-answer entries and observed both native editor
+comparisons. Undo restored the existing file through the real workspace write
+endpoint. Renderer and bridge regressions, TypeScript and production build
+passed. Cursor was launched in an isolated profile and its interface inspected;
+Agent interaction there required login, so Cursor provider parity is not claimed.
+No public release or server deployment was performed.
+
 ## 2026-12-09 — Folio chats beside the Code OSS editor
 
 - The IDE now shows chats from its opened project in the left sidebar and the
@@ -14294,3 +14532,42 @@ No DOM drop events or mocked server responses were used for this acceptance.
 Host-forwarding regression, renderer regressions, typecheck and production build
 were run. No provider turn was needed or claimed. Availability: local custom
 IDE and extension updated; no server deployment or public release.
+
+### IDE project folders and terminal directory
+
+The IDE now opens a native multi-root workspace from the Folio project's ordered
+folder list, with chat cwd as the legacy fallback. Explorer resource paths carry
+the server's absolute directory prefix for native Copy Path. Filesystem bridge
+requests use the existing absolute-file APIs and validate project containment.
+Ctrl+J opens/toggles the Folio server terminal with the first project directory
+as explicit cwd, following VS Code's explicit shell cwd precedence.
+
+Validation uses an isolated native desktop and Code OSS with a real isolated
+AgentsServer. Both configured roots appeared and Ctrl+J opened the server shell
+in the first root. Socket regressions cover secondary-root enumeration, rejected
+outside/traversal paths and explicit terminal cwd. Typecheck and desktop production
+compilation passed. Availability is source and local development output.
+
+The isolated native acceptance also selected a file in the second root and
+invoked the native Copy Path shortcut. Reading the clipboard returned its exact
+absolute server path. The remote scheme contributes a path-only label formatter
+with home abbreviation disabled. Clipboard verification required dismissing the
+context menu before sending the shortcut in the automated test.
+
+### Desktop port forwarding across server selection
+
+Forwarded loopback ports are now owned by server profile and remote port. Switching
+servers keeps the previous profile's listener and active bridges, and each profile
+uses a separate authenticated client for new tunnel sockets. The active profile's
+port list is filtered by profile, so equal remote ports on different servers have
+independent local addresses. Archiving a chat, changing profile authority,
+removing a server, and exiting retire only the corresponding listeners.
+
+Verification: focused manager and service regressions passed, including live bytes
+through a listener while another profile forwards the same remote port. Typecheck
+and production desktop compilation passed. Actual native app and live
+client/server acceptance remain pending; no IDE reconnect behavior was claimed.
+Availability: source only.
+The full service suite retained two Codex runtime-catalog expectation failures in
+unrelated server-profile tests; the forwarding-focused regressions pass. Live
+IDE and AgentsServer acceptance is still required before release.

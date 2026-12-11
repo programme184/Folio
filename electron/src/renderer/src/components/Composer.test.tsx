@@ -2401,18 +2401,13 @@ describe('Composer', () => {
   })
 
   it.each(['idle', 'cached', 'syncing', 'reconnecting', 'offline', 'error'] as const)(
-    'shows only a neutral sync status for an unknown active origin while chat sync is %s', status => {
+    'keeps sync labels hidden without changing active work while sync is %s', status => {
       useAppStore.setState({
         activeSessionIds: new Set(['chat-1']),
         syncBySession: { 'chat-1': { status, error: null } }
       })
       render(<Composer />)
-      const notice = screen.getByText('Syncing…')
-      expect(notice).toHaveAttribute('role', 'status')
-      expect(notice).toHaveClass('composer-sync-status')
-      expect(notice).not.toHaveClass('chat-reference-warning')
-      expect(notice.closest('.composer-context-row')).not.toBeNull()
-      expect(notice.closest('.composer-scroll-region')).toBeNull()
+      expect(screen.queryByText('Syncing…')).not.toBeInTheDocument()
       expect(screen.queryByText(/An active turn is running while chat sync is not live/)).not.toBeInTheDocument()
 
       act(() => useAppStore.setState({ syncBySession: { 'chat-1': { status: 'live', error: null } } }))
@@ -2422,17 +2417,15 @@ describe('Composer', () => {
     }
   )
 
-  it('keeps shared-chat sync status outside the compact input without exposing the folder control', () => {
+  it('keeps shared-chat sync labels and empty context rows hidden', () => {
     Object.defineProperty(window, 'agentsDock', { configurable: true, value: { ...window.agentsDock, sharedChat: true } })
     useAppStore.setState({
       activeSessionIds: new Set(['chat-1']),
       syncBySession: { 'chat-1': { status: 'syncing', error: null } }
     })
     const view = render(<Composer />)
-    const notice = screen.getByText('Syncing…')
-    expect(notice).toHaveAttribute('role', 'status')
-    expect(notice.closest('.composer-context-row')).not.toBeNull()
-    expect(notice.closest('.composer-scroll-region')).toBeNull()
+    expect(screen.queryByText('Syncing…')).not.toBeInTheDocument()
+    expect(view.container.querySelector('.composer-context-row')).toBeNull()
     expect(view.container.querySelector('.cwd-pill')).toBeNull()
     expect(screen.getByPlaceholderText('Message')).toBeEnabled()
 
@@ -2446,7 +2439,7 @@ describe('Composer', () => {
     render(<Composer />)
     expect(screen.queryByText('同步中…')).not.toBeInTheDocument()
     act(() => useAppStore.setState({ activeSessionIds: new Set(['chat-1']) }))
-    expect(screen.getByText('同步中…')).toHaveClass('composer-sync-status')
+    expect(screen.queryByText('同步中…')).not.toBeInTheDocument()
     act(() => useAppStore.setState({ activeSessionIds: new Set() }))
     expect(screen.queryByText('同步中…')).not.toBeInTheDocument()
   })
@@ -2468,7 +2461,7 @@ describe('Composer', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     try {
       render(<Composer />)
-      expect(screen.getByText('Syncing…')).toHaveClass('composer-sync-status')
+      expect(screen.queryByText('Syncing…')).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
       await userEvent.click(screen.getByRole('button', { name: 'Send now' }))
       expect(confirm).toHaveBeenCalledTimes(2)

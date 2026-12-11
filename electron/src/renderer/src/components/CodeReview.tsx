@@ -52,7 +52,7 @@ export function CodeReview({ target, onClose }: { target: CodeReviewTarget | nul
     setCopied(false)
     setActiveFile(0)
     setFilter('')
-    if (!target?.runId) {
+    if (!target?.runId || target.source) {
       setLoading(false)
       return
     }

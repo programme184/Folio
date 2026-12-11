@@ -11,18 +11,21 @@ vi.mock('react-virtuoso', async () => {
 })
 const session = { id: 'shared-ide', title: 'Shared IDE', backend: 'codex', cwd: '/project' }
 const catalog = { backends: { codex: { models: [{ value: 'first', label: 'First model' }, { value: 'second', label: 'Second model' }], efforts: [] } } }
+let traceEvents: any[] = []
+let confirmAnswer = true
 const postMessage = vi.fn((message: any) => {
   if (message.kind !== 'rpc') return
   let result: any
   if (message.op === 'renderer.api') {
     switch (message.data.method) {
-      case 'context': result = { session, profileId: 'ide-test', profileGeneration: 1, locale: 'en', health: { ok: true, capabilities: {} }, runtimeCatalog: catalog }; break
+      case 'context': result = { session, profileId: 'ide-test', profileGeneration: 1, locale: 'en', health: { ok: true, capabilities: { prompt_revision_v2: { available: true } } }, runtimeCatalog: catalog, syncStatus: 'live' }; break
       case 'preference.get': result = message.data.args[1]; break
       case 'runtime': result = catalog; break
       case 'commands': result = { available: false, commands: [] }; break
       case 'timeline.index': result = { landmarks: [], latest_seq: 0, truncated: false }; break
       case 'routes': result = { routes: [], max_routes: null }; break
       case 'queue': result = []; break
+      case 'trace': result = { events: traceEvents.filter(event => event.run_id === message.data.args[0]), has_more: false, next_after: null }; break
       case 'file.stageImage': result = { path: '/managed/clipboard.png', name: 'clipboard.png', size: 4, type: 'image/png' }; break
       case 'file.upload': result = [{ id: 'pasted-image', session_id: session.id, filename: 'clipboard.png', content_type: 'image/png', size: 4 }]; break
       case 'file.preview': result = 'aW1hZ2U='; break
@@ -33,16 +36,59 @@ const postMessage = vi.fn((message: any) => {
   if (message.op === 'pins.list') result = []
   if (message.op === 'workspace.drop') result = [{ path: 'src/main.ts', kind: 'file' }, { path: 'test fixtures', kind: 'directory' }]
   if (message.op === 'send') result = { session }
+  if (message.op === 'confirm') result = confirmAnswer
+  if (message.op === 'stop') result = { stopped: true, pending: false }
+  if (message.op === 'revise') result = { event: { id: 'revision', seq: 10, session_id: session.id, type: 'prompt_revised', prompt: message.data.prompt, replaces_prompt_event_id: message.data.eventId }, replyStarted: true }
+  if (message.op === 'media.read') result = { data: message.data.offset ? 'AwQ=' : 'AQI=', total: 4, contentType: 'video/mp4' }
+  if (message.op === 'review.summary') result = { complete: true, targets: [{ sessionId: session.id, runId: 'older', files: [{ path: 'earlier.ts', additions: 2, deletions: 0 }] }, { sessionId: session.id, runId: 'run', files: [{ path: 'current.ts', additions: 1, deletions: 1 }] }] }
   queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'rpc.response', requestId: message.requestId, sessionId: message.sessionId, result } })))
 })
 beforeEach(() => {
+  confirmAnswer = true
   postMessage.mockClear(); vi.stubGlobal('acquireVsCodeApi', () => ({ postMessage }))
   HTMLElement.prototype.scrollIntoView = vi.fn()
   URL.createObjectURL = vi.fn(() => 'blob:shared-image'); URL.revokeObjectURL = vi.fn()
-  useAppStore.setState({ sessions: [], snapshots: {}, selectedSessionId: null, health: null, runtimeCatalog: null, profiles: [], activeProfileId: null, drafts: {}, error: null, connected: false })
+  useAppStore.setState({ sessions: [], snapshots: {}, selectedSessionId: null, health: null, runtimeCatalog: null, profiles: [], activeProfileId: null, drafts: {}, error: null, connected: false, activeSessionIds: new Set(), stoppingSessionIds: new Set(), syncBySession: {}, syncStatus: 'idle' })
+})
+it('stops a live IDE turn through the shared store without a sandbox modal', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await open([{ id: 'running', seq: 1, session_id: session.id, run_id: 'run', type: 'turn_started', prompt: 'Work', provider_user_authored: true }])
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'stop', sessionId: session.id })))
+  expect(postMessage.mock.calls.some(([message]) => message.op === 'confirm')).toBe(false)
+  expect(confirm).not.toHaveBeenCalled()
+  confirm.mockRestore()
+})
+it('uses host consent for a syncing IDE turn and honors cancel before stopping', async () => {
+  await open([{ id: 'running', seq: 1, session_id: session.id, run_id: 'run', type: 'turn_started', prompt: 'Work', provider_user_authored: true }])
+  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'renderer.event', name: 'server:sync', payload: { profileId: 'ide-test', profileGeneration: 1, sessionId: session.id, state: 'reconnecting' } } }))
+  confirmAnswer = false
+  fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'confirm' })))
+  expect(postMessage.mock.calls.some(([message]) => message.op === 'stop')).toBe(false)
+  confirmAnswer = true
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'stop', sessionId: session.id })))
+})
+it('confirms draft replacement in the host and persists the prompt revision target', async () => {
+  await open([{ id: 'original', seq: 1, session_id: session.id, run_id: 'run', type: 'turn_started', prompt: 'Original prompt', provider_user_authored: true }, { id: 'done', seq: 2, session_id: session.id, run_id: 'run', type: 'turn_finished' }])
+  const editor = document.querySelector('.composer textarea')!
+  fireEvent.change(editor, { target: { value: 'Unsaved draft' } })
+  confirmAnswer = false
+  fireEvent.click(await screen.findByTitle('Edit prompt'))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'confirm' })))
+  expect(editor).toHaveValue('Unsaved draft')
+  confirmAnswer = true
+  fireEvent.click(screen.getByTitle('Edit prompt'))
+  await waitFor(() => expect(editor).toHaveValue('Original prompt'))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ method: 'preference.set', args: ['draft-prompt-revision:' + session.id, 'original'] }) })))
+  fireEvent.change(editor, { target: { value: 'Revised prompt' } })
+  fireEvent.keyDown(editor, { key: 'Enter', code: 'Enter' })
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'revise', data: expect.objectContaining({ eventId: 'original', prompt: 'Revised prompt' }) })))
 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-async function open(events: any[] = [], files: any[] = []) {
+async function open(events: any[] = [], files: any[] = [], details = events) {
+  traceEvents = details
   // @ts-expect-error Production IDE entry is bundled JavaScript.
   const { Chat } = await import('../../../../ide-extension/chat-webview.jsx')
   render(<Chat />)
@@ -57,6 +103,61 @@ it('uses the main Composer draft and shared Markdown file navigation', async () 
   await waitFor(() => expect(useAppStore.getState().drafts[session.id]).toBe('Keep this draft'))
   fireEvent.click(await screen.findByText('Replay'))
   expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file.open', reference: expect.objectContaining({ path: 'src/replay.py', line: 42, column: 7 }) }))
+})
+it('keeps multiple chat tabs and routes switching and closing without deleting chats', async () => {
+  await open()
+  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'tabs', selectedId: session.id, tabs: [{ id: session.id, title: session.title }, { id: 'another-chat', title: 'Another chat' }] } }))
+  fireEvent.click(await screen.findByRole('tab', { name: 'Another chat' }))
+  expect(postMessage).toHaveBeenCalledWith({ kind: 'selectChat', sessionId: 'another-chat' })
+  fireEvent.click(screen.getByRole('button', { name: 'Close Another chat' }))
+  expect(postMessage).toHaveBeenCalledWith({ kind: 'closeChatTab', sessionId: 'another-chat' })
+  expect(postMessage.mock.calls.some(([message]) => message.kind === 'delete')).toBe(false)
+})
+it('persists the mounted composer draft before acknowledging a tab switch', async () => {
+  await open()
+  fireEvent.change(document.querySelector('.composer textarea')!, { target: { value: 'Unsaved tab draft' } })
+  window.dispatchEvent(new MessageEvent('message', { data: { kind: 'draft.flush', requestId: 'switch-draft', sessionId: session.id } }))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith({ kind: 'draft.flushed', requestId: 'switch-draft', sessionId: session.id }))
+  const write = postMessage.mock.calls.findIndex(([message]) => message.data?.method === 'preference.set' && message.data.args[0] === 'draft:' + session.id && message.data.args[1] === 'Unsaved tab draft')
+  const ack = postMessage.mock.calls.findIndex(([message]) => message.kind === 'draft.flushed')
+  expect(write).toBeGreaterThanOrEqual(0)
+  expect(ack).toBeGreaterThan(write)
+})
+it('flushes a just-edited draft when focus leaves for a workbench command', async () => {
+  await open()
+  fireEvent.change(document.querySelector('.composer textarea')!, { target: { value: 'Latest edit before reload' } })
+  window.dispatchEvent(new Event('blur'))
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ method: 'preference.set', args: ['draft:' + session.id, 'Latest edit before reload'] }) })))
+})
+it('always recovers completed-turn changes from trace when compact history omits tools', async () => {
+  const start = { id: 's', seq: 1, session_id: session.id, run_id: 'compressed', type: 'turn_started', prompt: 'Edit', provider_user_authored: true }
+  const end = { id: 'e', seq: 5, session_id: session.id, run_id: 'compressed', type: 'turn_finished' }
+  await open([start, { id: 'a', seq: 4, session_id: session.id, run_id: 'compressed', type: 'assistant_text', text: 'Finished the edits.' }, end], [], [start, { id: 'd', seq: 3, session_id: session.id, run_id: 'compressed', type: 'code_diff', diff_files: [{ path: 'recovered.ts', additions: 2, deletions: 1 }] }, end])
+  expect(await screen.findByTitle('recovered.ts')).toBeInTheDocument()
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ method: 'trace' }) }))
+})
+it('shows a recorded-changes status for completed turns with no patch records', async () => {
+  await open([{ id: 'n', seq: 12, session_id: session.id, run_id: 'no-patch', type: 'assistant_text', text: 'Answer only.' }, { id: 'nf', seq: 13, session_id: session.id, run_id: 'no-patch', type: 'turn_finished' }])
+  expect(await screen.findByText('No recorded code changes (shell writes may be unrecorded)')).toBeInTheDocument()
+})
+it('recovers an idle imported answer even when its finish marker is absent', async () => {
+  const answer = { id: 'imported-answer', seq: 20, session_id: session.id, run_id: 'imported', type: 'assistant_text', text: 'Imported final answer.' }
+  await open([answer], [], [{ id: 'imported-diff', seq: 19, session_id: session.id, run_id: 'imported', type: 'code_diff', diff_files: [{ path: 'imported.ts', additions: 1, deletions: 0 }] }, answer])
+  expect(await screen.findByTitle('imported.ts')).toBeInTheDocument()
+})
+it('loads video bytes through bounded media ranges and provides a playable source', async () => {
+  const file = { id: 'range-video', session_id: session.id, filename: 'clip.mp4', content_type: 'video/mp4', size: 4 }
+  await open([{ id: 'video-upload', seq: 1, session_id: session.id, type: 'file_uploaded', file }, { id: 'video-prompt', seq: 2, session_id: session.id, run_id: 'video-run', type: 'turn_started', prompt: 'Watch the clip', file_ids: [file.id], provider_user_authored: true }, { id: 'video-finish', seq: 3, session_id: session.id, run_id: 'video-run', type: 'turn_finished' }], [file])
+  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'media.read', data: { fileId: file.id, offset: 2 } })))
+  const preview = await screen.findByTitle('Preview')
+  fireEvent.click(preview)
+  await waitFor(() => expect(document.querySelector('video[controls]')).toHaveAttribute('src', 'blob:shared-image'))
+})
+it('loads cumulative history on request and keeps the owning run for each file', async () => {
+  await open()
+  fireEvent.click(await screen.findByText('Chat changes · View / refresh'))
+  fireEvent.click(await screen.findByTitle('earlier.ts'))
+  expect(postMessage).toHaveBeenCalledWith({ kind: 'review.open', sessionId: session.id, runId: 'older', path: 'earlier.ts' })
 })
 it('appends multiple IDE file and directory drops to the mounted composer draft', async () => {
   await open()
@@ -78,18 +179,20 @@ it('uses the shared composer when Code OSS forwards a drop caught by its iframe 
   window.dispatchEvent(new MessageEvent('message', { data: { kind: 'workspace.drop', uris: ['folio-remote:/src/main.ts', 'folio-remote:/test%20fixtures'] } }))
   await waitFor(() => expect(editor).toHaveValue('Existing draft\n\n@src/main.ts @"test fixtures/"\n'))
 })
-it('renders the main timeline code-change card and opens the shared review viewer', async () => {
+it('lists changed files at the end and requests the native editor diff', async () => {
   await open([
     { id: 'start', seq: 1, session_id: session.id, run_id: 'run', type: 'turn_started', prompt: 'Fix code', provider_user_authored: true },
     { id: 'diff', seq: 2, session_id: session.id, run_id: 'run', type: 'code_diff', files_changed: 1, additions: 1, deletions: 1, diff_files: [{ path: 'src/control.py', additions: 1, deletions: 1 }] },
-    { id: 'finish', seq: 3, session_id: session.id, run_id: 'run', type: 'turn_finished' }
+    { id: 'final', seq: 3, session_id: session.id, run_id: 'run', type: 'assistant_text', text: 'Completed the requested edit.' },
+    { id: 'finish', seq: 4, session_id: session.id, run_id: 'run', type: 'turn_finished' }
   ])
-  const card = await waitFor(() => { const node = document.querySelector('.changes-card'); expect(node).toBeInTheDocument(); return node! })
-  fireEvent.click(card)
-  await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'diff', args: ['run'] } })))
-  expect(document.querySelector('.review-panel')).toBeInTheDocument()
-  fireEvent.click(await screen.findByTitle('Open in Editor'))
-  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ kind: 'file.open', reference: expect.objectContaining({ path: 'src/control.py' }) }))
+  expect(document.querySelector('.changes-card')).not.toBeInTheDocument()
+  const answer = await screen.findByText('Completed the requested edit.')
+  const footer = await screen.findByTitle('src/control.py')
+  expect(answer.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  fireEvent.click(await screen.findByTitle('src/control.py'))
+  expect(postMessage).toHaveBeenCalledWith({ kind: 'review.open', sessionId: session.id, runId: 'run', path: 'src/control.py' })
+  expect(document.querySelector('.review-panel')).not.toBeInTheDocument()
 })
 it('renders shared media tiles and delegates Copy image to the native clipboard', async () => {
   const file = { id: 'image', session_id: session.id, filename: 'figure.png', content_type: 'image/png', size: 5 }

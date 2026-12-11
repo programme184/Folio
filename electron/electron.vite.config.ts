@@ -16,6 +16,7 @@ function copyFolioIcon(): Plugin {
 
 export default defineConfig({
   main: {
+    resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } },
     plugins: [externalizeDepsPlugin({ exclude: ['diff'] }), copyFolioIcon()],
     build: {
       minify: true,

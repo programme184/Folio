@@ -5,21 +5,69 @@
   "version": "0.1.0",
   "publisher": "folio",
   "license": "Apache-2.0",
-  "engines": { "vscode": "^1.100.0" },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
   "main": "./extension.js",
-  "activationEvents": ["onStartupFinished", "onFileSystem:folio-remote", "onView:folio.chats", "onView:folio.chat"],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Project files and Folio chat are available in Restricted Mode. Project terminals and language servers require Workspace Trust."
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished",
+    "onFileSystem:folio-remote",
+    "onView:folio.chats",
+    "onView:folio.chat"
+  ],
   "contributes": {
     "viewsContainers": {
-      "activitybar": [{ "id": "folio", "title": "Folio Chats", "icon": "icon.svg" }],
-      "secondarySidebar": [{ "id": "folio-chat", "title": "Folio Chat", "icon": "icon.svg" }]
+      "activitybar": [
+        { "id": "folio", "title": "Folio Chats", "icon": "icon.svg" }
+      ],
+      "secondarySidebar": [
+        { "id": "folio-chat", "title": "Folio Chat", "icon": "icon.svg" }
+      ]
     },
     "views": {
-      "folio": [{ "id": "folio.chats", "name": "Project Chats", "type": "webview" }],
-      "folio-chat": [{ "id": "folio.chat", "name": "Chat", "type": "webview" }]
+      "folio": [
+        { "id": "folio.chats", "name": "Project Chats", "type": "webview" }
+      ],
+      "folio-chat": [
+        { "id": "folio.chat", "name": "Chat", "type": "webview" }
+      ]
+    },
+    "menus": {
+      "view/title": [
+        { "command": "folio.newChat", "when": "view == folio.chat", "group": "navigation@1" }
+      ],
+      "editor/title": [
+        { "command": "folio.keepChanges", "when": "resourceScheme == folio-review", "group": "navigation" },
+        { "command": "folio.undoChanges", "when": "resourceScheme == folio-review", "group": "navigation" }
+      ]
     },
     "commands": [
+      { "command": "folio.newChat", "title": "Folio: New Chat", "icon": "$(add)" },
+      { "command": "folio.keepChanges", "title": "Keep Changes", "icon": "$(check)" },
+      { "command": "folio.undoChanges", "title": "Undo Changes", "icon": "$(discard)" },
       { "command": "folio.openTerminal", "title": "Folio: Open Project Terminal" },
-      { "command": "folio.refreshChat", "title": "Folio: Refresh Agent Chat" }
+      { "command": "folio.refreshChat", "title": "Folio: Refresh Agent Chat" },
+      { "command": "folio.toggleTerminal", "title": "Folio: Toggle Project Terminal" }
+    ],
+    "keybindings": [
+      { "command": "folio.toggleTerminal", "key": "ctrl+j", "mac": "cmd+j", "when": "folio.connected" }
+    ],
+    "resourceLabelFormatters": [
+      {
+        "scheme": "folio-remote",
+        "formatting": {
+          "label": "${path}",
+          "separator": "/",
+          "tildify": false
+        }
+      }
     ]
   }
 }

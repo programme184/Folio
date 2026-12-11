@@ -115,6 +115,37 @@ describe('PortTunnelManager', () => {
       .rejects.toThrow(`already forwarded on local port ${preferredPort}`)
   })
 
+  it('keeps a profile listener and live bridge while another profile forwards the same port', async () => {
+    const manager = new PortTunnelManager()
+    managers.push(manager)
+    const remoteSockets: FakeWebSocket[] = []
+    const first = await manager.start('chat-a', 7007, undefined, () => {
+      const socket = new FakeWebSocket()
+      remoteSockets.push(socket)
+      return socket as unknown as WebSocket
+    }, 16, 'a')
+    const local = createConnection({ host: PORT_TUNNEL_LOOPBACK_HOST, port: first.localPort })
+    sockets.push(local)
+    await onceEvent(local, 'connect')
+    await eventually(() => remoteSockets.length === 1)
+    remoteSockets[0].open()
+
+    const second = await manager.start('chat-b', 7007, undefined,
+      () => new FakeWebSocket() as unknown as WebSocket, 16, 'b')
+    expect(second.localPort).not.toBe(first.localPort)
+    expect(manager.list('a')).toEqual([first])
+    expect(manager.list('b')).toEqual([second])
+    expect(manager.url(7007, 'a')).toBe(first.localUrl)
+    expect(local.destroyed).toBe(false)
+
+    local.write(Buffer.from([1, 2, 3]))
+    await eventually(() => remoteSockets[0].sent.length === 1)
+    expect([...new Uint8Array(remoteSockets[0].sent[0])]).toEqual([1, 2, 3])
+    await manager.stop(7007, 'b')
+    expect(manager.list('a')).toEqual([first])
+    expect(local.destroyed).toBe(false)
+  })
+
   it('publishes full profile-wide snapshots after listener lifecycle changes', async () => {
     const manager = new PortTunnelManager()
     managers.push(manager)

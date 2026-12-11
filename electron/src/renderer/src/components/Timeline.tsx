@@ -8,6 +8,7 @@ import type { CodexThreadStatus, Event as ServerEvent, PinnedItem, SessionSnapsh
 import { coalescePromptRevisions, isAgentVisibleEvent, reconcileRenderTimelineItems, settleInactiveTimelineItems, type MessageItem, type RenderTimelineItem, type TimelineItem } from '../lib/timeline'
 import { pendingTurnSubmissionAccepted, snapshotNeedsAuthoritativeTail, useAppStore, type PendingTurnSubmission } from '../store/app-store'
 import { TimelineRowView } from './TimelineRows'
+import { CodeChangesAtEndContext, RunChangesFooter } from './CodeChangesList'
 import { TimelineMinimap, type TimelineMinimapHandle } from './TimelineMinimap'
 import { cachedTimelineLandmarks, countOlderTimelineLandmarks, hasOlderTimelineContent, mergeTimelineLandmarks, retainTimelineLandmarkSpine, type TimelineNavigatorLandmark } from '../lib/timeline-minimap'
 import { initialTimelineLocation, isLatestTimelineLocation, remountTimelineLocation, shiftedTimelineFirstItemIndex, type TimelineInitialLocation } from '../lib/timeline-position'
@@ -87,7 +88,7 @@ export function pendingTurnMessageItem(sessionId: string, pending: PendingTurnSu
   }
 }
 
-export const Timeline = memo(function Timeline({ sessionId, focused = true }: { sessionId?: string | null; focused?: boolean } = {}) {
+export const Timeline = memo(function Timeline({ sessionId, focused = true, codeChangesAtEnd = true }: { sessionId?: string | null; focused?: boolean; codeChangesAtEnd?: boolean } = {}) {
   useLocale()
   const activeProfileId = useAppStore(state => state.activeProfileId)
   const profileGeneration = useAppStore(state => state.profileGeneration)
@@ -132,10 +133,10 @@ export const Timeline = memo(function Timeline({ sessionId, focused = true }: { 
     healthKnown,
     healthActive
   )
-  return <TimelineSession key={workspaceKey} profileId={activeProfileId} profileGeneration={profileGeneration} serverIdentity={serverIdentity} sessionId={resolvedSessionId} snapshot={snapshot} pendingSubmission={pendingSubmission} liveTurnState={liveTurnState} activeCodexRunId={activeCodexRunId} focused={focused} />
+  return <CodeChangesAtEndContext.Provider value={codeChangesAtEnd}><TimelineSession key={workspaceKey} profileId={activeProfileId} profileGeneration={profileGeneration} serverIdentity={serverIdentity} sessionId={resolvedSessionId} snapshot={snapshot} pendingSubmission={pendingSubmission} liveTurnState={liveTurnState} activeCodexRunId={activeCodexRunId} focused={focused} codeChangesAtEnd={codeChangesAtEnd} /></CodeChangesAtEndContext.Provider>
 })
 
-function TimelineSession({ profileId, profileGeneration, serverIdentity, sessionId, snapshot, pendingSubmission, liveTurnState, activeCodexRunId, focused }: { profileId: string | null; profileGeneration: number; serverIdentity: string | null; sessionId: string; snapshot: SessionSnapshot; pendingSubmission?: PendingTurnSubmission; liveTurnState: boolean | null; activeCodexRunId: string | null; focused: boolean }) {
+function TimelineSession({ profileId, profileGeneration, serverIdentity, sessionId, snapshot, pendingSubmission, liveTurnState, activeCodexRunId, focused, codeChangesAtEnd }: { profileId: string | null; profileGeneration: number; serverIdentity: string | null; sessionId: string; snapshot: SessionSnapshot; pendingSubmission?: PendingTurnSubmission; liveTurnState: boolean | null; activeCodexRunId: string | null; focused: boolean; codeChangesAtEnd: boolean }) {
   useLocale()
   const ref = useRef<VirtuosoHandle>(null)
   const minimapRef = useRef<TimelineMinimapHandle>(null)
@@ -1089,6 +1090,33 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
     : <TimelineFooter live={showLiveStatus} />,
   [getLocale(), historicalPaging, historicalWindow, showLiveStatus])
   const components = useMemo(() => ({ Header: header, Footer: footer }), [footer, header])
+  const changeFooters = useMemo(() => {
+    const targets = new Map<string, { runId: string; anchor: number; revision: number; events: ServerEvent[] }>()
+    if (!codeChangesAtEnd) return targets
+    const lastRows = new Map<string, string>()
+    const inferredTerminal = new Set<string>()
+    for (const item of items) {
+      if (item.kind === 'media' && item.runId) lastRows.set(item.runId, item.key)
+      const events = 'events' in item ? item.events : 'event' in item ? [item.event] : []
+      for (const event of events ?? []) if (event.run_id) {
+        lastRows.set(event.run_id, item.key)
+        if (item.kind === 'message' && item.role === 'assistant' && !item.pending && (liveTurnState === false || Boolean(presentedActiveRunId && event.run_id !== presentedActiveRunId))) inferredTerminal.add(event.run_id)
+      }
+    }
+    const runs = new Map<string, { anchor: number; revision: number; terminal: boolean; events: ServerEvent[] }>()
+    for (const event of sourceEvents) if (event.run_id) {
+      const run = runs.get(event.run_id) ?? { anchor: event.seq, revision: event.seq, terminal: false, events: [] }
+      run.events.push(event)
+      run.anchor = Math.min(run.anchor, event.seq); run.revision = Math.max(run.revision, event.seq)
+      if (event.type === 'turn_finished' || event.type === 'turn_stopped') run.terminal = true
+      runs.set(event.run_id, run)
+    }
+    for (const [runId, run] of runs) {
+      const key = lastRows.get(runId)
+      if (key && (run.terminal || inferredTerminal.has(runId))) targets.set(key, { runId, anchor: run.anchor, revision: run.revision, events: run.events })
+    }
+    return targets
+  }, [codeChangesAtEnd, items, sourceEvents, sessionId, snapshot.session.cwd, liveTurnState, presentedActiveRunId])
   const itemContent = useCallback((index: number, item: RenderTimelineItem) => (
     <div
       className="virtual-row"
@@ -1109,8 +1137,9 @@ function TimelineSession({ profileId, profileGeneration, serverIdentity, session
           && item.event.run_id?.trim() === presentedActiveRunId
         )}
       />
+      {changeFooters.has(item.key) && <RunChangesFooter sessionId={sessionId} cwd={snapshot.session.cwd} {...changeFooters.get(item.key)!} />}
     </div>
-  ), [getLocale(), findFile, historicalWindow, liveTurnState, pinProfileScope, pinnedItemIds, presentedActiveRunId, sessionId, unreadItemKey])
+  ), [getLocale(), changeFooters, findFile, historicalWindow, liveTurnState, pinProfileScope, pinnedItemIds, presentedActiveRunId, sessionId, snapshot.session.cwd, unreadItemKey])
 
   return (
     <div className="timeline" onWheelCapture={requestOlderFromUserScroll}>

@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { Archive, ArchiveRestore, ArrowLeftRight, Check, ChevronRight, Columns2, Columns3, Copy, Folder, GitFork, Grid2X2, LayoutGrid, LoaderCircle, Minus, MoreHorizontal, PanelLeft, PanelRight, PanelRightClose, Pencil, Pin, RefreshCw, Search, Square, SquareArrowOutUpRight, SquareTerminal, Trash2, X } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeftRight, Check, ChevronRight, Columns2, Columns3, Copy, Folder, GitFork, Grid2X2, LayoutGrid, Minus, MoreHorizontal, PanelLeft, PanelRight, PanelRightClose, Pencil, Pin, RefreshCw, Search, Square, SquareArrowOutUpRight, SquareTerminal, Trash2, X } from 'lucide-react'
 import type { Session } from '@shared/types'
 import { completedPrefixForkAvailable } from '@shared/session-fork'
 import { backendLabel, shortId } from '../lib/format'
@@ -12,8 +12,6 @@ import { useAppStore } from '../store/app-store'
 import { ShortcutTooltip } from './ShortcutTooltip'
 import { ClaudeStatusButton } from './ClaudeControls'
 import { useClaudeRuntime } from './ClaudeRuntimeContext'
-import { CodexStatusButton } from './CodexControls'
-import { useCodexRuntime } from './CodexRuntimeContext'
 import { ScheduledJobsPopover } from './ScheduledJobsPopover'
 
 export function ChatHeader({
@@ -59,7 +57,6 @@ export function ChatHeader({
   const workspaceBarVisible = useAppStore(state => state.chatWorkspaceBarVisible)
   const running = useAppStore(state => (session ? state.activeSessionIds.has(session.id) : false))
   const admitting = useAppStore(state => (session ? Boolean(state.turnAdmissionTokens[session.id]) : false))
-  const codexControlsSupported = useCodexRuntime().supported
   const claudeControlsSupported = useClaudeRuntime().supported
   const liveForkSupported = useAppStore(state => completedPrefixForkAvailable(state.health, session?.backend))
   const forkBlocked = session?.backend === 'opencode' || (running || admitting) && !liveForkSupported
@@ -209,13 +206,8 @@ export function ChatHeader({
             onClick={onInspectorToggle ?? (() => useAppStore.getState().setInspectorVisible(!inspector))}
           >{focused && inspector ? <PanelRightClose size={16} /> : <PanelRight size={16} />}</button></ShortcutTooltip>
         </span>
-        <CodexStatusButton />
         <ClaudeStatusButton />
-        {(running || admitting) && (
-          (session.backend === 'claude' && !claudeControlsSupported)
-          || (session.backend === 'codex' && !codexControlsSupported)
-        ) && <AgentRunningStatus backend={session.backend} starting={!running && admitting} />}
-        <ChatSyncStatus sessionId={session.id} />
+        {(running || admitting) && session.backend === 'claude' && !claudeControlsSupported && <AgentRunningStatus backend={session.backend} starting={!running && admitting} />}
         {onClosePane && <button className="icon-button" title={t("ui.ChatHeader.ChatHeader.close_this_chat_pane_4926598")} aria-label={t("ui.ChatHeader.ChatHeader.close_pane_fe2672f", { "title": String(session.title) })} onClick={onClosePane}><X size={15} /></button>}
       </div>
     </header>
@@ -229,21 +221,6 @@ function AgentRunningStatus({ backend, starting = false }: { backend: 'claude' |
     <span aria-hidden="true" />
     <b>{provider}</b>
     <small>{status}</small>
-  </span>
-}
-
-function ChatSyncStatus({ sessionId }: { sessionId: string }) {
-  const syncing = useAppStore(state => {
-    if (!state.connected) return false
-    const status = state.syncBySession[sessionId]?.status
-      ?? (state.syncSessionId === sessionId ? state.syncStatus : 'cached')
-    return status === 'syncing'
-  })
-  if (!syncing) return null
-  const label = t('ui.ChatHeader.ChatHeader.syncing_8eeb25e')
-  return <span className="codex-status-button agent-sync-status" role="status" aria-label={label} title={label}>
-    <LoaderCircle className="spin" size={11} aria-hidden="true" />
-    <b>{label}</b>
   </span>
 }
 

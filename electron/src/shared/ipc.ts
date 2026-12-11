@@ -680,6 +680,8 @@ export interface AgentsDockAPI {
     }): void
   }
   native: {
+    /** Sandboxed hosts supply their own confirmation UI instead of window.confirm. */
+    confirm?(message: string): Promise<boolean>
     issueReportEnvironment(): Promise<IssueReportEnvironment>
     // True only when AGENTSDOCK_DISABLE_ANALYTICS=1 is set in the process
     // environment - used by CI's packaged-app smoke-test launches (which run

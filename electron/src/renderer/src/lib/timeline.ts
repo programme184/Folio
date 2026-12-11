@@ -73,6 +73,7 @@ export interface ProgressItem {
 
 export interface MediaItem {
   kind: 'media'
+  runId?: string | null
   id: string
   key: string
   seq: number
@@ -2244,7 +2245,7 @@ function renderTimelineItem(item: TimelineItem): RenderTimelineItem[] {
       const progress = { ...row, toolStartSequences }
       return row.events.reduce((seq, event) => Math.max(seq, progressEventSequence(event, progress)), Math.max(anchor, row.seq))
     }, outputFiles[0].seq ?? item.seq)
-    rows.push({ kind: 'media', id: `${item.id}:media`, key: `${item.key}:media`, seq: mediaSeq, files: outputFiles })
+    rows.push({ kind: 'media', runId: item.runId, id: `${item.id}:media`, key: `${item.key}:media`, seq: mediaSeq, files: outputFiles })
   }
   return rows
 }
@@ -3039,8 +3040,8 @@ function structuredToolChanges(events: Event[]): Map<string, StructuredToolChang
       if (!candidate || Array.isArray(candidate) || typeof candidate !== 'object') continue
       const rawPath = typeof candidate.path === 'string' ? candidate.path : candidate.filePath
       const path = typeof rawPath === 'string' ? rawPath.trim() : ''
-      const diff = typeof candidate.diff === 'string' ? candidate.diff.trim() : ''
-      if (!path || !diff || /[\r\n\0]/.test(path)) continue
+      const diff = typeof candidate.diff === 'string' ? candidate.diff.replace(/\r\n/g, '\n') : ''
+      if (!path || !diff.trim() || /[\r\n\0]/.test(path)) continue
       const operation = structuredChangeOperation(candidate.kind)
       const identity = `${toolId || event.id}\0${path}\0${operation}\0${diff}`
       if (seenChanges.has(identity)) continue
@@ -3051,6 +3052,8 @@ function structuredToolChanges(events: Event[]): Map<string, StructuredToolChang
         if (line.startsWith('+') && !line.startsWith('+++')) additions++
         else if (line.startsWith('-') && !line.startsWith('---')) deletions++
       }
+      if (operation === 'Add' && !diff.startsWith('@@')) additions = diff.replace(/\n$/, '').split('\n').length
+      if (operation === 'Delete' && !diff.startsWith('@@')) deletions = diff.replace(/\n$/, '').split('\n').length
       const existing = changesByPath.get(path)
       if (existing) {
         existing.diffs.push(diff)

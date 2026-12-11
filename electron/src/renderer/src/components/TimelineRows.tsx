@@ -4,7 +4,8 @@ import { useLocale } from '../lib/i18n'
 import { CopyErrorButton } from './CopyErrorButton'
 import { legacyOutgoingDeliveryStatus, outgoingDeliveryStatus } from '../lib/cross-chat-delivery-status'
 import { timelineCount, timelineEventLabel, timelineStatusLabel } from '../lib/timeline-labels'
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { CodeChangesAtEndContext } from './CodeChangesList'
 import { AlertTriangle, Check, ChevronRight, Clock3, Code2, Copy, FileText, History, LoaderCircle, MessageSquareShare, Pencil, Pin, Siren, Sparkles, TerminalSquare, Wrench } from 'lucide-react'
 import { compactToolOutputPreview } from '@shared/event-compaction'
 import { agentFileBelongsToSession } from '@shared/session-files'
@@ -88,11 +89,11 @@ function Message({ item, sessionId, profileScope, pinned }: { item: MessageItem;
     window.dispatchEvent(new CustomEvent('agentsdock:pins-changed', { detail: sessionId }))
   }
   const copy = async () => { await window.agentsDock.native.writeClipboard(text); setCopied(true); window.setTimeout(() => setCopied(false), 1200) }
-  const editPrompt = (source: HTMLButtonElement) => {
+  const editPrompt = async (source: HTMLButtonElement) => {
     if (!profileScope) return
     const chatReferences = events.flatMap(part => part.chat_references ?? [])
     const teamReferences = events.flatMap(part => part.team_references ?? [])
-    const result = replaceComposerDraft(
+    const result = await replaceComposerDraft(
       source, profileScope, sessionId, text, files, chatReferences, teamReferences,
       primary.replaces_prompt_event_id?.trim() || primary.id
     )
@@ -2389,6 +2390,8 @@ function jobRunStatus(event: Event, presentation?: ReturnType<typeof jobResultPr
 
 function CodeChangesCard({ fileCount, files, additions, deletions, onOpen }: { fileCount: number; files?: CodeDiffFileSummary[] | null; additions: number; deletions: number; onOpen: () => void }) {
   useLocale()
+  const atEnd = useContext(CodeChangesAtEndContext)
+  if (atEnd) return null
   const visibleFiles = files?.slice(0, 3) ?? []
   const remainingFiles = Math.max(0, fileCount - visibleFiles.length)
   return <button type="button" className="changes-card" onClick={onOpen}><FileText size={17} /><span>

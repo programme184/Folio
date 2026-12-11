@@ -1,9 +1,63 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Session } from '../shared/types'
+import { app } from 'electron'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { connect } from 'node:net'
 
-vi.mock('electron', () => ({ app: {} }))
+vi.mock('electron', () => ({ app: { getPath: vi.fn(), once: vi.fn(), off: vi.fn() } }))
 
 import { ideProjectSessions, ideRouteReferences } from './ide-bridge-server'
+
+it('preserves prompt-revision reply fields and its scoped draft marker through the socket', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'folio-ide-'))
+  vi.mocked(app.getPath).mockReturnValue(directory)
+  const session: Session = { id: 'revision-chat', title: 'Revision', backend: 'codex', cwd: '/project', folder: 'General' }
+  const sendTurn = vi.fn().mockResolvedValue({ session })
+  const putScopedPreference = vi.fn().mockResolvedValue(undefined)
+  const service = {
+    teamHubServerScope: () => ({ profileId: 'test', profileGeneration: 1 }),
+    matchesProfileScope: () => true, observeIdeEvents: () => () => {},
+    listSessions: async () => [session], ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
+    absoluteWorkspaceEntries: vi.fn(async () => ({ entries: [], has_more: false })),
+    ideWorkspaceImageBytes: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
+    openIdeTerminal: vi.fn(() => ({ close() {} })),
+    scopedPreference: () => ({ General: { directories: ['/first', '/second'] } }), sendTurn, putScopedPreference
+  }
+  const { startIdeBridge } = await import('./ide-bridge-server')
+  const bridge = await startIdeBridge(service as never, session)
+  const socket = connect(bridge.address)
+  let serial = 0, input = ''
+  const requests = new Map<number, (response: any) => void>()
+  socket.on('data', chunk => {
+    input += chunk.toString()
+    for (let end; (end = input.indexOf('\n')) >= 0;) {
+      const response = JSON.parse(input.slice(0, end)); input = input.slice(end + 1)
+      requests.get(response.id)?.(response); requests.delete(response.id)
+    }
+  })
+  const request = (op: string, data: object = {}, secret?: string) => new Promise<any>(resolve => {
+    const id = ++serial; requests.set(id, resolve); socket.write(JSON.stringify({ id, op, data, secret }) + '\n')
+  })
+  try {
+    expect((await request('hello', {}, bridge.secret)).ok).toBe(true)
+    expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
+    expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
+    expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)
+    expect((await request('entries', { path: '/second/nested' })).ok).toBe(true)
+    expect(service.absoluteWorkspaceEntries).toHaveBeenCalledWith(session.id, '/second/nested', 0, 500)
+    expect((await request('entries', { path: '/outside' })).ok).toBe(false)
+    expect((await request('entries', { path: '/second/../outside' })).ok).toBe(false)
+    expect((await request('terminal.open')).ok).toBe(true)
+    expect(service.openIdeTerminal.mock.calls[0]?.at(-1)).toBe('/first')
+    expect((await request('renderer.api', { sessionId: session.id, method: 'preference.set', args: ['draft-prompt-revision:' + session.id, 'original'] })).ok).toBe(true)
+    expect(putScopedPreference).toHaveBeenCalledWith(expect.anything(), 'draft-prompt-revision:' + session.id, 'original')
+    expect((await request('send', { sessionId: session.id, prompt: 'Revised', displayPrompt: '', promptRevisionReply: true, requestId: 'revision-reply' })).ok).toBe(true)
+    expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, promptRevisionReply: true, displayPrompt: '' }))
+    expect((await request('renderer.api', { sessionId: session.id, method: 'preference.set', args: ['draft-prompt-revision:other-chat', 'original'] })).ok).toBe(false)
+  } finally { socket.destroy(); bridge.close(); await rm(directory, { recursive: true, force: true }) }
+})
 
 describe('IDE project chat list', () => {
   it('shows only unarchived chats from the opened workspace in recent order', () => {
@@ -35,4 +89,33 @@ it('reverses only a matching recorded text modification and refuses later edits'
   expect(ideReviewBefore(diff, 'example.ts', 'const keep = 1\nnew\n')).toBe('const keep = 1\nold\n')
   expect(() => ideReviewBefore(diff, 'example.ts', 'const keep = 1\nuser edit\n')).toThrow()
   expect(() => ideReviewBefore(diff.replace('--- a/example.ts', '--- /dev/null'), 'example.ts', 'const keep = 1\nnew\n')).toThrow()
+})
+
+it('prepares native comparisons for provider-authored structured updates and additions', async () => {
+  const { ideReviewPatches } = await import('./ide-bridge-server')
+  const patches = ideReviewPatches('*** Update File: /project/alpha.ts\n@@ -1 +1 @@\n-old\n+new\n\n*** Add File: /project/gamma.ts\nexport const gamma = 3\n')
+  expect(patches).toHaveLength(2)
+  expect(patches[0].hunks[0].lines).toEqual(['-old', '+new'])
+  expect(patches[1].oldFileName).toBe('/dev/null')
+  expect(patches[1].hunks[0].lines).toEqual(['+export const gamma = 3'])
+})
+
+it('preserves trailing blank context through extraction and native patch parsing', async () => {
+  const { ideReviewPatches } = await import('./ide-bridge-server')
+  const { extractStructuredToolDiff } = await import('../renderer/src/lib/timeline')
+  const { applyPatch, reversePatch } = await import('diff')
+  const source = extractStructuredToolDiff([{ id: 'blank', seq: 1, ts: '', session_id: 'chat', run_id: 'run', type: 'tool_started', tool: { name: 'apply_patch', input: { changes: [
+    { path: '/project/first.ts', kind: 'update', diff: '@@ -1 +1 @@\n-old\n+new\n' },
+    { path: '/project/blank.ts', kind: 'update', diff: '@@ -1,2 +1,2 @@\n-old\n+new\n \n' }
+  ] } } }])
+  const patches = ideReviewPatches(source)
+  expect(patches).toHaveLength(2)
+  expect(patches[1].hunks[0].lines).toEqual(['-old', '+new', ' '])
+  expect(applyPatch('new\n\n', reversePatch(patches[1]))).toBe('old\n\n')
+})
+
+it('does not let an unrelated malformed structured patch block the clicked file', async () => {
+  const { ideReviewPatches } = await import('./ide-bridge-server')
+  const source = '*** Update File: /project/broken.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n\n*** Update File: /project/good.ts\n@@ -1 +1 @@\n-a\n+b\n'
+  expect(ideReviewPatches(source, 'good.ts', '/project')).toHaveLength(1)
 })

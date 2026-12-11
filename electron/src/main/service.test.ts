@@ -3607,7 +3607,7 @@ describe('emergency contact service fencing', () => {
     }))
     expect(internals.sessions[1]).toBe(ordinary)
     expect(disposeSession).toHaveBeenCalledOnce()
-    expect(disposeSession).toHaveBeenCalledWith('chat')
+    expect(disposeSession).toHaveBeenCalledWith('chat', 'profile-a')
 
     onSessions([], false, 'chat')
     expect(internals.sessions).toEqual([ordinary])
@@ -4757,6 +4757,11 @@ function createProfileService(
       return client as unknown as AgentServerClient
     },
     portTunnelManager,
+    portTunnelClientFactory: serverUrl => {
+      const client = activeClients.get(serverUrl)
+      if (!client) throw new Error(`Missing active fake client for ${serverUrl}`)
+      return client as unknown as AgentServerClient
+    },
     removeTeamHubProfile,
     clipboardTempRoot,
     artifactDownloadRetryDelaysMs,
@@ -7280,7 +7285,7 @@ describe('session terminal lifecycle', () => {
     await service.updateSession('chat', { archived: true } as UpdateSessionInput)
 
     expect(disconnectTerminal).toHaveBeenCalledWith('chat')
-    expect(disposeSessionPorts).toHaveBeenCalledWith('chat')
+    expect(disposeSessionPorts).toHaveBeenCalledWith('chat', 'profile')
     expect(upsertSession).toHaveBeenCalledWith(expect.objectContaining({ profileId: 'profile', generation: 1 }), updated)
   })
 
@@ -10911,7 +10916,7 @@ describe('server profile lifecycle', () => {
     expect(timelineStop).toHaveBeenCalledOnce()
     expect(emergencyStop).toHaveBeenCalledOnce()
     expect(terminalClose).toHaveBeenCalledOnce()
-    expect(tunnelDispose).toHaveBeenCalledOnce()
+    expect(tunnelDispose).not.toHaveBeenCalled()
     expect(projectionReset).toHaveBeenCalledOnce()
     expect(original.dispose).toHaveBeenCalledOnce()
     expect(replacement.dispose).not.toHaveBeenCalled()
@@ -11967,7 +11972,7 @@ describe('rapid profile resource teardown', () => {
     const disposeSession = vi.fn()
     const manager = {
       list: vi.fn(() => []), start: vi.fn(), stop: vi.fn(), url: vi.fn(),
-      disposeAll: vi.fn(), disposeSession
+      disposeAll: vi.fn(), disposeProfile: vi.fn(), disposeSession
     } as unknown as PortTunnelManager
     const client = fakeClient({
       sessions: async () => [{ id: 'archived-chat', title: 'Archived', backend: 'codex', archived: true }]
@@ -11986,8 +11991,8 @@ describe('rapid profile resource teardown', () => {
     }).refreshAll(false, false)
 
     expect(disposeSession).toHaveBeenCalledTimes(2)
-    expect(disposeSession).toHaveBeenCalledWith('archived-chat')
-    expect(disposeSession).toHaveBeenCalledWith('deleted-chat')
+    expect(disposeSession).toHaveBeenCalledWith('archived-chat', 'a')
+    expect(disposeSession).toHaveBeenCalledWith('deleted-chat', 'a')
   })
 
   it('gates port forwarding on the authenticated server capability', async () => {
@@ -12017,7 +12022,7 @@ describe('rapid profile resource teardown', () => {
     }))
     const manager = {
       list: vi.fn(() => []), start, stop: vi.fn(), url: vi.fn(),
-      disposeAll: vi.fn(), disposeSession: vi.fn(), disposeIfOwned: vi.fn()
+      disposeAll: vi.fn(), disposeProfile: vi.fn(), disposeSession: vi.fn(), disposeIfOwned: vi.fn()
     } as unknown as PortTunnelManager
     const client = fakeClient({
       health: async () => portForwardingHealth('server-a', 7),
@@ -12030,7 +12035,7 @@ describe('rapid profile resource teardown', () => {
     await service.startForwardedPort('a', initial.profileGeneration, 'chat-a', 7007)
 
     expect(start).toHaveBeenCalledWith(
-      'chat-a', 7007, undefined, expect.any(Function), 7
+      'chat-a', 7007, undefined, expect.any(Function), 7, 'a'
     )
   })
 
@@ -12038,7 +12043,7 @@ describe('rapid profile resource teardown', () => {
     const start = vi.fn()
     const manager = {
       list: vi.fn(() => []), start, stop: vi.fn(), url: vi.fn(),
-      disposeAll: vi.fn(), disposeSession: vi.fn()
+      disposeAll: vi.fn(), disposeProfile: vi.fn(), disposeSession: vi.fn()
     } as unknown as PortTunnelManager
     const a = fakeClient({
       health: async () => portForwardingHealth(),
@@ -12119,7 +12124,7 @@ describe('rapid profile resource teardown', () => {
     await expect(pending).rejects.toThrow('Archived chats cannot open port forwards')
     expect(disposeSession).toHaveBeenCalledOnce()
     expect(disposeIfOwned).toHaveBeenCalledOnce()
-    expect(disposeIfOwned).toHaveBeenCalledWith('chat-a', 7007, startedSocketFactory)
+    expect(disposeIfOwned).toHaveBeenCalledWith('chat-a', 7007, startedSocketFactory, 'a')
   })
 
   it.each([
@@ -12133,7 +12138,7 @@ describe('rapid profile resource teardown', () => {
     const disposeAll = vi.fn()
     const manager = {
       list: vi.fn(() => []), start: vi.fn(), stop: vi.fn(), url: vi.fn(),
-      disposeAll, disposeSession: vi.fn()
+      disposeAll, disposeProfile: disposeAll, disposeSession: vi.fn()
     } as unknown as PortTunnelManager
     const a = fakeClient({
       health,
@@ -12191,8 +12196,8 @@ describe('rapid profile resource teardown', () => {
 
     await service.refreshServer('a', initial.profileGeneration)
 
-    expect(() => createRemoteSocket?.()).toThrow('has not passed its identity check')
-    expect(a.portTunnelSocket).not.toHaveBeenCalled()
+    expect(() => createRemoteSocket?.()).not.toThrow()
+    expect(a.portTunnelSocket).toHaveBeenCalledOnce()
   })
 
   it('shares one remote-port listener across chats and emits profile-wide snapshots', async () => {
@@ -12270,11 +12275,11 @@ describe('rapid profile resource teardown', () => {
     duplicate.resolve(ownedByA)
 
     await expect(pending).rejects.toThrow('Archived chats cannot open port forwards')
-    expect(disposeIfOwned).toHaveBeenCalledWith('chat-b', 7007, expect.any(Function))
-    expect(manager.list()).toEqual([ownedByA])
+    expect(disposeIfOwned).toHaveBeenCalledWith('chat-b', 7007, expect.any(Function), 'a')
+    expect(manager.list('a')).toEqual([ownedByA])
   })
 
-  it('fences port forwards by generation and tears them down before a profile switch', async () => {
+  it('keeps port forwards across a profile switch while fencing stale requests', async () => {
     const remoteSocket = {} as WebSocket
     const a = fakeClient({
       health: async () => portForwardingHealth(),
@@ -12313,7 +12318,7 @@ describe('rapid profile resource teardown', () => {
 
     await service.switchServer('b')
 
-    expect(disposeAll).toHaveBeenCalledOnce()
+    expect(disposeAll).not.toHaveBeenCalled()
     expect(() => service.listForwardedPorts('a', initial.profileGeneration)).toThrow('superseded')
   })
 

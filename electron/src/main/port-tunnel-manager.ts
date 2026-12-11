@@ -21,7 +21,7 @@ interface TunnelBridge {
 type PortTunnelChangeListener = (ports: ForwardedPort[]) => void
 
 interface ManagedTunnel {
-  readonly key: number
+  readonly key: string
   readonly sessionId: string
   readonly remotePort: number
   readonly preferredLocalPort: number | undefined
@@ -41,16 +41,16 @@ interface ManagedTunnel {
  * IPv4 loopback-only; callers cannot provide a bind address.
  */
 export class PortTunnelManager {
-  private readonly tunnels = new Map<number, ManagedTunnel>()
+  private readonly tunnels = new Map<string, ManagedTunnel>()
   private changeListener: PortTunnelChangeListener | null = null
 
   setChangeListener(listener: PortTunnelChangeListener | null): void {
     this.changeListener = listener
   }
 
-  list(): ForwardedPort[] {
+  list(profileId?: string): ForwardedPort[] {
     return [...this.tunnels.values()]
-      .filter(tunnel => !tunnel.closed)
+      .filter(tunnel => !tunnel.closed && (profileId === undefined || tunnel.key.startsWith(`${profileId}\0`)))
       .sort((left, right) => left.remotePort - right.remotePort)
       .map(snapshot)
   }
@@ -60,7 +60,8 @@ export class PortTunnelManager {
     remotePort: number,
     preferredLocalPort: number | undefined,
     createRemoteSocket: () => WebSocket,
-    maxBridgesPerSession = PORT_TUNNEL_MAX_BRIDGES_PER_TUNNEL
+    maxBridgesPerSession = PORT_TUNNEL_MAX_BRIDGES_PER_TUNNEL,
+    profileId = ''
   ): Promise<ForwardedPort> {
     requireSessionId(sessionId)
     requireTCPPort(remotePort, 'Remote')
@@ -68,7 +69,7 @@ export class PortTunnelManager {
     if (typeof createRemoteSocket !== 'function') throw new Error('A remote port tunnel transport is required.')
     const boundedSessionBridgeLimit = boundedBridgeLimit(maxBridgesPerSession)
 
-    const key = remotePort
+    const key = `${profileId}\0${remotePort}`
     const existing = this.tunnels.get(key)
     if (existing && !existing.closed) {
       await existing.ready
@@ -82,7 +83,7 @@ export class PortTunnelManager {
       throw new Error(`At most ${PORT_TUNNEL_MAX_LISTENERS_GLOBAL} port forwards can be active at once.`)
     }
     const sessionListenerCount = [...this.tunnels.values()]
-      .filter(tunnel => tunnel.sessionId === sessionId && !tunnel.closed)
+      .filter(tunnel => tunnel.sessionId === sessionId && tunnel.key.startsWith(`${profileId}\0`) && !tunnel.closed)
       .length
     if (sessionListenerCount >= PORT_TUNNEL_MAX_LISTENERS_PER_SESSION) {
       throw new Error(`At most ${PORT_TUNNEL_MAX_LISTENERS_PER_SESSION} ports can be forwarded for one chat.`)
@@ -122,11 +123,11 @@ export class PortTunnelManager {
     }
   }
 
-  async stop(remotePort: number): Promise<void> {
+  async stop(remotePort: number, profileId = ''): Promise<void> {
     requireTCPPort(remotePort, 'Remote')
-    const tunnel = this.tunnels.get(remotePort)
+    const tunnel = this.tunnels.get(`${profileId}\0${remotePort}`)
     if (!tunnel) return
-    this.tunnels.delete(remotePort)
+    this.tunnels.delete(`${profileId}\0${remotePort}`)
     this.notifyChanged()
     await stopTunnel(tunnel)
   }
@@ -139,25 +140,26 @@ export class PortTunnelManager {
   disposeIfOwned(
     sessionId: string,
     remotePort: number,
-    createRemoteSocket: () => WebSocket
+    createRemoteSocket: () => WebSocket,
+    profileId = ''
   ): boolean {
     requireSessionId(sessionId)
     requireTCPPort(remotePort, 'Remote')
-    const tunnel = this.tunnels.get(remotePort)
+    const tunnel = this.tunnels.get(`${profileId}\0${remotePort}`)
     if (
       !tunnel
       || tunnel.sessionId !== sessionId
       || tunnel.createRemoteSocket !== createRemoteSocket
     ) return false
-    this.tunnels.delete(remotePort)
+    this.tunnels.delete(`${profileId}\0${remotePort}`)
     this.notifyChanged()
     void stopTunnel(tunnel)
     return true
   }
 
-  url(remotePort: number): string {
+  url(remotePort: number, profileId = ''): string {
     requireTCPPort(remotePort, 'Remote')
-    const tunnel = this.tunnels.get(remotePort)
+    const tunnel = this.tunnels.get(`${profileId}\0${remotePort}`)
     if (!tunnel || tunnel.closed || tunnel.localPort < 1) {
       throw new Error(`Remote port ${remotePort} is not forwarded for this server profile.`)
     }
@@ -173,12 +175,21 @@ export class PortTunnelManager {
     for (const tunnel of tunnels) void stopTunnel(tunnel)
   }
 
+  disposeProfile(profileId: string): void {
+    for (const tunnel of [...this.tunnels.values()]) {
+      if (!tunnel.key.startsWith(`${profileId}\0`)) continue
+      this.tunnels.delete(tunnel.key)
+      void stopTunnel(tunnel)
+    }
+    this.notifyChanged()
+  }
+
   /** Synchronous invalidation used when a chat is archived or removed. */
-  disposeSession(sessionId: string): void {
+  disposeSession(sessionId: string, profileId = ''): void {
     requireSessionId(sessionId)
     let changed = false
     for (const tunnel of [...this.tunnels.values()]) {
-      if (tunnel.sessionId !== sessionId) continue
+      if (tunnel.sessionId !== sessionId || !tunnel.key.startsWith(`${profileId}\0`)) continue
       this.tunnels.delete(tunnel.key)
       changed = true
       void stopTunnel(tunnel)
@@ -232,7 +243,7 @@ export class PortTunnelManager {
     }
     if (
       tunnel.bridges.size >= PORT_TUNNEL_MAX_BRIDGES_PER_TUNNEL
-      || this.activeBridgeCount(tunnel.sessionId) >= this.bridgeLimitForSession(tunnel.sessionId)
+      || this.activeBridgeCount(tunnel.sessionId, tunnel.key.split('\0')[0]) >= this.bridgeLimitForSession(tunnel.sessionId, tunnel.key.split('\0')[0])
       || this.activeBridgeCount() >= PORT_TUNNEL_MAX_BRIDGES_GLOBAL
     ) {
       localSocket.destroy()
@@ -413,19 +424,20 @@ export class PortTunnelManager {
     })
   }
 
-  private activeBridgeCount(sessionId?: string): number {
+  private activeBridgeCount(sessionId?: string, profileId?: string): number {
     let count = 0
     for (const tunnel of this.tunnels.values()) {
       if (sessionId !== undefined && tunnel.sessionId !== sessionId) continue
+      if (profileId !== undefined && !tunnel.key.startsWith(`${profileId}\0`)) continue
       count += tunnel.bridges.size
     }
     return count
   }
 
-  private bridgeLimitForSession(sessionId: string): number {
+  private bridgeLimitForSession(sessionId: string, profileId: string): number {
     let limit = PORT_TUNNEL_MAX_BRIDGES_PER_TUNNEL
     for (const tunnel of this.tunnels.values()) {
-      if (!tunnel.closed && tunnel.sessionId === sessionId) {
+      if (!tunnel.closed && tunnel.sessionId === sessionId && tunnel.key.startsWith(`${profileId}\0`)) {
         limit = Math.min(limit, tunnel.maxBridgesPerSession)
       }
     }

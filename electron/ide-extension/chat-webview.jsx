@@ -4,10 +4,10 @@ import { TooltipProvider } from '@radix-ui/react-tooltip'
 import { Composer } from '@/components/Composer'
 import { AnswerFollowUp } from '@/components/AnswerFollowUp'
 import { Timeline } from '@/components/Timeline'
-import { CodeReview } from '@/components/CodeReview'
+import { ChatChangesSummary, CodeChangesAtEndContext } from '@/components/CodeChangesList'
 import { CodexRuntimeProvider } from '@/components/CodexRuntimeContext'
 import { ClaudeRuntimeProvider } from '@/components/ClaudeRuntimeContext'
-import { useAppStore, pendingTurnSubmissionAccepted, updateActiveSessions } from '@/store/app-store'
+import { useAppStore, pendingTurnSubmissionAccepted, updateActiveSessions, flushActiveWorkspace } from '@/store/app-store'
 import { setLocale, t } from '@shared/i18n'
 import { nativeFileRefsFromFiles } from '@/lib/native-files'
 import { appendComposerDraft } from '@/lib/composer-draft-append'
@@ -45,9 +45,9 @@ export function Chat() {
   const health = useAppStore(state => state.health)
   const connected = useAppStore(state => state.connected)
   const error = useAppStore(state => state.error)
-  const [review, setReview] = useState(null)
   const [readyId, setReadyId] = useState('')
   const [drop, setDrop] = useState(false)
+  const [tabs, setTabs] = useState([])
   const current = useRef('')
   const appendWorkspaceUris = async (uris, source) => {
     const state = useAppStore.getState(), id = current.current
@@ -61,21 +61,37 @@ export function Chat() {
 
   useEffect(() => {
     const receive = ({ data }) => {
+      if (data.kind === 'draft.flush') {
+        if (data.sessionId !== current.current) { vscode.postMessage({ kind: 'draft.flushed', requestId: data.requestId, sessionId: data.sessionId, error: 'The selected chat changed.' }); return }
+        void flushActiveWorkspace().then(() => vscode.postMessage({ kind: 'draft.flushed', requestId: data.requestId, sessionId: data.sessionId }), error => vscode.postMessage({ kind: 'draft.flushed', requestId: data.requestId, sessionId: data.sessionId, error: String(error) }))
+        return
+      }
+      if (data.kind === 'tabs') { setTabs(data.tabs || []); return }
       if (data.kind === 'workspace.drop' && Array.isArray(data.uris)) {
         const source = document.querySelector('.ide-shared-chat')
         if (source) void appendWorkspaceUris(data.uris, source).catch(report)
         return
       }
-      if (data.kind === 'renderer.event') { bridge.emit(data.name, data.payload); return }
+      if (data.kind === 'renderer.event') {
+        if (data.name === 'server:sync') {
+          const state = useAppStore.getState(), payload = data.payload
+          if (payload.sessionId === current.current && payload.profileId === state.activeProfileId && payload.profileGeneration === state.profileGeneration) {
+            useAppStore.setState({ syncStatus: payload.state, syncError: payload.error || null,
+              syncBySession: { ...state.syncBySession, [payload.sessionId]: { status: payload.state, error: payload.error || null } } })
+          }
+        }
+        bridge.emit(data.name, data.payload); return
+      }
       if (data.kind === 'rpc.response') { bridge.receive(data); return }
       if (data.kind === 'events') {
         const switched = current.current !== data.session?.id
-        if (switched) { current.current = data.session.id; setReadyId(''); setReview(null) }
+        if (switched) { current.current = data.session.id; setReadyId('') }
         hydrate(data)
         if (switched) void bridge.call('context').then(context => {
           if (context.session.id !== current.current) return
           if (context.locale) setLocale(context.locale)
           useAppStore.setState(previous => ({ drafts: { ...previous.drafts, [context.session.id]: previous.drafts[context.session.id] ?? context.draft ?? '' }, chatReferencesBySession: { ...previous.chatReferencesBySession, [context.session.id]: previous.chatReferencesBySession[context.session.id] ?? context.chatReferences ?? [] }, health: context.health, runtimeCatalog: context.runtimeCatalog, activeProfileId: context.profileId, profileGeneration: context.profileGeneration,
+            syncStatus: context.syncStatus || 'idle', syncBySession: { ...previous.syncBySession, [context.session.id]: { status: context.syncStatus || 'idle', error: null } },
             profiles: [{ id: context.profileId, name: 'Folio IDE', connectionState: 'online', serverIdentity: context.profileId, hasAccessToken: false }] }))
           setReadyId(context.session.id)
         }).catch(report)
@@ -85,24 +101,33 @@ export function Chat() {
       if (data.kind === 'composer.runtime' && data.sessionId === current.current) void bridge.call('context').then(context => {
         if (context.session.id === current.current) useAppStore.setState({ health: context.health, runtimeCatalog: context.runtimeCatalog })
       }).catch(report)
-      if (data.kind === 'connection') { useAppStore.setState({ connected: data.connected }); if (!data.connected) bridge.cancelPending() }
+      if (data.kind === 'connection') {
+        useAppStore.setState(state => ({ connected: data.connected, ...(!data.connected && current.current ? {
+          syncStatus: 'reconnecting', syncBySession: { ...state.syncBySession, [current.current]: { status: 'reconnecting', error: null } }
+        } : {}) }))
+        if (!data.connected) bridge.cancelPending()
+      }
       if (data.kind === 'error') report(data.error)
     }
-    const reviewDiff = event => { if (event.detail?.sessionId === current.current) setReview(event.detail) }
+    const reviewDiff = event => { if (event.detail?.sessionId === current.current) vscode.postMessage({ kind: 'review.open', sessionId: current.current, runId: event.detail.runId, path: event.detail.path }) }
     const openFile = event => {
       if (event.detail?.sessionId !== current.current) return
       const reference = event.detail.file ? { path: event.detail.file.source_path } : event.detail
       if (reference.path) vscode.postMessage({ kind: 'file.open', reference })
     }
     const focus = event => { if (!event.detail?.sessionId || event.detail.sessionId === current.current) document.querySelector('.composer textarea')?.focus() }
+    // Workbench commands (including Reload Window) leave the iframe before the
+    // shared composer's debounced save. Reuse its ref-based flush at that edge.
+    const flushOnBlur = () => { if (current.current) void flushActiveWorkspace().catch(report) }
     const failed = bridge.api.events.on('ide:error', report)
     window.addEventListener('message', receive)
     window.addEventListener('agentsdock:review-diff', reviewDiff)
     window.addEventListener('agentsdock:open-workspace-path', openFile)
     window.addEventListener('agentsdock:open-agent-file', openFile)
     window.addEventListener('agentsdock:focus-composer', focus)
+    window.addEventListener('blur', flushOnBlur)
     vscode.postMessage({ kind: 'ready' })
-    return () => { failed(); window.removeEventListener('message', receive); window.removeEventListener('agentsdock:review-diff', reviewDiff); window.removeEventListener('agentsdock:open-workspace-path', openFile); window.removeEventListener('agentsdock:open-agent-file', openFile); window.removeEventListener('agentsdock:focus-composer', focus) }
+    return () => { failed(); window.removeEventListener('message', receive); window.removeEventListener('agentsdock:review-diff', reviewDiff); window.removeEventListener('agentsdock:open-workspace-path', openFile); window.removeEventListener('agentsdock:open-agent-file', openFile); window.removeEventListener('agentsdock:focus-composer', focus); window.removeEventListener('blur', flushOnBlur) }
   }, [])
   const handleDrop = async event => {
     if (hasWorkspaceDragData(event.dataTransfer)) { setDrop(false); return }
@@ -123,12 +148,19 @@ export function Chat() {
   if (!session || readyId !== session.id) return <div className="ide-chat-loading">{error || 'Connecting to Folio…'}</div>
   return <TooltipProvider><ClaudeRuntimeProvider session={session} capability={health?.capabilities?.claude_controls}><CodexRuntimeProvider session={session} capability={health?.capabilities?.codex_controls}>
     <section className="chat-workspace ide-shared-chat" onDragOver={event => { if (Array.from(event.dataTransfer.types).some(type => ['Files', 'text/uri-list', 'application/vnd.code.uri-list', 'ResourceURLs', 'resourceurls'].includes(type))) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setDrop(true) } }} onDrop={handleDrop} onDragLeave={() => setDrop(false)}>
-      <header className="chat-header"><strong>{session.title}</strong><button type="button" onClick={() => vscode.postMessage({ kind: 'refresh' })}>↻</button></header>
+      <div className="ide-chat-tabs" role="tablist" aria-label="Open chats">{(tabs.length ? tabs : [{ id: session.id, title: session.title }]).map(tab => <div className={`ide-chat-tab${tab.id === session.id ? ' active' : ''}`} key={tab.id}>
+        <button type="button" role="tab" aria-selected={tab.id === session.id} title={tab.title} onClick={() => vscode.postMessage({ kind: 'selectChat', sessionId: tab.id })} onKeyDown={event => {
+          const index = tabs.findIndex(value => value.id === tab.id)
+          const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
+          if (next >= 0 && tabs[next]) { event.preventDefault(); vscode.postMessage({ kind: 'selectChat', sessionId: tabs[next].id }); event.currentTarget.closest('[role=tablist]')?.querySelectorAll('[role=tab]')[next]?.focus() }
+        }}>{tab.title}</button>
+        <button type="button" className="ide-chat-tab-close" disabled={tabs.length <= 1} aria-label={`Close ${tab.title}`} title="Close tab (keeps chat)" onClick={() => vscode.postMessage({ kind: 'closeChatTab', sessionId: tab.id })}>×</button>
+      </div>)}<button type="button" className="ide-chat-tab-refresh" title="Refresh chat" aria-label="Refresh chat" onClick={() => vscode.postMessage({ kind: 'refresh' })}>↻</button></div>
+      <ChatChangesSummary key={session.id} sessionId={session.id} load={() => bridge.rpc('review.summary')} />
       {error && <div role="alert" className="ide-chat-error">{error}<button onClick={() => useAppStore.getState().setError(null)}>×</button></div>}
-      <div className="ide-shared-timeline"><Timeline sessionId={session.id} /></div>
+      <div className="ide-shared-timeline"><CodeChangesAtEndContext.Provider value><Timeline sessionId={session.id} codeChangesAtEnd /></CodeChangesAtEndContext.Provider></div>
       {!connected && <div role="status" className="ide-chat-error">Folio disconnected. Reopen this IDE from Folio.</div>}
       <Composer sessionId={session.id} dropActive={drop} writeDisabled={!connected} />
-      {review && <div className="ide-review-host"><CodeReview target={review} onClose={() => setReview(null)} /></div>}
     </section>
     <AnswerFollowUp />
   </CodexRuntimeProvider></ClaudeRuntimeProvider></TooltipProvider>

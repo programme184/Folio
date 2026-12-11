@@ -31,14 +31,14 @@ export function createIdeRendererBridge(vscode) {
   }
   const base64 = bytes => { let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text) }
   const bytes = encoded => Uint8Array.from(atob(encoded), char => char.charCodeAt(0))
-  const persisted = key => ['draft:', 'draft-chat-references:', 'draft-team-references:', 'prompt-revision:'].some(prefix => key === prefix + sessionId)
+  const persisted = key => ['draft:', 'draft-chat-references:', 'draft-team-references:', 'draft-prompt-revision:'].some(prefix => key === prefix + sessionId)
   const getPreference = async (key, fallback) => persisted(key) ? call('preference.get', key, fallback) : preferences.get(key) ?? fallback
   const setPreference = async (key, value) => { if (persisted(key)) return call('preference.set', key, value); preferences.set(key, value) }
   const api = {
     sharedChat: false,
     events: { on(name, listener) { const bucket = listeners.get(name) || new Set(); bucket.add(listener); listeners.set(name, bucket); return () => bucket.delete(listener) } },
     preferences: { get: getPreference, set: setPreference, getScoped: (_scope, key, fallback) => getPreference(key, fallback), setScoped: (_scope, key, value) => setPreference(key, value), setClosingScoped: (_scope, key, value) => setPreference(key, value) },
-    native: group({ analyticsDisabled: true, log: async () => {}, writeClipboard: text => call('clipboard.write', text), openExternal: async url => vscode.postMessage({ kind: 'openExternal', url }) }),
+    native: group({ analyticsDisabled: true, confirm: message => rpc('confirm', { message }), log: async () => {}, writeClipboard: text => call('clipboard.write', text), openExternal: async url => vscode.postMessage({ kind: 'openExternal', url }) }),
     runtime: { catalog: refresh => call('runtime', refresh) },
     sessions: group({ update: scoped('session.update'), reloadProvider: scoped('session.reload'), markRead: scoped('session.read') }),
     providerCommands: { list: scoped('commands') },
@@ -80,11 +80,25 @@ export function createIdeRendererBridge(vscode) {
   }
   async function preloadMedia(files) {
     const owner = sessionId
-    await Promise.all(files.filter(file => effectiveFileContentType(file).startsWith('image/') && !media.has(file.id)).map(file => {
+    await Promise.all(files.filter(file => /^(image|video)\//.test(effectiveFileContentType(file)) && !media.has(file.id)).map(file => {
       const key = owner + ':' + file.id
       if (mediaLoading.has(key)) return mediaLoading.get(key)
       const task = (async () => {
-        try { const data = bytes(await call('file.preview', file.id)); if (sessionId === owner) media.set(file.id, URL.createObjectURL(new Blob([data], { type: effectiveFileContentType(file) }))) } catch (error) { emit('ide:error', String(error)) }
+        try {
+          const type = effectiveFileContentType(file)
+          const chunks = []
+          if (type.startsWith('video/')) {
+            let offset = 0, total = 0
+            do {
+              if (sessionId !== owner) return
+              const part = await rpc('media.read', { fileId: file.id, offset })
+              const data = bytes(part.data)
+              if (!Number.isSafeInteger(part.total) || part.total > 100 * 1024 * 1024 || !data.length || offset + data.length > part.total || (total && total !== part.total)) throw new Error('Invalid IDE video byte range.')
+              chunks.push(data); offset += data.length; total = part.total
+            } while (offset < total)
+          } else chunks.push(bytes(await call('file.preview', file.id)))
+          if (sessionId === owner) media.set(file.id, URL.createObjectURL(new Blob(chunks, { type })))
+        } catch (error) { if (sessionId === owner) emit('ide:error', String(error)) }
         finally { mediaLoading.delete(key) }
       })()
       mediaLoading.set(key, task)

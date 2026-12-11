@@ -31,3 +31,11 @@ it('asks for a choice for duplicate filenames and respects cancellation', async 
   expect(vscode.window.showQuickPick).toHaveBeenCalled()
   expect(vscode.workspace.openTextDocument).not.toHaveBeenCalled()
 })
+it('opens images with the native image editor instead of decoding them as text', async () => {
+  const { vscode, bridge } = fixture()
+  bridge.request.mockResolvedValue(['/project/assets/image.png'])
+  const host = { ...vscode, commands: { executeCommand: vi.fn() } }
+  await openWorkspaceLink(host, bridge, { path: 'image.png' }, () => true)
+  expect(host.commands.executeCommand).toHaveBeenCalledWith('vscode.open', { scheme: 'folio-remote', path: '/project/assets/image.png' }, { viewColumn: 1, preview: false })
+  expect(vscode.workspace.openTextDocument).not.toHaveBeenCalled()
+})
