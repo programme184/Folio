@@ -14723,3 +14723,25 @@ provider ran. Isolated processes were stopped and temporary app state removed.
 The main server and persistence writer remain Python. Signed packaging,
 supported-host upgrades and live-provider parity remain unverified.
 Availability: source and isolated local wheel; no release or deployment.
+
+### Rust filesystem storage bridge
+
+Added native journal appends, imported-batch rollback and atomic session
+snapshots behind a separate `AGENTSDOCK_RUST_STORAGE` switch. Native snapshots
+use exclusive staging files, mode 0600 on Unix, atomic rename, and file plus
+directory fsync for durable saves. Python still allocates event sequences,
+serializes existing JSON bytes and owns event/save coordination. Added failure,
+cancellation, concurrent publication and real Linux syscall-order tests.
+Rust build/test/Clippy passed. The rebuilt and installed native wheel passed
+185 targeted tests with native storage/scan enabled; 90 storage/hardening tests
+also passed with both switches disabled.
+
+Actual app check: isolated offscreen Linux app 0.2.0 and source server
+1.0.12-beta.8, disposable journal/state, native scan/projection/storage enabled.
+The app displayed a native-written event, persisted mark-read sequence 3, and
+retained that message and cursor after server shutdown/restart. Temporary test
+state was removed and all isolated processes stopped. The provider events were
+synthetic; no live provider was exercised. Cross-platform CI and installed
+signed-package upgrades remain pending. Availability: source and local native
+wheel only; no release or deployment. API, provider and lifecycle migration
+remain open.

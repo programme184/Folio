@@ -6,9 +6,17 @@ version = 4
 name = "agentsdock-journal-scan"
 version = "0.1.0"
 dependencies = [
+ "agentsdock-storage",
  "agentsdock-unread-projection",
  "pyo3",
  "serde_json",
+]
+
+[[package]]
+name = "agentsdock-storage"
+version = "0.1.0"
+dependencies = [
+ "pyo3",
 ]
 
 [[package]]

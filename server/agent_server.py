@@ -10894,6 +10894,11 @@ def write_sessions_json_text(
 def _write_sessions_json_text_locked(path: Path, text: str, *, durable: bool) -> None:
     """Write sessions.json; the caller holds SESSIONS_WRITE_LOCK."""
 
+    if os.environ.get("AGENTSDOCK_RUST_STORAGE") == "1":
+        import _agentsdock_journal_scan as native
+        native.write_session_snapshot(path, text, durable)
+        return
+
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as stream:
@@ -17958,9 +17963,14 @@ async def append_event(
             **stored_payload,
         }
         try:
-            with path.open("ab") as f:
-                line_offset = f.tell()
-                f.write((json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8"))
+            encoded_event = (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+            if os.environ.get("AGENTSDOCK_RUST_STORAGE") == "1":
+                import _agentsdock_journal_scan as native
+                line_offset = native.append_journal_record(path, encoded_event)
+            else:
+                with path.open("ab") as f:
+                    line_offset = f.tell()
+                    f.write(encoded_event)
         except BaseException:
             # A short/failed write may have left a non-newline fragment. Force
             # the next append through the repair path while keeping the
@@ -18004,29 +18014,39 @@ def append_imported_events_sync(
     imported_events: list[tuple[str, dict[str, Any]]],
 ) -> int:
     """Write one rollback-capable imported JSONL batch off the event loop."""
-    original_size = path.stat().st_size if path.exists() else 0
     last_seq = first_seq - 1
+
+    def encoded_records():
+        nonlocal last_seq
+        for event_type, payload in imported_events:
+            last_seq += 1
+            stored_payload = dict(payload)
+            output = stored_payload.get("output")
+            if event_type == "tool_finished" and output is not None:
+                output_text = event_output_text(output)
+                if len(output_text) > CODEX_APP_SERVER_TOOL_OUTPUT_MAX_CHARS:
+                    stored_payload["output"] = bounded_codex_output_text(output_text)
+                    stored_payload["output_chars"] = len(output_text)
+                    stored_payload["output_truncated"] = True
+            event = {
+                "seq": last_seq,
+                "id": f"evt_{uuid.uuid4().hex[:16]}",
+                "session_id": session_id,
+                "type": event_type,
+                "ts": now_iso(),
+                **stored_payload,
+            }
+            yield (json.dumps(event, separators=(",", ":")) + "\n").encode("utf-8")
+
+    if os.environ.get("AGENTSDOCK_RUST_STORAGE") == "1":
+        import _agentsdock_journal_scan as native
+        native.append_journal_batch(path, encoded_records())
+        return last_seq
+    original_size = path.stat().st_size if path.exists() else 0
     try:
-        with path.open("a", encoding="utf-8") as stream:
-            for event_type, payload in imported_events:
-                last_seq += 1
-                stored_payload = dict(payload)
-                output = stored_payload.get("output")
-                if event_type == "tool_finished" and output is not None:
-                    output_text = event_output_text(output)
-                    if len(output_text) > CODEX_APP_SERVER_TOOL_OUTPUT_MAX_CHARS:
-                        stored_payload["output"] = bounded_codex_output_text(output_text)
-                        stored_payload["output_chars"] = len(output_text)
-                        stored_payload["output_truncated"] = True
-                event = {
-                    "seq": last_seq,
-                    "id": f"evt_{uuid.uuid4().hex[:16]}",
-                    "session_id": session_id,
-                    "type": event_type,
-                    "ts": now_iso(),
-                    **stored_payload,
-                }
-                stream.write(json.dumps(event, separators=(",", ":")) + "\n")
+        with path.open("ab") as stream:
+            for record in encoded_records():
+                stream.write(record)
             stream.flush()
             os.fsync(stream.fileno())
     except BaseException:

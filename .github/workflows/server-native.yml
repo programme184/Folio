@@ -48,10 +48,12 @@ jobs:
       - name: Install and verify native modules
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
+          AGENTSDOCK_RUST_STORAGE: '1'
         run: |
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
-          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import
+          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening
       - name: Verify Python rollback
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
+          AGENTSDOCK_RUST_STORAGE: '0'
         run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

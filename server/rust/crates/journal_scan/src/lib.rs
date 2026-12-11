@@ -654,6 +654,18 @@ fn hash_record<'py>(
 
 #[pymodule]
 fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(
+        agentsdock_storage::write_session_snapshot,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        agentsdock_storage::append_journal_record,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        agentsdock_storage::append_journal_batch,
+        module
+    )?)?;
     module.add_function(wrap_pyfunction!(unread::project_unread_event, module)?)?;
     module.add_function(wrap_pyfunction!(unread::recover_unread_events, module)?)?;
     module.add("BudgetExceeded", module.py().get_type::<BudgetExceeded>())?;

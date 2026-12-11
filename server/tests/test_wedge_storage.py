@@ -175,7 +175,9 @@ class CoalescedSessionSaveTests(unittest.IsolatedAsyncioTestCase):
             fsyncs.append(descriptor)
             real_fsync(descriptor)
 
-        with patch.object(agent_server.os, "fsync", side_effect=traced_fsync):
+        # This assertion instruments the Python backend's syscall wrapper.
+        # Native file/directory barriers are verified by test_rust_storage.
+        with patch.dict(os.environ, {"AGENTSDOCK_RUST_STORAGE": "0"}), patch.object(agent_server.os, "fsync", side_effect=traced_fsync):
             await store.save(durable=True)
         self.assertEqual(len(fsyncs), 2)  # file, then directory
         self.assertEqual(json.loads(self.sessions_file.read_text()), store.sessions)

@@ -12,6 +12,14 @@ snapshot identity checks, sparse-index resume and visibility callbacks. The
 extension still uses the Python API for existing dicts and arbitrary-size
 integer cursors; this is not yet a standalone Rust service.
 
+`storage` owns raw journal append, rollback of imported batches, atomic session
+snapshot publication and filesystem durability. Enable its bridge separately
+with `AGENTSDOCK_RUST_STORAGE=1` in an isolated server with the native wheel
+installed. Python still owns serialization, event sequence allocation,
+mutation locks, the coalesced-save worker and broadcasting. Snapshots use
+exclusive temporary files, publish by rename and have mode 0600 on Unix.
+The independent storage switch permits rollback without changing the scanner.
+
 ## Installable native package
 
 The package can be built with [Maturin](https://www.maturin.rs/config.html).

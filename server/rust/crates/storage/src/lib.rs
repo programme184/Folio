@@ -1,0 +1,157 @@
+//! Filesystem ownership for compatibility snapshots and append-only journals.
+//! Callers serialize writers and allocate event sequence numbers.
+use pyo3::prelude::*;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Seek, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+fn private_new(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// Atomic publication; a failure before rename leaves the prior snapshot intact.
+/// A directory-sync failure after rename is reported as a durability failure.
+pub fn atomic_snapshot(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let (temporary, mut output) = loop {
+        let name = format!(
+            ".agentsdock-snapshot-{}-{}.tmp",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        );
+        let candidate = parent.join(name);
+        match private_new(&candidate) {
+            Ok(file) => break (candidate, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    };
+    let result = (|| {
+        output.write_all(bytes)?;
+        if durable {
+            output.sync_all()?;
+        }
+        drop(output);
+        fs::rename(&temporary, path)?;
+        #[cfg(unix)]
+        if durable {
+            File::open(parent)?.sync_all()?;
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    result
+}
+
+pub fn append_record(path: &Path, record: &[u8]) -> io::Result<u64> {
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    let offset = file.seek(std::io::SeekFrom::End(0))?;
+    file.write_all(record)?;
+    Ok(offset)
+}
+
+#[pyfunction]
+pub fn write_session_snapshot(
+    py: Python<'_>,
+    path: PathBuf,
+    text: String,
+    durable: bool,
+) -> PyResult<()> {
+    py.detach(move || atomic_snapshot(&path, text.as_bytes(), durable))?;
+    Ok(())
+}
+
+#[pyfunction]
+pub fn append_journal_record(py: Python<'_>, path: PathBuf, record: Vec<u8>) -> PyResult<u64> {
+    Ok(py.detach(move || append_record(&path, &record))?)
+}
+
+/// The iterator yields already serialized records so the legacy JSON byte
+/// format and provider-specific envelope are not translated by the bridge.
+#[pyfunction]
+pub fn append_journal_batch(
+    py: Python<'_>,
+    path: PathBuf,
+    records: Bound<'_, PyAny>,
+) -> PyResult<()> {
+    let mut file = py.detach(move || {
+        OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(path)
+    })?;
+    let original_size = file.metadata()?.len();
+    let result = (|| -> PyResult<()> {
+        for record in records.try_iter()? {
+            let bytes: Vec<u8> = record?.extract()?;
+            py.detach(|| file.write_all(&bytes))?;
+        }
+        py.detach(|| file.sync_all())?;
+        Ok(())
+    })();
+    if result.is_err() {
+        // Preserve the original failure just as the compatibility writer does.
+        let _ = py.detach(|| file.set_len(original_size).and_then(|()| file.sync_all()));
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Directory(PathBuf);
+    impl Directory {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "agentsdock-storage-test-{}-{}",
+                std::process::id(),
+                NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn atomic_replace_and_append_offsets() {
+        let directory = Directory::new();
+        let path = directory.0.join("sessions.json");
+        atomic_snapshot(&path, b"old", true).unwrap();
+        atomic_snapshot(&path, b"new", true).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+        assert_eq!(append_record(&path, b"\n").unwrap(), 3);
+        assert_eq!(fs::read(&path).unwrap(), b"new\n");
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
+    }
+    #[test]
+    fn failed_publish_cleans_staging_file() {
+        let directory = Directory::new();
+        let path = directory.0.join("existing-directory");
+        fs::create_dir(&path).unwrap();
+        assert!(atomic_snapshot(&path, b"data", true).is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
+    }
+}

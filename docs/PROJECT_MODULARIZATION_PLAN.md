@@ -4,7 +4,7 @@ Status: migration in progress. The target is a Rust-owned AgentsServer:
 HTTP/WebSocket API, application logic, persistence, scheduling, workspace,
 security and Team Hub. Python remains temporarily where a provider integration
 has no verified Rust replacement, with an explicit removal gate. Electron and
-the website remain in their current languages. No app/server version, package
+the website remain in their current languages. No public app/server version
 or deployed server has changed. Mobile needs a separate task. The initial Rust
 journal scanner is available only behind a local opt-in; packaged and real-app
 acceptance are pending.
@@ -201,6 +201,14 @@ event counters, message rendering and mark-read persistence through the real
 authenticated server transport. The main server, event writer, SQLite stores,
 providers and lifecycle orchestration still run in Python; this does not
 complete phase 3 or establish a Rust-owned server process.
+
+The Rust storage crate now implements event append, rollback of imported
+batches, snapshot replacement and durability behind `AGENTSDOCK_RUST_STORAGE`.
+The Python host retains serialization, sequence allocation, event locks,
+coalescing and broadcasts. Focused filesystem tests include real syscall
+tracing on Linux. An isolated offscreen app exercised a native-written journal,
+mark-read persistence and server restart with the persisted state retained.
+SQLite transaction stores and the API/provider/lifecycle host remain Python.
 
 ## 5. Bridge, compatibility and rollback
 
