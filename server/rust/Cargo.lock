@@ -26,12 +26,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentsdock-lifecycle"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "agentsdock-python-bridge"
 version = "0.1.0"
 dependencies = [
  "agentsdock-contracts",
  "agentsdock-identity",
  "agentsdock-journal-scan",
+ "agentsdock-lifecycle",
  "agentsdock-storage",
  "agentsdock-unread-projection",
  "pyo3",

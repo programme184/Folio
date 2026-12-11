@@ -55,12 +55,15 @@ jobs:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
           AGENTSDOCK_RUST_STORAGE: '1'
           AGENTSDOCK_RUST_IDENTITY: '1'
+          AGENTSDOCK_RUST_LIFECYCLE: '1'
         run: |
+          umask 077
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
-          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated
+          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated server.tests.test_rust_lifecycle server.tests.test_server_instances
       - name: Verify Python rollback
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
           AGENTSDOCK_RUST_STORAGE: '0'
           AGENTSDOCK_RUST_IDENTITY: '0'
+          AGENTSDOCK_RUST_LIFECYCLE: '0'
         run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

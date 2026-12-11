@@ -2,6 +2,7 @@
 use agentsdock_unread_projection as unread;
 use pyo3::prelude::*;
 mod identity;
+mod lifecycle;
 mod storage;
 
 #[pyfunction]
@@ -11,6 +12,8 @@ fn api_contract_inventory_json() -> &'static str {
 
 #[pymodule]
 fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<lifecycle::NativeStateLease>()?;
+    module.add_function(wrap_pyfunction!(lifecycle::acquire_state_lease, module)?)?;
     module.add_function(wrap_pyfunction!(api_contract_inventory_json, module)?)?;
     module.add_function(wrap_pyfunction!(identity::identity_token_matches, module)?)?;
     module.add_function(wrap_pyfunction!(identity::identity_bearer_token, module)?)?;

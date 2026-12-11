@@ -7,6 +7,7 @@
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
 | `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
+| `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection and receipt hashing | Python stream adapter remains |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
 | `python_bridge` | Extension assembly and compatibility bindings | PyO3 |
@@ -22,6 +23,13 @@ are separate realms. The comparison uses
 [Subtle](https://docs.rs/subtle/2.6.1/subtle/trait.ConstantTimeEq.html), whose
 slice comparison avoids content-dependent timing for equal lengths. The
 existing server's browser, origin and route-specific guards still apply.
+
+`AGENTSDOCK_RUST_LIFECYCLE=1` moves the legacy process state lease into Rust.
+It uses the existing `.server-process.lock` inode, rejects unsafe link/owner/
+permission cases, and closes the descriptor on release without unlinking it.
+The lock is not inherited across exec. Startup also retains the separate
+`execution_ownership` fence; migrating one lease does not remove that fence or
+complete provider shutdown/update lifecycle migration.
 
 ## Registered API baseline
 

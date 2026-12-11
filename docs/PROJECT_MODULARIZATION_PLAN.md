@@ -91,6 +91,7 @@ server/
       journal_scan/                # first native slice; moves under storage
       unread_projection/           # live and recovered unread state machine
       python_bridge/               # extension assembly and compatibility ports
+      lifecycle/                   # process state lease; further teardown pending
     tests/                         # wire, state and process-boundary suites
   python_bridge/
     claude/                        # isolated Claude Agent SDK worker
@@ -219,6 +220,15 @@ The registered API baseline captures 265 entries, including included routers
 and two opaque Team Hub mount boundaries, with explicit feature ownership.
 Team Hub's mounted internals still need separate coverage. A route inventory
 is not a Rust route implementation; no native HTTP listener exists yet.
+
+The native lifecycle crate now owns the process state-directory lease behind
+`AGENTSDOCK_RUST_LIFECYCLE`. Cross-process tests prove native/legacy exclusion,
+descriptor release, stable lock inode and non-inheritance across exec. A real
+isolated source server answered authenticated HTTP requests while rejecting a
+second server on the same state, then released the lease after termination.
+The separate execution-ownership fence, full startup/shutdown and provider
+straggler handling still need migration. The full rewrite remains an active
+continuous objective, with the original completion scope retained.
 
 ## 5. Bridge, compatibility and rollback
 

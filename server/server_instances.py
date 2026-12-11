@@ -285,6 +285,9 @@ def exclusive_lock(path: Path):
 
 
 def acquire_state_lock(state: Path):
+    if os.environ.get("AGENTSDOCK_RUST_LIFECYCLE") == "1":
+        import _agentsdock_journal_scan as native
+        return native.acquire_state_lease(state)
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = exclusive_lock(state / ".server-process.lock")
     lock.__enter__()

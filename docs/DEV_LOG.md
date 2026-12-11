@@ -14769,3 +14769,20 @@ live provider turns were not exercised. Temporary processes/state were removed.
 Availability: development source and local native wheel; no release/deployment.
 The HTTP server, API application logic, SQLite stores, provider orchestration
 and lifecycle remain Python and are still pending migration.
+
+### Native process state lease
+
+Added an interpreter-independent lifecycle crate for the process state lease,
+with an opt-in adapter in server instance startup. It shares the existing lock
+inode and flock semantics, validates file ownership/link/permissions, and
+retains descriptor ownership until release or process exit. Lock files are
+never unlinked and descriptors are not inherited across exec.
+
+Validation: 110 lifecycle/instance tests passed using private test permissions.
+Real subprocess tests checked native-to-legacy and legacy-to-native exclusion,
+exec non-inheritance, startup of an isolated authenticated source server,
+rejection of a second owner while the first stayed healthy, and reacquisition
+after termination. Tests used disposable state/configuration and a synthetic
+home. No existing service was changed. Full shutdown, execution ownership and
+provider lifecycle remain to be migrated. Availability: development source
+and local native wheel only; no release/deployment.
