@@ -38,6 +38,7 @@ FILES = (
     "execution_service.py",
     "execution_transport.py",
     "agent_server.py",
+    "native_transaction_guard.py",
     "local_session_ownership.py",
     "cursor_history.py",
     "workspace_git.py",

@@ -16,6 +16,7 @@ EXECUTION_MODULES = {
     "execution_manage.py", "execution_ownership.py", "execution_service.py", "execution_transport.py",
 }
 NEW_MODULES = {
+    "native_transaction_guard.py",
     "local_session_ownership.py",
     "cursor_history.py",
     "workspace_git.py",

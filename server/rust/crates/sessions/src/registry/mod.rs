@@ -3,8 +3,12 @@
 //! Once a message enters the actor, dropping its caller does not cancel its
 //! filesystem write. Immutable snapshots remain readable during publication;
 //! the single writer prevents an older snapshot landing after a newer one.
+mod claim;
 mod command;
 mod disk;
+#[cfg(feature = "fixture-tools")]
+pub mod fixtures;
+mod journal;
 mod worker;
 use agentsdock_lifecycle::ProcessOwnership;
 pub use command::Command;
@@ -125,6 +129,7 @@ pub struct Snapshot {
     pub durable_revision: u64,
     pub writes: u64,
     pub last_write_failed: bool,
+    pub recovery_required: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Receipt {
@@ -133,7 +138,14 @@ pub struct Receipt {
 }
 type Reply = oneshot::Sender<Result<Receipt>>;
 enum Message {
-    Snapshot(oneshot::Sender<Snapshot>),
+    Snapshot(oneshot::Sender<Result<Snapshot>>),
+    Transaction {
+        command: Command,
+        expected: Option<u64>,
+        baseline_attempted: bool,
+        reply: Reply,
+    },
+    Recover(Reply),
     Apply {
         command: Command,
         expected: Option<u64>,
@@ -164,15 +176,18 @@ impl Registry {
             .validate()
             .map_err(|e| Error::ownership(e.to_string()))?;
         let path = ownership.state_directory().join("sessions.json");
-        let source = path.clone();
-        let records = tokio::task::spawn_blocking(move || disk::load(&source))
-            .await
-            .map_err(|e| Error::storage(e.to_string()))??;
-        Ok(Self::start(
-            records,
-            Arc::new(disk::Disk { path, ownership }),
-            config,
-        ))
+        let claim = claim::Claim::acquire(ownership.state_directory())?;
+        let (disk, records) = tokio::task::spawn_blocking(move || {
+            let disk = claim::ClaimedDisk {
+                disk: disk::Disk { path, ownership },
+                _claim: claim,
+            };
+            let records = disk::Sink::recover(&disk)?;
+            Ok::<_, Error>((disk, records))
+        })
+        .await
+        .map_err(|e| Error::storage(e.to_string()))??;
+        Ok(Self::start(records, Arc::new(disk), config))
     }
     fn start(records: Records, sink: Arc<dyn disk::Sink>, config: Config) -> Self {
         let (sender, receiver) = mpsc::channel(256);
@@ -185,7 +200,7 @@ impl Registry {
             .send(Message::Snapshot(send))
             .await
             .map_err(|_| Error::closed())?;
-        receive.await.map_err(|_| Error::closed())
+        receive.await.map_err(|_| Error::closed())?
     }
     /// `expected` is a registry revision CAS, never a provider identity. Domain
     /// errors discard the candidate map atomically. Persistence errors retain
@@ -204,6 +219,32 @@ impl Registry {
                 mode,
                 reply,
             })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    /// Durable, staged registry transaction. Reads see the previous committed
+    /// map until the recovery journal records a commit decision. Cancellation
+    /// after admission never cancels commit/rollback ownership.
+    pub async fn transact(&self, command: Command, expected: Option<u64>) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Transaction {
+                command,
+                expected,
+                baseline_attempted: false,
+                reply,
+            })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    /// Resolve a quarantined/cleanup-pending transaction under the same fences.
+    /// This never discards dirty nontransactional changes to reload a file.
+    pub async fn recover(&self) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Recover(reply))
             .await
             .map_err(|_| Error::closed())?;
         receive.await.map_err(|_| Error::closed())?

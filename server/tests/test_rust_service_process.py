@@ -120,7 +120,7 @@ class NativeServiceProcessTests(unittest.TestCase):
             self.assertEqual(status, 200)
             self.assertEqual(json.loads(body), {'runtime': 'rust', 'client_api_ready': False,
                 'record_count': 1, 'revision': 0, 'persisted_revision': 0,
-                'durable_revision': 0, 'writes': 0, 'last_write_failed': False})
+                'durable_revision': 0, 'writes': 0, 'last_write_failed': False, 'transaction_recovery_required': False})
             self.assertNotIn(b'synthetic private prompt', body)
             self.assertNotIn(b'unknown_future', body)
             process.terminate()

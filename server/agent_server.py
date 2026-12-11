@@ -10935,6 +10935,8 @@ def write_sessions_json_text(
 def _write_sessions_json_text_locked(path: Path, text: str, *, durable: bool) -> None:
     """Write sessions.json; the caller holds SESSIONS_WRITE_LOCK."""
 
+    from native_transaction_guard import require_recovered_sessions
+    require_recovered_sessions(path)
     if os.environ.get("AGENTSDOCK_RUST_STORAGE") == "1":
         import _agentsdock_journal_scan as native
         native.write_session_snapshot(path, text, durable)
@@ -11019,6 +11021,8 @@ class SessionStore:
         self.save_write_count = 0
 
     async def load(self) -> None:
+        from native_transaction_guard import require_recovered_sessions
+        require_recovered_sessions(SESSIONS_FILE)
         ensure_dirs()
         runtime_changed = False
         durable_route_reconciliation = False

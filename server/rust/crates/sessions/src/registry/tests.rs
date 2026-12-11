@@ -1,3 +1,4 @@
+use super::disk::Sink;
 use super::*;
 use crate::Mutation;
 use serde_json::json;
@@ -10,9 +11,9 @@ use std::{
     },
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Root(PathBuf);
+pub(super) struct Root(pub(super) PathBuf);
 impl Root {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!(
             "agentsdock-registry-{}-{}",
             std::process::id(),
@@ -26,7 +27,7 @@ impl Root {
         }
         Self(path)
     }
-    fn owner(&self) -> Arc<ProcessOwnership> {
+    pub(super) fn owner(&self) -> Arc<ProcessOwnership> {
         Arc::new(ProcessOwnership::acquire(&self.0).unwrap())
     }
 }
@@ -184,6 +185,13 @@ impl Drop for BlockingSink {
     }
 }
 impl disk::Sink for BlockingSink {
+    fn transact(&self, before: &Records, after: &Records) -> journal::Outcome {
+        self.disk.transact(before, after)
+    }
+    fn recover(&self) -> Result<Records> {
+        self.disk.recover()
+    }
+
     fn validate(&self) -> Result<()> {
         self.disk.validate()
     }
@@ -502,4 +510,334 @@ fn save_timer_defaults_aliases_precedence_and_clamps() {
     assert_eq!(configured.max_latency, configured.debounce);
     assert!(Config::from_settings(|_| Some("NaN".into())).is_err());
     assert!(Config::from_settings(|_| Some("invalid".into())).is_err());
+}
+
+#[tokio::test]
+async fn duplicate_registry_claim_is_released_after_shutdown_and_failed_open() {
+    let root = Root::new();
+    let owner = root.owner();
+    let first = Registry::open(owner.clone(), long_window()).await.unwrap();
+    assert!(Registry::open(owner.clone(), long_window()).await.is_err());
+    first.shutdown().await.unwrap();
+    std::fs::write(root.0.join("sessions.json"), b"broken").unwrap();
+    assert!(Registry::open(owner.clone(), long_window()).await.is_err());
+    std::fs::remove_file(root.0.join("sessions.json")).unwrap();
+    let reopened = Registry::open(owner, long_window()).await.unwrap();
+    reopened.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn multi_record_transaction_is_atomic_and_sensitive_patch_cannot_use_plain_save() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(insert("a"), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    let before = registry.snapshot().await.unwrap();
+    let invalid = Command::Batch(vec![insert("b"), insert("a")]);
+    assert_eq!(
+        registry.transact(invalid, None).await.unwrap_err().status,
+        409
+    );
+    assert_eq!(registry.snapshot().await.unwrap().records, before.records);
+    let mut mutation = Mutation::default();
+    mutation
+        .set
+        .insert("provider_jobs_access".into(), json!("blocked"));
+    assert_eq!(
+        registry
+            .apply(
+                Command::Patch {
+                    id: "a".into(),
+                    mutation
+                },
+                None,
+                SaveMode::Flush
+            )
+            .await
+            .unwrap_err()
+            .status,
+        400
+    );
+    let receipt = registry
+        .transact(
+            Command::Batch(vec![Command::RemoveRecord("a".into()), insert("b")]),
+            Some(before.revision),
+        )
+        .await
+        .unwrap();
+    let committed = registry.snapshot().await.unwrap();
+    assert_eq!(receipt.revision, committed.durable_revision);
+    assert_eq!(
+        committed
+            .records
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+        vec!["b"]
+    );
+    registry.shutdown().await.unwrap();
+}
+struct TransactionGate {
+    disk: disk::Disk,
+    entered: tokio::sync::Notify,
+    released: (Mutex<bool>, Condvar),
+    panic_after_commit: AtomicBool,
+}
+impl TransactionGate {
+    fn release(&self) {
+        *self.released.0.lock().unwrap() = true;
+        self.released.1.notify_all();
+    }
+}
+impl disk::Sink for TransactionGate {
+    fn validate(&self) -> Result<()> {
+        self.disk.validate()
+    }
+    fn publish(&self, records: &Records, durable: bool) -> Result<()> {
+        self.disk.publish(records, durable)
+    }
+    fn recover(&self) -> Result<Records> {
+        self.disk.recover()
+    }
+    fn transact(&self, before: &Records, after: &Records) -> journal::Outcome {
+        self.entered.notify_one();
+        let lock = self.released.0.lock().unwrap();
+        let (_held, timeout) = self
+            .released
+            .1
+            .wait_timeout_while(lock, Duration::from_secs(5), |released| !*released)
+            .unwrap();
+        if timeout.timed_out() {
+            return journal::Outcome::Aborted {
+                error: Error::storage("test gate timed out"),
+                recovery_required: false,
+            };
+        }
+        let outcome = self.disk.transact(before, after);
+        assert!(
+            !self.panic_after_commit.swap(false, Ordering::SeqCst),
+            "injected panic after durable decision"
+        );
+        outcome
+    }
+}
+fn gated(root: &Root, panic_after_commit: bool) -> (Registry, Arc<TransactionGate>) {
+    let sink = Arc::new(TransactionGate {
+        disk: disk::Disk {
+            path: root.0.join("sessions.json"),
+            ownership: root.owner(),
+        },
+        entered: tokio::sync::Notify::new(),
+        released: (Mutex::new(false), Condvar::new()),
+        panic_after_commit: AtomicBool::new(panic_after_commit),
+    });
+    let records = [(
+        "a".into(),
+        Arc::new(json!({"id":"a","provider_jobs_access":"blocked","latest_agent_event_seq":7})),
+    )]
+    .into();
+    sink.disk.publish(&records, true).unwrap();
+    (Registry::start(records, sink.clone(), long_window()), sink)
+}
+fn grant() -> Command {
+    let mut mutation = Mutation::default();
+    mutation
+        .set
+        .insert("provider_jobs_access".into(), json!("full"));
+    Command::Patch {
+        id: "a".into(),
+        mutation,
+    }
+}
+#[tokio::test]
+async fn staged_authority_is_private_and_cancelled_caller_does_not_cancel_the_commit() {
+    let root = Root::new();
+    let (registry, sink) = gated(&root, false);
+    let caller = registry.clone();
+    let committing = tokio::spawn(async move { caller.transact(grant(), None).await });
+    sink.entered.notified().await;
+    let during = tokio::time::timeout(Duration::from_secs(1), registry.snapshot())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(during.records["a"]["provider_jobs_access"], "blocked");
+    assert_eq!(during.revision, 0);
+    let caller = registry.clone();
+    let queued = tokio::spawn(async move {
+        caller
+            .apply(
+                Command::MarkUnread {
+                    id: "a".into(),
+                    now: "after".into(),
+                },
+                None,
+                SaveMode::Flush,
+            )
+            .await
+    });
+    tokio::task::yield_now().await;
+    assert!(!queued.is_finished());
+    committing.abort();
+    let _ = committing.await;
+    sink.release();
+    queued.await.unwrap().unwrap();
+    let after = registry.snapshot().await.unwrap();
+    assert_eq!(after.records["a"]["provider_jobs_access"], "full");
+    assert_eq!(after.records["a"]["manual_unread"], true);
+    assert_eq!(during.records["a"]["provider_jobs_access"], "blocked");
+    registry.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn uncertain_worker_failure_quarantines_authority_until_explicit_recovery() {
+    let root = Root::new();
+    let (registry, sink) = gated(&root, true);
+    let caller = registry.clone();
+    let committing = tokio::spawn(async move { caller.transact(grant(), None).await });
+    sink.entered.notified().await;
+    sink.release();
+    assert_eq!(committing.await.unwrap().unwrap_err().status, 503);
+    assert!(registry.snapshot().await.is_err());
+    assert!(registry.flush(true).await.is_err());
+    assert_eq!(
+        registry
+            .apply(insert("b"), None, SaveMode::Deferred)
+            .await
+            .unwrap_err()
+            .status,
+        503
+    );
+    registry.recover().await.unwrap();
+    assert_eq!(
+        registry.snapshot().await.unwrap().records["a"]["provider_jobs_access"],
+        "full"
+    );
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn transaction_barrier_has_bounded_admission_and_keeps_reads_available() {
+    let root = Root::new();
+    let (registry, sink) = gated(&root, false);
+    let caller = registry.clone();
+    let committing = tokio::spawn(async move { caller.transact(grant(), None).await });
+    sink.entered.notified().await;
+    let rejected = Arc::new(AtomicU64::new(0));
+    let mut requests = vec![];
+    for index in 0..300 {
+        let caller = registry.clone();
+        let rejected = rejected.clone();
+        requests.push(tokio::spawn(async move {
+            let result = caller
+                .apply(
+                    Command::MarkUnread {
+                        id: "a".into(),
+                        now: index.to_string(),
+                    },
+                    None,
+                    SaveMode::Deferred,
+                )
+                .await;
+            if result.as_ref().is_err_and(|error| error.status == 503) {
+                rejected.fetch_add(1, Ordering::SeqCst);
+            }
+            result
+        }));
+    }
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while rejected.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    let snapshot = tokio::time::timeout(Duration::from_secs(1), registry.snapshot())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(snapshot.records["a"]["provider_jobs_access"], "blocked");
+    sink.release();
+    committing.await.unwrap().unwrap();
+    for request in requests {
+        let _ = request.await.unwrap();
+    }
+    registry.flush(true).await.unwrap();
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn settings_plan_is_committed_through_the_native_transaction_path() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(insert("a"), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    let request = crate::update::Request {
+        patch: json!({"title":"Native manual title","provider_jobs_access":"blocked","archived":true}),
+        runtime: json!({"backend":"codex","codex_provider":"default","provider_connection":"default","model":null,"effort":null}),
+        defaults: json!({"claude_permission_mode":"default","cursor_permission_mode":"default","opencode_permission_mode":"default","codex_approval_policy":"never","codex_sandbox_mode":"danger-full-access","codex_approvals_reviewer":"user","provider_jobs_access":"full"}),
+        max_prompt_chars: 24000,
+        subagent_control: Value::Null,
+        default_backend: "codex".into(),
+        now: "now".into(),
+    };
+    let receipt = registry
+        .transact(
+            Command::Settings {
+                id: "a".into(),
+                input: Box::new(request),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.value["cancel_title"], true);
+    let snapshot = registry.snapshot().await.unwrap();
+    assert_eq!(snapshot.records["a"]["title"], "Native manual title");
+    assert_eq!(snapshot.records["a"]["provider_jobs_access"], "blocked");
+    assert_eq!(snapshot.records["a"]["archived"], true);
+    assert!(snapshot.records["a"]["private"].is_object());
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn transaction_drains_deferred_baseline_and_aborts_if_that_write_failed() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(insert("a"), None, SaveMode::Deferred)
+        .await
+        .unwrap();
+    let path = root.0.join("sessions.json");
+    std::fs::create_dir(&path).unwrap();
+    assert!(registry.transact(insert("b"), None).await.is_err());
+    assert!(!root.0.join("admin/session-transaction.json").exists());
+    let snapshot = registry.snapshot().await.unwrap();
+    assert_eq!(snapshot.revision, 1);
+    assert_eq!(snapshot.records.len(), 1);
+    std::fs::remove_dir(&path).unwrap();
+    registry.flush(true).await.unwrap();
+    registry.transact(insert("b"), Some(1)).await.unwrap();
+    assert_eq!(registry.snapshot().await.unwrap().durable_revision, 2);
+    registry.shutdown().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn special_snapshot_file_is_rejected_without_blocking_startup() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = Root::new();
+    let owner = root.owner();
+    let path = root.0.join("sessions.json");
+    let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the C string is live and NUL-terminated; this creates only the
+    // named FIFO inside the exclusively disposable test directory.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), Registry::open(owner, long_window()))
+            .await
+            .unwrap()
+            .is_err()
+    );
 }

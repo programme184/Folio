@@ -72,7 +72,7 @@ async fn registry_status(State(state): State<Arc<ServiceState>>) -> Response {
             "record_count":snapshot.records.len(), "revision":snapshot.revision,
             "persisted_revision":snapshot.persisted_revision,
             "durable_revision":snapshot.durable_revision,
-            "writes":snapshot.writes, "last_write_failed":snapshot.last_write_failed}))
+            "writes":snapshot.writes, "last_write_failed":snapshot.last_write_failed, "transaction_recovery_required":snapshot.recovery_required}))
         .into_response(),
         Err(_) => (
             StatusCode::SERVICE_UNAVAILABLE,

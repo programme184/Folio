@@ -12,7 +12,9 @@ parser.add_argument('--native-pythonpath',type=Path,required=True)
 parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
 parser.add_argument('--settings-update',action='store_true',help='Exercise native rename, pin/unpin, archive/unarchive and restart')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
+parser.add_argument('--registry-recovery-fixture',type=Path,help='Test-only prepared-transaction generator; requires --native-registry-binary')
 options=parser.parse_args()
+if options.registry_recovery_fixture and not options.native_registry_binary:parser.error('--registry-recovery-fixture requires --native-registry-binary')
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
 (root/'.native-acceptance-fixture').touch(mode=0o600)
@@ -57,10 +59,34 @@ try:
  seed=subprocess.run([str(repo/'server/.venv/bin/python'),str(repo/'server/tests/native_cross_chat_app_seed.py')],env=env,capture_output=True,text=True,timeout=30)
  if seed.returncode:raise RuntimeError(seed.stderr)
  print(seed.stdout.strip(),flush=True)
+ if options.registry_recovery_fixture:
+  (root/'state/.native-registry-fixture').touch(mode=0o600)
+  subprocess.run([str(options.registry_recovery_fixture.resolve()),str(root/'state'),'recipient'],env={'PATH':'/nonexistent','HOME':str(root/'home')},capture_output=True,text=True,check=True,timeout=20)
+  candidate=(root/'state/sessions.json').read_bytes()
+  assert json.loads(candidate)['recipient']['provider_jobs_access']=='full'
+  pending=root/'state/admin/session-transaction.json';intent=pending.read_bytes()
+  refused_log=(root/'legacy-refused.log').open('w');logs.append(refused_log)
+  refused=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=refused_log,stderr=refused_log,start_new_session=True);processes.append(refused)
+  assert refused.wait(timeout=20)!=0
+  assert 'Native session transaction recovery is required' in (root/'legacy-refused.log').read_text()
+  assert (root/'state/sessions.json').read_bytes()==candidate and pending.read_bytes()==intent
+  recovery_log=(root/'native-recovery.log').open('w');logs.append(recovery_log)
+  recovering=subprocess.Popen([str(options.native_registry_binary.resolve()),'serve','--state-dir',str(root/'state'),'--port','0'],env={'PATH':'/nonexistent','HOME':str(root/'home'),'AGENTSDOCK_AGENT_TOKEN':'synthetic-recovery-token'},stdout=subprocess.PIPE,stderr=recovery_log,text=True,start_new_session=True);processes.append(recovering);logs.append(recovering.stdout)
+  wait(lambda:select.select([recovering.stdout],[],[],0)[0])
+  event=json.loads(recovering.stdout.readline());assert event['client_api_ready'] is False
+  request=urllib.request.Request('http://'+event['address']+'/internal/native/v1/session-registry',headers={'X-AgentsDock-Token':'synthetic-recovery-token'})
+  with urllib.request.urlopen(request,timeout=3) as response:status=json.load(response)
+  assert status['record_count']==2 and status['transaction_recovery_required'] is False
+  assert json.loads((root/'state/sessions.json').read_text())['recipient']['provider_jobs_access']=='blocked'
+  assert not pending.exists()
+  os.killpg(recovering.pid,signal.SIGTERM);assert recovering.wait(timeout=15)==0
+  print('PASS: Legacy startup refused an unresolved native permission grant; interpreter-free recovery restored blocked access before app connection.',flush=True)
  for name,command in [('server',[str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)]),('app',['xvfb-run','-a',str(repo/'electron/node_modules/electron/dist/electron'),str(repo/'electron/out/main/index.js'),'--no-sandbox','--remote-debugging-port='+str(debug_port),'--remote-allow-origins=*'])]:
   log=(root/(name+'.log')).open('w');logs.append(log)
   process=subprocess.Popen(command,env=env,stdout=log,stderr=log,start_new_session=True);processes.append(process)
-  if name=='server':wait(lambda:get('/api/health'))
+  if name=='server':
+   source_server=process
+   wait(lambda:get('/api/health'))
  print('Isolated real server and native app started',flush=True)
  def tab():
   with urllib.request.urlopen(f'http://127.0.0.1:{debug_port}/json/list',timeout=2) as response:
@@ -127,7 +153,9 @@ try:
  cdp.click('document.querySelector(".chat-inbox-message button.icon-button.danger")')
  wait(lambda:not get('/api/sessions/recipient/inbox')['messages'])
  wait(lambda:not cdp.evaluate('Boolean(document.querySelector(".chat-inbox-message"))'))
- incumbent=processes[0];os.killpg(incumbent.pid,signal.SIGTERM);incumbent.wait(timeout=15)
+ incumbent=source_server
+ assert incumbent.poll() is None
+ os.killpg(incumbent.pid,signal.SIGTERM);incumbent.wait(timeout=15)
  restart_log=(root/'server-restart.log').open('w');logs.append(restart_log)
  restarted=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=restart_log,stderr=restart_log,start_new_session=True);processes.append(restarted)
  wait(lambda:get('/api/health'))

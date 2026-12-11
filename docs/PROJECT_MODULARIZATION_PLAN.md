@@ -83,6 +83,19 @@ retry and restart. Independent native transaction coordination and HTTP/WS
 update handlers have not cut over; creation/deletion and provider ownership
 remain part of the full goal. The mixed bridge remains default-off.
 
+Native registry transactions now stage complete commands/batches, isolate
+uncommitted authority, serialize persistence and preserve immutable readers.
+A private durable decision journal records root order, changed-row undo and
+snapshot fingerprints; restart aborts prepared work and keeps committed work.
+Ambiguous outcomes quarantine authority until recovery; conflicts preserve data.
+The maintained Python startup/write guard prevents consuming unfinished native
+intents and is present in server-only runtime inventories. Historical signed
+installer pins remain unchanged; the bridge for supported old installations
+still needs acceptance. Real child-process kills at four durable boundaries
+and an isolated app recovery handoff validate this component. Native public
+session API/provider services and complete create/delete side effects are still
+pending; the full goal remains active and native readiness remains false.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

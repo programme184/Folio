@@ -146,3 +146,21 @@ class NativeSessionRegistryTests(unittest.IsolatedAsyncioTestCase):
             (state / 'sessions.json').rmdir()
             self.assertIn('ok', self.call(process, {'op': 'flush', 'durable': True}))
             self.assertEqual(set(json.loads((state / 'sessions.json').read_text())), {'a', 'b'})
+
+    async def test_real_staged_permissions_commit_and_reopen_without_intent(self):
+        with tempfile.TemporaryDirectory(prefix='native-registry-transaction-') as directory:
+            state=Path(directory);process=self.start_driver(state)
+            self.assertIn('ok',self.call(process,{'op':'insert_prepared','session':{'id':'a','provider_jobs_access':'blocked'},'save':'durable'}))
+            rejected=self.call(process,{'op':'grant_fixture','id':'a','access':'full'})
+            self.assertEqual(rejected['error']['status'],400)
+            self.assertEqual(self.call(process,{'op':'snapshot'})['ok']['sessions']['a']['provider_jobs_access'],'blocked')
+            committed=self.call(process,{'op':'grant_fixture','id':'a','access':'full','transaction':True})
+            self.assertIn('ok',committed)
+            snapshot=self.call(process,{'op':'snapshot'})['ok']
+            self.assertEqual(snapshot['sessions']['a']['provider_jobs_access'],'full')
+            self.assertEqual(snapshot['revision'],snapshot['durable_revision'])
+            self.assertFalse(snapshot['recovery_required'])
+            self.assertFalse((state/'admin/session-transaction.json').exists())
+            self.call(process,{'op':'shutdown'});self.assertEqual(process.wait(timeout=5),0)
+            reopened=self.start_driver(state)
+            self.assertEqual(self.call(reopened,{'op':'snapshot'})['ok']['sessions']['a']['provider_jobs_access'],'full')

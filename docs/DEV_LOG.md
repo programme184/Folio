@@ -15028,3 +15028,42 @@ license verification and the 265-route baseline check passed. The offscreen
 Linux desktop (source version 1.0.12-beta.8) repeated the failure/retry journey
 with the installed wheel; the error notice was observed and dismissed through
 its actual UI after recovery. All owned app/server processes were stopped.
+
+
+### Native staged session transactions and crash recovery (development source)
+
+Added staged registry commands/batches, a bounded transaction barrier and
+immutable readers. Sensitive settings cannot use nontransactional patch
+admission. A private decision journal retains root order, changed-record undo
+and snapshot hashes. Native startup aborts prepared work and preserves committed
+decisions; unsafe/conflicting state fails closed. Uncertain commit outcomes
+quarantine authority until recovery. Cancelled waiters cannot orphan admitted
+commit/rollback work. Duplicate registries in one process are excluded.
+
+The maintained Python host refuses startup/writes with unresolved intents,
+without depending on a native extension. The guard is included in runtime
+archive/installer/deployer inventories and validation lists. Accepted public
+installer hashes remain unchanged. No service deployment or release took place;
+supported old signed-package upgrade/rollback bridging remains an open gate.
+
+Native tests kill real child processes after preparation, snapshot publication,
+commit decision and cleanup, then recover through actual state fences. Fault
+checks cover rollback/decision/cleanup errors, stale revisions, special files,
+root ordering, private data, bounded admission and cancelled callers. An isolated
+source-built offscreen desktop journey first refused an unfinished native
+permission expansion, recovered blocked access in the interpreter-free daemon,
+then connected through its existing API and completed metadata/settings/restart
+checks. This validates recovery handoff; the app still uses the existing host
+for public session routes. Native API/provider cutover and full server migration
+remain in progress. No transaction performance improvement is claimed.
+
+Validation of this candidate passed all 33 native session tests and the Rust
+workspace, all-feature warning-free Clippy, formatting, pinned license checks
+and the 265-route inventory. A rebuilt source-distribution wheel passed 497
+combined native regressions on Python 3.12; the same ABI3 wheel passed 26
+focused session/recovery checks on Python 3.13. Another 25 isolated checks
+covered the guard, runtime inventories and package reproducibility. The final
+source-built offscreen desktop repeated the recovery/failure/retry/restart
+journey against the rebuilt wheel and daemon. These checks do not accept a
+complete native public API, live provider behavior, other platforms or the
+signed old-install upgrade bridge.

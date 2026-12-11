@@ -115,10 +115,12 @@ dependencies = [
  "agentsdock-storage",
  "caseless",
  "indexmap",
+ "libc",
  "num-bigint",
  "num-traits",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "unicode-general-category",
 ]

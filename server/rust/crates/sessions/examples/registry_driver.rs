@@ -25,8 +25,12 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         "snapshot" => {
             let snapshot = registry.snapshot().await?;
             return Ok(
-                json!({"sessions":snapshot.records,"revision":snapshot.revision,"persisted_revision":snapshot.persisted_revision,"durable_revision":snapshot.durable_revision,"writes":snapshot.writes,"last_write_failed":snapshot.last_write_failed}),
+                json!({"sessions":snapshot.records,"revision":snapshot.revision,"persisted_revision":snapshot.persisted_revision,"durable_revision":snapshot.durable_revision,"writes":snapshot.writes,"last_write_failed":snapshot.last_write_failed,"recovery_required":snapshot.recovery_required}),
             );
+        }
+        "recover" => {
+            registry.recover().await?;
+            return Ok(Value::Null);
         }
         "flush" => {
             registry.flush(value["durable"] == true).await?;
@@ -39,6 +43,16 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         _ => (),
     }
     let command = match operation {
+        "grant_fixture" => {
+            let mut mutation = agentsdock_sessions::Mutation::default();
+            mutation
+                .set
+                .insert("provider_jobs_access".into(), value["access"].clone());
+            Command::Patch {
+                id: text(&value, "id")?,
+                mutation,
+            }
+        }
         "insert_prepared" => Command::InsertPrepared(value["session"].clone()),
         "remove_record" => Command::RemoveRecord(text(&value, "id")?),
         "mark_read" => Command::MarkRead {
@@ -82,9 +96,15 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         "durable" => SaveMode::Durable,
         _ => return Err(invalid()),
     };
-    let receipt = registry
-        .apply(command, value["expected_revision"].as_u64(), mode)
-        .await?;
+    let receipt = if value["transaction"] == true {
+        registry
+            .transact(command, value["expected_revision"].as_u64())
+            .await?
+    } else {
+        registry
+            .apply(command, value["expected_revision"].as_u64(), mode)
+            .await?
+    };
     Ok(json!({"revision":receipt.revision,"result":receipt.value}))
 }
 #[tokio::main(flavor = "current_thread")]

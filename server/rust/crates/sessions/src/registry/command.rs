@@ -7,6 +7,11 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    Batch(Vec<Command>),
+    Settings {
+        id: String,
+        input: Box<crate::update::Request>,
+    },
     InsertPrepared(Value),
     RemoveRecord(String),
     Patch {
@@ -48,10 +53,69 @@ pub enum Command {
     },
 }
 impl Command {
+    pub(super) fn requires_transaction(&self) -> bool {
+        match self {
+            Self::Settings { .. } | Self::Batch(_) => true,
+            Self::Patch { mutation, .. } => mutation
+                .set
+                .keys()
+                .map(String::as_str)
+                .chain(mutation.remove.iter().copied())
+                .any(|key| {
+                    crate::policy::FIELDS.contains(&key)
+                        || [
+                            "backend",
+                            "backend_locked",
+                            "session_id",
+                            "claude_session_id",
+                            "codex_thread_id",
+                            "cursor_session_id",
+                            "opencode_session_id",
+                            "gemini_session_id",
+                            "codex_provider",
+                            "provider_connection",
+                            "codex_permission_profile",
+                            "system_prompt",
+                            "subagent_limit",
+                        ]
+                        .contains(&key)
+                }),
+            _ => false,
+        }
+    }
     // Validate every fallible condition before changing logical record data.
     // This permits in-place commands when no reader/write snapshot is held.
     pub(super) fn apply(self, records: &mut Records) -> crate::Result<Value> {
         match self {
+            Self::Batch(commands) => {
+                // Batches are admitted only into isolated staged transactions.
+                let values = commands
+                    .into_iter()
+                    .map(|command| command.apply(records))
+                    .collect::<crate::Result<Vec<_>>>()?;
+                Ok(Value::Array(values))
+            }
+            Self::Settings { id, input } => {
+                let peers = order_metadata(records);
+                let current = records
+                    .get(&id)
+                    .ok_or(crate::Error::Rule(404, "session not found"))?;
+                let plan = crate::update::plan(
+                    current,
+                    &input.patch,
+                    &input.runtime,
+                    &peers,
+                    &crate::update::Context {
+                        default_backend: &input.default_backend,
+                        defaults: &input.defaults,
+                        max_prompt_chars: input.max_prompt_chars,
+                        subagent_control: &input.subagent_control,
+                        now: &input.now,
+                    },
+                )?;
+                plan.apply(row(records, &id)?)?;
+                Ok(plan.wire())
+            }
             Self::InsertPrepared(record) => {
                 let id = record
                     .get("id")

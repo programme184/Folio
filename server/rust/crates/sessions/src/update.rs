@@ -18,6 +18,15 @@ pub struct Context<'a> {
     pub subagent_control: &'a Value,
     pub now: &'a str,
 }
+pub struct Request {
+    pub patch: Value,
+    pub runtime: Value,
+    pub defaults: Value,
+    pub max_prompt_chars: usize,
+    pub subagent_control: Value,
+    pub default_backend: String,
+    pub now: String,
+}
 pub struct Plan {
     pub backend: Mutation,
     pub settings: Mutation,

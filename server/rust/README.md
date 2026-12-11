@@ -392,3 +392,49 @@ restoring the path allowed a successful retry. No scheduled/provider turn ran.
 Reproduce with `manual_native_cross_chat_app.py --session-model --settings-update`
 and the required `--native-pythonpath` for the tested extension. Custom endpoint
 and live-provider content parity still need their own acceptance.
+
+## Staged registry transactions and recovery decisions
+
+`Registry::transact` admits a staged command or multi-record batch after earlier
+coalesced writes drain. Readers retain the preceding map until a durable commit
+decision; cancelled callers cannot cancel accepted work. Sensitive patches and
+settings commands require this path. The bounded actor defers later mutations
+behind its transaction barrier while continuing to service reads. A same-process
+claim also prevents two registries sharing one process fence from racing.
+
+`journal` owns the private `admin/session-transaction.json` decision record;
+`disk` owns fenced publication and recovery-file permissions. Prepared intents
+hold original root order, undo rows only for changed records and SHA-256 snapshot
+fingerprints. Recovery aborts prepared work and preserves committed decisions.
+External snapshot conflicts, unsafe markers and corrupt records fail closed
+without replacing the source. A failed decision write has an explicitly
+uncertain outcome: authority reads/writes are quarantined until recovery resolves
+it. Successful commits whose intent cleanup failed retain their committed state
+and require cleanup before another write. Directory-sync completion retires the
+intent even when its unlink was already observed in memory.
+
+The maintained Python host refuses startup and snapshot writes while an intent
+exists, including dangling markers and inspection failures. Its small guard is
+included in the server-only runtime inventories and compile/import checks.
+Historical accepted installer hashes remain unchanged. Supported older signed
+installations lack this new guard; their upgrade/rollback bridge still needs
+validation before any native production cutover. These source checks are not
+signed-package acceptance. No release or deployment was performed.
+
+Tests kill real interpreter-free child processes after prepare, snapshot
+publication, commit decision and cleanup, then reacquire the actual process
+fences and recover. Additional cases exercise rollback failure, ambiguous
+outcomes, immutable reads, cancelled waiters, bounded admission, multi-record
+atomicity, root order, special files, stale revisions and write retry. The
+fixture-tools Cargo feature is test-only and absent from default builds.
+
+The offscreen app harness can first leave a real prepared permission transaction
+using `--registry-recovery-fixture /path/to/registry_recovery_fixture` together
+with `--native-registry-binary /path/to/agentsd`. It proves maintained legacy
+startup refuses that state, native startup restores blocked authority, and the
+actual app connects afterward and completes its settings/restart workflow.
+This is cross-runtime recovery acceptance; independent native session HTTP/WS
+handlers, provider admission/publication, full create/delete cleanup and their
+own app cutover are still pending. Native status retains `client_api_ready:false`.
+Durable transactions add journal I/O; compare the same durability and rollback
+contract before drawing performance conclusions.
