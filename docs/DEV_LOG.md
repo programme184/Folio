@@ -14745,3 +14745,27 @@ synthetic; no live provider was exercised. Cross-platform CI and installed
 signed-package upgrades remain pending. Availability: source and local native
 wheel only; no release or deployment. API, provider and lifecycle migration
 remain open.
+
+### Rust feature boundaries, identity policy and API inventory
+
+Separated native extension assembly from feature libraries. Authentication
+policy now lives in an interpreter-independent Rust identity crate; filesystem
+snapshot/journal operations also build without Python. Python bindings are
+adapters, and the extension import name remains compatible. Added an isolated
+registered-API exporter and a Rust contracts crate: 265 root/included route
+registrations have explicit owners, including two opaque Team Hub ASGI mounts.
+The inventory does not implement endpoints or enumerate mounted Hub internals.
+Rust build/test/Clippy and the inventory drift check passed. A native wheel
+rebuilt from its source distribution installed successfully, included pinned
+dependency license texts, and passed 223 targeted tests; 35 auth tests also
+passed with native switches disabled.
+
+Differential auth checks cover Unicode, all byte values, duplicate/mixed native
+headers and URL credentials. Real isolated HTTP requests accepted the native
+token header and rejected duplicate, Bearer, Cookie and query-token requests
+in the strict privileged realm. An isolated offscreen Linux app connected and
+opened/reloaded My Agents through the authenticated server. Provider login and
+live provider turns were not exercised. Temporary processes/state were removed.
+Availability: development source and local native wheel; no release/deployment.
+The HTTP server, API application logic, SQLite stores, provider orchestration
+and lifecycle remain Python and are still pending migration.

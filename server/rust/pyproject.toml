@@ -8,10 +8,10 @@ version = "0.1.0"
 requires-python = ">=3.10"
 description = "Native journal and unread projection modules for AgentsServer"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE"]
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.txt"]
 
 [tool.maturin]
-manifest-path = "crates/journal_scan/Cargo.toml"
+manifest-path = "crates/python_bridge/Cargo.toml"
 module-name = "_agentsdock_journal_scan"
 bindings = "pyo3"
 locked = true

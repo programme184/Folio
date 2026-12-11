@@ -1,0 +1,45 @@
+//! Compatibility extension assembly. Feature logic lives in workspace crates.
+use agentsdock_unread_projection as unread;
+use pyo3::prelude::*;
+mod identity;
+mod storage;
+
+#[pyfunction]
+fn api_contract_inventory_json() -> &'static str {
+    agentsdock_contracts::baseline_json()
+}
+
+#[pymodule]
+fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(api_contract_inventory_json, module)?)?;
+    module.add_function(wrap_pyfunction!(identity::identity_token_matches, module)?)?;
+    module.add_function(wrap_pyfunction!(identity::identity_bearer_token, module)?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_exact_header_secret,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_exact_native_header_authorized,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(storage::write_session_snapshot, module)?)?;
+    module.add_function(wrap_pyfunction!(storage::append_journal_record, module)?)?;
+    module.add_function(wrap_pyfunction!(storage::append_journal_batch, module)?)?;
+    module.add_function(wrap_pyfunction!(unread::project_unread_event, module)?)?;
+    module.add_function(wrap_pyfunction!(unread::recover_unread_events, module)?)?;
+    module.add(
+        "BudgetExceeded",
+        module
+            .py()
+            .get_type::<agentsdock_journal_scan::BudgetExceeded>(),
+    )?;
+    module.add_function(wrap_pyfunction!(
+        agentsdock_journal_scan::scan_record,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        agentsdock_journal_scan::hash_record,
+        module
+    )?)?;
+    Ok(())
+}

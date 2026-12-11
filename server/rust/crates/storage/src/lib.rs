@@ -1,9 +1,8 @@
 //! Filesystem ownership for compatibility snapshots and append-only journals.
 //! Callers serialize writers and allocate event sequence numbers.
-use pyo3::prelude::*;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
@@ -66,56 +65,56 @@ pub fn append_record(path: &Path, record: &[u8]) -> io::Result<u64> {
     Ok(offset)
 }
 
-#[pyfunction]
-pub fn write_session_snapshot(
-    py: Python<'_>,
-    path: PathBuf,
-    text: String,
-    durable: bool,
-) -> PyResult<()> {
-    py.detach(move || atomic_snapshot(&path, text.as_bytes(), durable))?;
-    Ok(())
+/// One rollback-capable append under the caller's per-journal write lock.
+/// Dropping an uncommitted batch restores the original length and syncs it.
+pub struct JournalBatch {
+    file: File,
+    original_size: u64,
+    committed: bool,
 }
 
-#[pyfunction]
-pub fn append_journal_record(py: Python<'_>, path: PathBuf, record: Vec<u8>) -> PyResult<u64> {
-    Ok(py.detach(move || append_record(&path, &record))?)
-}
-
-/// The iterator yields already serialized records so the legacy JSON byte
-/// format and provider-specific envelope are not translated by the bridge.
-#[pyfunction]
-pub fn append_journal_batch(
-    py: Python<'_>,
-    path: PathBuf,
-    records: Bound<'_, PyAny>,
-) -> PyResult<()> {
-    let mut file = py.detach(move || {
-        OpenOptions::new()
+impl JournalBatch {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        let file = OpenOptions::new()
             .read(true)
             .append(true)
             .create(true)
-            .open(path)
-    })?;
-    let original_size = file.metadata()?.len();
-    let result = (|| -> PyResult<()> {
-        for record in records.try_iter()? {
-            let bytes: Vec<u8> = record?.extract()?;
-            py.detach(|| file.write_all(&bytes))?;
-        }
-        py.detach(|| file.sync_all())?;
-        Ok(())
-    })();
-    if result.is_err() {
-        // Preserve the original failure just as the compatibility writer does.
-        let _ = py.detach(|| file.set_len(original_size).and_then(|()| file.sync_all()));
+            .open(path)?;
+        let original_size = file.metadata()?.len();
+        Ok(Self {
+            file,
+            original_size,
+            committed: false,
+        })
     }
-    result
+
+    pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.file.write_all(bytes)
+    }
+
+    pub fn commit(mut self) -> io::Result<()> {
+        self.file.sync_all()?;
+        self.committed = true;
+        Ok(())
+    }
+}
+
+impl Drop for JournalBatch {
+    fn drop(&mut self) {
+        if !self.committed {
+            // Keep the original write/generator error as the reported failure.
+            let _ = self
+                .file
+                .set_len(self.original_size)
+                .and_then(|()| self.file.sync_all());
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
     struct Directory(PathBuf);
     impl Directory {
         fn new() -> Self {
@@ -153,5 +152,21 @@ mod tests {
         assert!(atomic_snapshot(&path, b"data", true).is_err());
         assert!(path.is_dir());
         assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn dropping_uncommitted_batch_restores_source() {
+        let directory = Directory::new();
+        let path = directory.0.join("events.jsonl");
+        append_record(&path, b"old\n").unwrap();
+        {
+            let mut batch = JournalBatch::open(&path).unwrap();
+            batch.append(b"discard\n").unwrap();
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"old\n");
+        let mut batch = JournalBatch::open(&path).unwrap();
+        batch.append(b"kept\n").unwrap();
+        batch.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"old\nkept\n");
     }
 }

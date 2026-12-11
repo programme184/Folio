@@ -42,6 +42,11 @@ jobs:
           cmp NOTICE server/rust/NOTICE
       - name: Install server dependencies
         run: uv sync --project server --locked
+      - name: Check registered API inventory
+        run: |
+          server/.venv/bin/python server/scripts/export_api_contract.py --check server/rust/crates/contracts/baseline/routes.json
+          cargo fetch --manifest-path server/rust/Cargo.toml --locked
+          server/.venv/bin/python server/scripts/export_native_licenses.py --check
       - name: Build local native wheel
         working-directory: server/rust
         run: uv tool run --from 'maturin>=1.9,<2' maturin build --release --locked --out "${{ runner.temp }}/native-wheels"
@@ -49,11 +54,13 @@ jobs:
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
           AGENTSDOCK_RUST_STORAGE: '1'
+          AGENTSDOCK_RUST_IDENTITY: '1'
         run: |
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
-          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening
+          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated
       - name: Verify Python rollback
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
           AGENTSDOCK_RUST_STORAGE: '0'
+          AGENTSDOCK_RUST_IDENTITY: '0'
         run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

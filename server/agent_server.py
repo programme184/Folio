@@ -6532,6 +6532,13 @@ async def forget_event_seq(
 
 
 def token_matches(candidate: str | None) -> bool:
+    import os
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        import _agentsdock_journal_scan as native
+        try:
+            return native.identity_token_matches(AGENT_TOKEN, candidate)
+        except UnicodeEncodeError:
+            return False
     if not AGENT_TOKEN:
         return True
     if not candidate:
@@ -6546,6 +6553,13 @@ def token_matches(candidate: str | None) -> bool:
 
 
 def bearer_token(authorization: str | None) -> str | None:
+    import os
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        import _agentsdock_journal_scan as native
+        try:
+            return native.identity_bearer_token(authorization)
+        except UnicodeEncodeError:
+            pass  # Preserve Python's string slicing for unpaired surrogates.
     if not authorization:
         return None
     scheme, _, value = authorization.partition(" ")
@@ -6580,6 +6594,11 @@ def request_header_authorized(request: Request) -> bool:
 def decoded_exact_header_secret(value: bytes) -> str | None:
     """Decode one native secret without normalizing an ambiguous wire value."""
 
+    import os
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        import _agentsdock_journal_scan as native
+        return native.identity_exact_header_secret(value)
+
     try:
         candidate = value.decode("ascii")
     except UnicodeDecodeError:
@@ -6602,6 +6621,14 @@ def request_exact_native_token_header_authorized(request: Request) -> bool:
     changing as requests cross HTTP implementations.
     """
 
+    import os
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        import _agentsdock_journal_scan as native
+        try:
+            return native.identity_exact_native_header_authorized(
+                AGENT_TOKEN, request.scope.get("headers", []), "token" in request.query_params)
+        except UnicodeEncodeError:
+            return False
     if not AGENT_TOKEN or "token" in request.query_params:
         return False
     raw_headers = request.scope.get("headers", [])

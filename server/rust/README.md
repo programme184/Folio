@@ -1,5 +1,42 @@
 # Rust server migration workspace
 
+## Current module boundaries
+
+| Crate | Responsibility | Runtime dependency |
+| --- | --- | --- |
+| `contracts` | Registered API inventory and feature ownership | Rust/Serde |
+| `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
+| `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
+| `journal_scan` | Bounded record parsing/projection and receipt hashing | Python stream adapter remains |
+| `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
+| `python_bridge` | Extension assembly and compatibility bindings | PyO3 |
+
+The extension name stays `_agentsdock_journal_scan` for compatibility; its
+assembly now lives in `crates/python_bridge`. Feature implementations are
+separate libraries. `identity` and `storage` can be built without an embedded
+Python interpreter. There is not yet a standalone Rust HTTP server binary.
+
+`AGENTSDOCK_RUST_IDENTITY=1` enables the native authentication policy in the
+existing server. Ordinary token matching and strict privileged header handling
+are separate realms. The comparison uses
+[Subtle](https://docs.rs/subtle/2.6.1/subtle/trait.ConstantTimeEq.html), whose
+slice comparison avoids content-dependent timing for equal lengths. The
+existing server's browser, origin and route-specific guards still apply.
+
+## Registered API baseline
+
+```sh
+server/.venv/bin/python server/scripts/export_api_contract.py --check server/rust/crates/contracts/baseline/routes.json
+```
+
+The exporter imports the server in a subprocess with disposable configuration
+and state. It captures root and included HTTP/WebSocket routes and records
+opaque ASGI mounts explicitly. The baseline has 265 registration entries,
+including two Team Hub mount boundaries; it does not expand the routes inside
+those runtime mounts or claim any native HTTP handler is implemented. Changes
+to a route's handler, feature owner, method or explicit status fail the check.
+Overlapping legacy decorators with the same handler remain recorded.
+
 This workspace starts the Python-to-Rust migration with the bounded JSONL
 journal scanner. The existing `server/transcript_reader.py` facade still owns
 record counts, cursor/receipt objects and default production behavior. The
@@ -26,7 +63,7 @@ The package can be built with [Maturin](https://www.maturin.rs/config.html).
 From `server/rust`, run:
 
 ```sh
-uv tool run --from 'maturin>=1.9,<2' maturin build --release --locked --out /tmp/agentsdock-native-wheels
+uv tool run --from 'maturin>=1.9,<2' maturin build --sdist --release --locked --out /tmp/agentsdock-native-wheels
 ```
 
 Install the resulting wheel into an isolated server environment using
@@ -38,6 +75,9 @@ host requires glibc 2.34; it does not establish support for older Linux hosts.
 The CI workflow builds and tests on Ubuntu and macOS, but a workflow definition
 is not evidence that both jobs have passed. Root LICENSE/NOTICE are copied
 into the native package and checked for equality in CI.
+Pinned dependency license texts are bundled as `THIRD_PARTY_NOTICES.txt`; the
+exporter `server/scripts/export_native_licenses.py --check` verifies that
+artifact after `cargo fetch --locked` has made pinned sources available.
 
 ## Local verification
 

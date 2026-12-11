@@ -1,0 +1,2920 @@
+{
+  "api_contract_version": 28,
+  "format_version": 1,
+  "routes": [
+    {
+      "feature": "sharing",
+      "handler": "list_shares",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/chat-shares/{session_id}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "create",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/chat-shares/{session_id}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "preview",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/chat-shares/{session_id}/preview",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "revoke",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/admin/chat-shares/{session_id}/{share_id}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "cancel_login",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/admin/claude/auth/login",
+      "source_module": "claude_account_login",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "start_login",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/claude/auth/login",
+      "source_module": "claude_account_login",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "complete_login",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/claude/auth/login/complete",
+      "source_module": "claude_account_login",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/codex/auth",
+      "source_module": "codex_auth",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "login",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/codex/auth/api-key",
+      "source_module": "codex_auth",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "import_login",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/codex/auth/import",
+      "source_module": "codex_auth",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "reload",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/codex/auth/reload",
+      "source_module": "codex_auth",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_goals_admin_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/codex/goals",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "put_codex_goals_admin_endpoint",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/codex/goals",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "reset",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/admin/codex/provider",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/codex/provider",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "save",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/codex/provider",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "models",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/codex/provider/models",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "entered_models",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/codex/provider/models",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "test",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/codex/provider/test",
+      "source_module": "codex_provider",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_subagents_admin_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/codex/subagents",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "put_codex_subagents_admin_endpoint",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/codex/subagents",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "import_login",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/cursor/auth/import",
+      "source_module": "cursor_desktop_login",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "listing",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/interactive-chat-shares/{session_id}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "create",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/interactive-chat-shares/{session_id}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "revoke",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/admin/interactive-chat-shares/{session_id}/{share_id}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "native_account",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/provider-accounts/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "change",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/admin/provider-connections/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/provider-connections/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "change",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/provider-connections/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "change",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/provider-connections/{backend}/check",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "models",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/provider-models/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "default_model",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/provider-models/{backend}",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "check_model",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/provider-models/{backend}/check",
+      "source_module": "provider_connections",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "server_restart_status_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/restart",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "restart_server_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/restart",
+      "source_module": "agent_server",
+      "status_code": 202,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_connection_deactivate_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/connections/{connection_id}/deactivate",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_connection_endpoint_update_endpoint",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/secure-peers/v1/connections/{connection_id}/endpoint",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_connection_forget_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/connections/{connection_id}/forget",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_host_endpoint",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/admin/secure-peers/v1/host",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_create_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_get_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_activate_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}/activate",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_approve_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}/approve",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_cancel_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}/cancel",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_completion_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}/completion",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_pairing_reject_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/pairings/{pairing_id}/reject",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_host_peers_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/secure-peers/v1/peers",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_host_peer_revoke_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/peers/{peer_id}/revoke",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_route_publish_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_route_revoke_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/secure-peers/v1/routes/{route_id}/revoke",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_status_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/secure-peers/v1/status",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team_hub_bootstrap_proof_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/team-hub/bootstrap-proof",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team_hub_host_status_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/team-hub/host",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team_hub_host_disable_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/team-hub/host/disable",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team_hub_host_enable_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/team-hub/host/enable",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "server_update_status_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/admin/update",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "cancel_server_update_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/update/cancel",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "check_server_update_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/update/check",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "ensure_server_update_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/update/ensure",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "updates",
+      "handler": "start_server_update_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/admin/update/start",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "agent_tools",
+      "handler": "create_provider_chat",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/chats",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "get_agent_cross_chat_live_response",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/cross-chat/exchanges/{exchange_id}/legs/{inbound_leg_id}/live-response",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_agent_cross_chat_exchange_response",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/cross-chat/exchanges/{exchange_id}/responses",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_agent_cross_chat_handoff",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/cross-chat/handoffs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "get_provider_chat_mailbox",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/cross-chat/inbox",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "read_provider_chat_mailbox",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/cross-chat/inbox/read",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "list_provider_cross_chat_routes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/cross-chat/routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_provider_route_handoff",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/cross-chat/routes/{route_id}/handoffs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "codex_provider_mcp",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/provider-tools/mcp",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "publish_agent_artifacts",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/sessions/{session_id}/artifacts",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "notifications",
+      "handler": "raise_agent_emergency_alert",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/sessions/{session_id}/emergency-alerts",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "list_agent_session_jobs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/sessions/{session_id}/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "create_agent_session_job",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/sessions/{session_id}/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "delete_agent_session_job",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/agent/sessions/{session_id}/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "update_agent_session_job",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/agent/sessions/{session_id}/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "get_agent_session_job_runs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/sessions/{session_id}/jobs/{job_id}/runs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "notifications",
+      "handler": "raise_agent_notification",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/sessions/{session_id}/notifications",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_provider_team_mail_routes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team-mail/routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "send_provider_team_mail",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/team-mail/routes/{route_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_provider_team_mentions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/mentions",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_provider_team_messages",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/messages",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "get_provider_team_message",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/messages/{message_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_provider_team_routes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "send_provider_team_message",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/agent/team/routes/{route_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_provider_team_skills",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/skills",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "get_provider_team_skill",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/agent/team/skills/{slug}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "search_chats",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/chats/search",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "diagnostics",
+      "handler": "connection_addresses",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/connection-addresses",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "get_cross_chat_exchange",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/cross-chat/exchanges/{exchange_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_cancel_cross_chat_exchange",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/cross-chat/exchanges/{exchange_id}/cancel",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_cross_chat_exchange_response",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/cross-chat/exchanges/{exchange_id}/responses",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_cross_chat_handoff",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/cross-chat/handoffs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "get_cross_chat_handoff",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/cross-chat/handoffs/{envelope_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "cancel_cross_chat_handoff",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/cross-chat/handoffs/{envelope_id}/cancel",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "diagnostics",
+      "handler": "host_diagnostics",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/diagnostics/host",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "notifications",
+      "handler": "emergency_alert_events",
+      "methods": [],
+      "path": "/api/emergency-alerts/events",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "files",
+      "handler": "get_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/files/{file_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_file",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/files/{file_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "diagnostics",
+      "handler": "health",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/health",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "list_jobs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "create_job",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "delete_job",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "update_job",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "run_job",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/jobs/{job_id}/run",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_local_sessions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/local-sessions",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "runtime_catalog",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/runtime/catalog",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "runtime_provider_usage",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/runtime/usage",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "search_all_session_timelines",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/search",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "list_sessions",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "create_session",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "bulk_import_sessions",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/bulk-import",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "delete_session",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_session",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "update_session",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_claude_context_usage_refresh",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/claude/context-usage/refresh",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "delete_claude_goal",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/claude/goal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "put_claude_goal",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/sessions/{session_id}/claude/goal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_claude_interaction_response",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/claude/interactions/{interaction_id}/resolve",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_claude_mcp",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/claude/mcp",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_claude_mcp",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/claude/mcp",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_claude_runtime",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/claude/runtime",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_background_terminals",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/codex/background-terminals",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_background_terminals_clean",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/background-terminals/clean",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_background_terminal_terminate",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/background-terminals/terminate",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_compact",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/compact",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "delete_codex_goal",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/codex/goal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_goal",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/codex/goal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "put_codex_goal",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/sessions/{session_id}/codex/goal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_interaction_response",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/interactions/{interaction_id}/resolve",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "load_codex_runtime",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/load",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_permission_profiles",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/codex/permission-profiles",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_review",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/review",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_rollback",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/rollback",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "rotate_codex_thread",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/rotate",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_codex_runtime",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/codex/runtime",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_codex_shell_command",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/codex/shell",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_turn_code_diff",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/diffs/{run_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "create_handoff_digest",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/digest",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "send_handoff_digest_background",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/digest/send",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "discard_empty_session",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/discard-empty",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "dismiss_empty_session",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/dismiss-empty",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "notifications",
+      "handler": "acknowledge_session_emergency",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/emergency/acknowledge",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "session_events",
+      "methods": [],
+      "path": "/api/sessions/{session_id}/events",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "files",
+      "handler": "list_session_files",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/files",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "upload_file",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/files",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_session_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/files/{file_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_session_file",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/files/{file_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_session_file_event",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/files/{file_id}/event",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "fork_session",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/fork",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "respond",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/gemini/interactions/{interaction_id}/resolve",
+      "source_module": "gemini_runner",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "runtime",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/gemini/runtime",
+      "source_module": "gemini_runner",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "retry_history_maintenance",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/history/maintenance",
+      "source_module": "agent_server",
+      "status_code": 202,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "prune_imported_history",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/history/prune-duplicates",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "import_history",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/import-history",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "get_chat_mailbox",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/inbox",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "delete_chat_mailbox_message",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/inbox/{message_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "list_session_jobs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "create_session_job",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/jobs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "delete_session_job",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "update_session_job",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}/jobs/{job_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "scheduling",
+      "handler": "get_session_job_runs",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/jobs/{job_id}/runs",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_session_linked_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/links/file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "files",
+      "handler": "get_session_linked_file",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/links/file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "reorder_session",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/order",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_session_timeline_pins",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/pins",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "delete_session_timeline_pin",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/pins/{item_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "put_session_timeline_pin",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/sessions/{session_id}/pins/{item_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "session_port_tunnel",
+      "methods": [],
+      "path": "/api/sessions/{session_id}/ports/{port}/tunnel/ws",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_processes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/processes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "tail_session_process_log",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/processes/log",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "revise_prompt",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}/prompts/{event_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_session_provider_commands",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/provider-commands",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_session_provider_reload",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/provider/reload",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "delete_queued_turn",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/queue/{queued_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "patch_queued_turn",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}/queue/{queued_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "post_move_queued_turn",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/queue/{queued_id}/move",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "post_run_queued_turn_now",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/queue/{queued_id}/run-now",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "post_skip_queued_cross_chat_delivery",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/queue/{queued_id}/skip-cross-chat-delivery",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "mark_session_read",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/read",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "get_session_run_trace",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/runs/{run_id}/trace",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "search_session_timeline",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/search",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "get_synced",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/side-chat",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post_synced",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/side-chat",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "cancel_synced",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/side-chat/requests/{request_id}",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "clear_synced",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/side-chat/{side_chat_id}",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "close_side_chat",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/side-chats/{side_chat_id}",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "post",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/side-questions",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "providers",
+      "handler": "delete",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/side-questions/{request_id}",
+      "source_module": "side_questions",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "stop_turn_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/stop",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_session_subagents",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/subagents",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "delete_session_terminal",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/terminal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_terminal",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/terminal",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "run_session_terminal_action",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/terminal/action",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "input_session_terminal",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/terminal/input",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "open_session_terminal",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/terminal/open",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "resize_session_terminal",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/terminal/resize",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_terminal_windows",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/terminal/windows",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "session_terminal",
+      "methods": [],
+      "path": "/api/sessions/{session_id}/terminal/ws",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_timeline_event_anchor",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/timeline-event/{event_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "get_timeline_index",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/timeline-index",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_tmux_panes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/tmux",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "capture_session_tmux_pane",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/tmux/capture",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "execution",
+      "handler": "post_turn",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/turns",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "chat",
+      "handler": "mark_session_unread",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/unread",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_absolute_workspace_entries",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-entries",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "delete_session_absolute_workspace_entry",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "patch_session_absolute_workspace_entry",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "post_session_absolute_workspace_entry",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_absolute_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "put_session_absolute_file",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_absolute_workspace_preview",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_absolute_workspace_preview",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_absolute_workspace_preview",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/absolute-preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_download",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/download",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_download",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/download",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_download",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/download",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_entries",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/entries",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "delete_session_workspace_entry",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "patch_session_workspace_entry",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "post_session_workspace_entry",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/entry",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "put_session_workspace_file",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "workspace_git_status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/git",
+      "source_module": "workspace_git",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "workspace_git_action",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/git/action",
+      "source_module": "workspace_git",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "workspace_git_conflict",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/git/conflict",
+      "source_module": "workspace_git",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "workspace_git_diff",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/git/diff",
+      "source_module": "workspace_git",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "intelligence_status",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/intelligence",
+      "source_module": "workspace_intelligence",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "intelligence_socket",
+      "methods": [],
+      "path": "/api/sessions/{session_id}/workspace/intelligence/{language}",
+      "source_module": "workspace_intelligence",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_preview",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_preview",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "get_session_workspace_preview",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/preview",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "workspace",
+      "handler": "search_session_workspace",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/workspace/search",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "list_agent_handoff_routes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-handoff-routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "create_agent_handoff_route",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-handoff-routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "delete_agent_handoff_route",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-handoff-routes/{route_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "messaging",
+      "handler": "update_agent_handoff_route",
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-handoff-routes/{route_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "list_agent_team_mail_routes",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-team-mail-routes",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "delete_agent_team_mail_route",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/sessions/{source_session_id}/agent-team-mail-routes/{route_id}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team-hub",
+      "methods": [],
+      "path": "/api/team-hub",
+      "source_module": "team_hub_host",
+      "status_code": null,
+      "transport": "asgi_mount"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "DELETE",
+        "GET",
+        "HEAD",
+        "POST",
+        "PUT"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "HEAD"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "secure_peer_hub_proxy_endpoint",
+      "methods": [
+        "PUT"
+      ],
+      "path": "/api/team-hub-secure/{connection_id}/{hub_path:path}",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "team",
+      "handler": "team-hub-server-session",
+      "methods": [],
+      "path": "/api/team-hub-server",
+      "source_module": "team_hub_host",
+      "status_code": null,
+      "transport": "asgi_mount"
+    },
+    {
+      "feature": "team",
+      "handler": "team_mail_hint_events",
+      "methods": [],
+      "path": "/api/team-mail-hints/events",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "websocket"
+    },
+    {
+      "feature": "workspace",
+      "handler": "complete_working_directory",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/working-directories/complete",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "asset",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/interactive-chat/assets/{asset:path}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "shell",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/interactive-chat/{share_id}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "controls",
+      "methods": [
+        "GET"
+      ],
+      "path": "/interactive-chat/{share_id}/controls",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "control",
+      "methods": [
+        "POST"
+      ],
+      "path": "/interactive-chat/{share_id}/controls",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "events",
+      "methods": [
+        "GET"
+      ],
+      "path": "/interactive-chat/{share_id}/events",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "download_file",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/interactive-chat/{share_id}/files/{handle}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "video",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/interactive-chat/{share_id}/media/{handle}",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "prompt",
+      "methods": [
+        "POST"
+      ],
+      "path": "/interactive-chat/{share_id}/prompts",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "redeem",
+      "methods": [
+        "POST"
+      ],
+      "path": "/interactive-chat/{share_id}/redeem",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "state",
+      "methods": [
+        "GET"
+      ],
+      "path": "/interactive-chat/{share_id}/state",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "upload",
+      "methods": [
+        "POST"
+      ],
+      "path": "/interactive-chat/{share_id}/uploads",
+      "source_module": "interactive_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "view",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/share/{token}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "bearer_video",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/share/{token}/media/{page}/{message_index}/{video_index}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "token_entry",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/shared-chat/{share_id}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "common_video",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "path": "/shared-chat/{share_id}/media/{page}/{message_index}/{video_index}",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
+      "feature": "sharing",
+      "handler": "unlock",
+      "methods": [
+        "POST"
+      ],
+      "path": "/shared-chat/{share_id}/unlock",
+      "source_module": "public_chat_share_routes",
+      "status_code": null,
+      "transport": "http"
+    }
+  ]
+}

@@ -90,6 +90,7 @@ server/
       storage/                     # SQLite, JSONL, migrations, transactions
       journal_scan/                # first native slice; moves under storage
       unread_projection/           # live and recovered unread state machine
+      python_bridge/               # extension assembly and compatibility ports
     tests/                         # wire, state and process-boundary suites
   python_bridge/
     claude/                        # isolated Claude Agent SDK worker
@@ -209,6 +210,15 @@ coalescing and broadcasts. Focused filesystem tests include real syscall
 tracing on Linux. An isolated offscreen app exercised a native-written journal,
 mark-read persistence and server restart with the persisted state retained.
 SQLite transaction stores and the API/provider/lifecycle host remain Python.
+
+The workspace now separates interpreter-independent `identity`, `storage` and
+`contracts` libraries from the Python extension assembly. Native identity
+policy is available behind `AGENTSDOCK_RUST_IDENTITY`; live HTTP tests and an
+isolated offscreen app covered authentication and My Agents status reads.
+The registered API baseline captures 265 entries, including included routers
+and two opaque Team Hub mount boundaries, with explicit feature ownership.
+Team Hub's mounted internals still need separate coverage. A route inventory
+is not a Rust route implementation; no native HTTP listener exists yet.
 
 ## 5. Bridge, compatibility and rollback
 

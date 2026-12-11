@@ -2,7 +2,6 @@
 //! The Python facade still owns cursors and receipt objects; native code now
 //! performs their bounded parsing and raw-byte hashing.
 
-use agentsdock_unread_projection as unread;
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -493,7 +492,7 @@ type RecordResult = (Option<Vec<u8>>, u64, bool, bool, bool);
 #[pyfunction]
 #[pyo3(signature = (stream, end, now, deadline, budget_seconds, cancelled, project, strict, require_newline, allow_nul_padding, max_retained_bytes, retained_fields, max_nodes, max_depth, max_key_bytes, max_scalar_bytes, chunk_bytes))]
 #[allow(clippy::too_many_arguments)]
-fn scan_record<'py>(
+pub fn scan_record<'py>(
     py: Python<'py>,
     stream: Bound<'py, PyAny>,
     end: u64,
@@ -610,7 +609,7 @@ fn to_python(error: ScanError) -> PyErr {
 #[pyfunction]
 #[pyo3(signature = (stream, start, end, digest, now, deadline, budget_seconds, cancelled, chunk_bytes))]
 #[allow(clippy::too_many_arguments)]
-fn hash_record<'py>(
+pub fn hash_record<'py>(
     py: Python<'py>,
     stream: Bound<'py, PyAny>,
     start: u64,
@@ -650,28 +649,6 @@ fn hash_record<'py>(
     })();
     stream.call_method1("seek", (saved,))?;
     operation
-}
-
-#[pymodule]
-fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(
-        agentsdock_storage::write_session_snapshot,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        agentsdock_storage::append_journal_record,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(
-        agentsdock_storage::append_journal_batch,
-        module
-    )?)?;
-    module.add_function(wrap_pyfunction!(unread::project_unread_event, module)?)?;
-    module.add_function(wrap_pyfunction!(unread::recover_unread_events, module)?)?;
-    module.add("BudgetExceeded", module.py().get_type::<BudgetExceeded>())?;
-    module.add_function(wrap_pyfunction!(scan_record, module)?)?;
-    module.add_function(wrap_pyfunction!(hash_record, module)?)?;
-    Ok(())
 }
 
 #[cfg(test)]
