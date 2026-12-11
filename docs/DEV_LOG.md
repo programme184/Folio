@@ -14591,3 +14591,24 @@ away again. No real provider turn, server restart, or network outage was tested.
 Focused bridge and forwarding regressions, TypeScript check and production
 compilation were run. Availability: source and isolated local build only; no
 server deployment or release.
+
+### Local desktop installation and installed-artifact check
+
+Committed the IDE bridge fix and installed a new Linux directory package in the
+local desktop slot, retaining the previous directory package as a rollback copy.
+The desktop was restarted from the installed package. In a separate isolated
+user profile launched from that exact installed executable, opened Code OSS from
+the IDE button, switched from test server A to test server B, and confirmed the
+IDE still rendered A's project chat without a disconnect message. An
+authenticated IDE bridge request read A's chat context and project directory
+while B was selected. Switched back to A and then to B again; the same bridge
+continued to serve A. Both test servers were real isolated AgentsServer
+processes. The existing working IDE window was left untouched; it belongs to
+the previous desktop process and must be reopened from the updated Folio.
+
+The affected IDE and forwarding regressions, typecheck and production build
+passed. The full desktop test command reported seven failures outside this
+workflow in Codex account, updater metadata, workspace focus, styling, and
+settings tests; it is not an all-green release gate. No provider turn, network
+outage, or server restart was exercised. Availability: local installed
+diagnostic package only; no public release or server deployment.
