@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 pub struct ServiceState {
     pub token: String,
-    pub ownership: ProcessOwnership,
+    pub ownership: Arc<ProcessOwnership>,
+    pub sessions: agentsdock_sessions::registry::Registry,
 }
 
 /// Diagnostic transport only until legacy API feature cutovers are accepted.

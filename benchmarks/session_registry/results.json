@@ -1,0 +1,42 @@
+{
+  "records": 500,
+  "operations": 50,
+  "runs": 5,
+  "samples_seconds": {
+    "python": [
+      0.10112385200045537,
+      0.1037402869988,
+      0.16117039600067073,
+      0.1657846129965037,
+      0.13424198299617274
+    ],
+    "rust": [
+      0.125673415,
+      0.120186297,
+      0.109052234,
+      0.137007249,
+      0.111524449
+    ]
+  },
+  "snapshot_bytes": {
+    "python": [
+      1762201,
+      1762201,
+      1762201,
+      1762201,
+      1762201
+    ],
+    "rust": [
+      912201,
+      912201,
+      912201,
+      912201,
+      912201
+    ]
+  },
+  "median_seconds": {
+    "python": 0.13424198299617274,
+    "rust": 0.120186297
+  },
+  "scope": "Awaited mark-read domain rules, async ownership, full encoding, atomic non-fsync publication; identical complete snapshots and write counts. Excludes imports, startup/load, process/RPC transport, output decoding, HTTP and SDK. Rust also validates its execution-owner fence. Python retains ASCII-escaped JSON; Rust writes UTF-8, so byte sizes differ despite equal parsed snapshots. Component comparison only; no memory or whole-server claim."
+}

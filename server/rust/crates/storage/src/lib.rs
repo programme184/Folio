@@ -21,6 +21,17 @@ fn private_new(path: &Path) -> io::Result<File> {
 /// Atomic publication; a failure before rename leaves the prior snapshot intact.
 /// A directory-sync failure after rename is reported as a durability failure.
 pub fn atomic_snapshot(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
+    atomic_snapshot_guarded(path, bytes, durable, || Ok(()))
+}
+
+/// Check the caller's process identity immediately before publication. A failed
+/// fence removes staging bytes without replacing the last committed snapshot.
+pub fn atomic_snapshot_guarded(
+    path: &Path,
+    bytes: &[u8],
+    durable: bool,
+    guard: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -45,6 +56,7 @@ pub fn atomic_snapshot(path: &Path, bytes: &[u8], durable: bool) -> io::Result<(
             output.sync_all()?;
         }
         drop(output);
+        guard()?;
         fs::rename(&temporary, path)?;
         #[cfg(unix)]
         if durable {
@@ -142,6 +154,22 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"new");
         assert_eq!(append_record(&path, b"\n").unwrap(), 3);
         assert_eq!(fs::read(&path).unwrap(), b"new\n");
+        assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
+    }
+    #[test]
+    fn revoked_publication_fence_preserves_previous_snapshot() {
+        let directory = Directory::new();
+        let path = directory.0.join("sessions.json");
+        atomic_snapshot(&path, b"previous", true).unwrap();
+        let error = atomic_snapshot_guarded(&path, b"candidate", true, || {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "ownership revoked",
+            ))
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&path).unwrap(), b"previous");
         assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
     }
     #[test]

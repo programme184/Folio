@@ -103,6 +103,45 @@ class NativeServiceProcessTests(unittest.TestCase):
         process.send_signal(signal.SIGTERM)
         self.assertEqual(process.wait(timeout=15), 0)
 
+    def test_registry_loads_legacy_snapshot_without_rewriting_or_leaking_records(self):
+        self.state.mkdir(mode=0o700)
+        source = self.state / 'sessions.json'
+        raw = json.dumps({'fixture': {'id': 'fixture', 'backend': 'codex',
+                         'system_prompt': 'synthetic private prompt',
+                         'latest_agent_event_seq': 2**130,
+                         'unknown_future': {'$serde_json::private::Number': '123'}}}).encode()
+        source.write_bytes(raw)
+        token = [('X-AgentsDock-Token', 'disposable-native-secret')]
+        for _ in range(2):
+            process, port = self.start()
+            endpoint = '/internal/native/v1/session-registry'
+            self.assertEqual(self.request(port, path=endpoint)[0], 401)
+            status, body = self.request(port, token, endpoint)
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), {'runtime': 'rust', 'client_api_ready': False,
+                'record_count': 1, 'revision': 0, 'persisted_revision': 0,
+                'durable_revision': 0, 'writes': 0, 'last_write_failed': False})
+            self.assertNotIn(b'synthetic private prompt', body)
+            self.assertNotIn(b'unknown_future', body)
+            process.terminate()
+            self.assertEqual(process.wait(timeout=15), 0)
+            self.assertEqual(source.read_bytes(), raw)
+
+    def test_unreadable_registry_refuses_startup_and_preserves_bytes(self):
+        self.state.mkdir(mode=0o700)
+        source = self.state / 'sessions.json'
+        for raw in (b'{truncated', b'[]', b'{"fixture": false}'):
+            source.write_bytes(raw)
+            failed = subprocess.run(self.command(), env=self.env, capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(failed.stdout, '')
+            self.assertEqual(source.read_bytes(), raw)
+        source.unlink()
+        source.symlink_to(self.state / 'missing-snapshot')
+        failed = subprocess.run(self.command(), env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertTrue(source.is_symlink())
+
     def test_both_legacy_entry_points_are_fenced_and_reusable_after_exit(self):
         process, port = self.start()
         for module in ('server_instances', 'execution_ownership'):

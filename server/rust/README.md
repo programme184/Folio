@@ -297,3 +297,61 @@ parity, signed upgrade/rollback and complete Rust HTTP acceptance remain open.
 The same-contract projection benchmark in `benchmarks/session_model` measured
 the mixed Python/Rust bridge slower than the Python baseline. Keep it opt-in;
 these measurements cannot establish standalone Rust service performance.
+
+## Native session registry and snapshot worker
+
+The independent process now opens `sessions.json` into a Rust-owned registry
+and joins its writer at shutdown. `sessions/registry` separates command
+admission, disk publication, the asynchronous worker and its public facade.
+The 256-entry admission channel and bounded covering-write waiters apply
+backpressure. Deferred changes share a debounce window with a maximum latency;
+flush and durable waiters receive their covering write result. Once admitted,
+caller cancellation cannot cancel or reorder the filesystem operation.
+
+Immutable map snapshots and per-record `Arc` values keep reads available during
+I/O and retain unrelated large payloads across mutations. Insertion order is
+preserved on load, duplicate-key replacement, removal, insertion and publication,
+including the stable tie behavior of old order repair. Arbitrary-size integer
+cursors and unknown fields are preserved. Syntax-directed ordered root decoding
+does not change generic protocol map ordering. Execution ownership is checked
+before command admission and immediately before atomic publication. The store
+uses the resolved root bound to its process fence, so retargeting a configured
+root alias cannot redirect writes.
+
+`/internal/native/v1/session-registry` exposes authenticated migration statistics
+only, using the existing strict operational realm. It never returns records or
+credentials. The existing status and listener still say `client_api_ready:false`.
+Invalid/truncated/nonobject or dangling-link registries fail startup without
+rewriting the source. Native decoding remains strict JSON with a 128-level
+ceiling; legacy nonfinite values, isolated surrogates and different resource
+limits need additional compatibility work before registry cutover.
+
+The native registry runs selected domain commands against prepared records;
+`InsertPrepared` and `RemoveRecord` are internal primitives. They do not replace
+creation authorization/provider binding or delete-time pair retirement and
+owned-file cleanup. Failed nontransactional saves retain admitted memory state
+for an explicit retry and report the failure, matching legacy save behavior.
+Application transactions still need their corresponding rollback/journal work.
+Provider startup recovery, migration normalization, full create/update/delete,
+HTTP/WebSocket handlers and the Python-host registry have not cut over. No
+actual desktop workflow uses this new independent registry yet; real-app
+acceptance for that boundary remains pending.
+
+The test-only `registry_driver` refuses unmarked state and runs without Python
+on PATH. Its contract tests compare complete state and real files with the
+maintained Python `SessionStore` over 70 operations, then restart the native
+registry. Unit/process checks cover coalescing, max latency, immutable reads,
+cancelled waiters, write failure/retry, CAS, malformed state and identity changes.
+The component benchmark in `benchmarks/session_registry` compares identical
+snapshots and write counts, excluding startup, RPC, HTTP and SDK execution.
+
+The registry's default debounce/max-latency values match the legacy 0.25/2.0
+seconds. `agentsd` reads the current save-timer settings with legacy environment
+aliases and clamps the maximum window to the debounce value; invalid native
+timers fail startup rather than crashing a writer.
+
+For a reproducible app-generated snapshot handoff, run the offscreen harness
+with `--session-model --native-registry-binary /path/to/agentsd`. It exercises the
+existing app transport, then loads a disposable copy of its produced snapshot
+in the interpreter-free process and checks authentication/counts and unchanged
+bytes. This validates format handoff, not UI use of native session APIs.

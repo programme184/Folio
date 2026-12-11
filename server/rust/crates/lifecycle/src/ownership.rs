@@ -19,6 +19,16 @@ impl ProcessOwnership {
             execution,
         })
     }
+    /// Resolved state root bound to the acquired execution fence. Application
+    /// stores must use this path, rather than re-resolving a mutable root alias.
+    pub fn state_directory(&self) -> &Path {
+        self.execution
+            .path
+            .parent()
+            .expect("lock has admin directory")
+            .parent()
+            .expect("admin has state root")
+    }
     pub fn validate(&self) -> Result<(), LeaseError> {
         self.execution.validate()
     }

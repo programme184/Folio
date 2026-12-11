@@ -1,0 +1,232 @@
+//! Native session registry and bounded asynchronous persistence owner.
+//!
+//! Once a message enters the actor, dropping its caller does not cancel its
+//! filesystem write. Immutable snapshots remain readable during publication;
+//! the single writer prevents an older snapshot landing after a newer one.
+mod command;
+mod disk;
+mod worker;
+use agentsdock_lifecycle::ProcessOwnership;
+pub use command::Command;
+use indexmap::IndexMap;
+use serde_json::Value;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::{mpsc, oneshot};
+
+#[derive(Clone, Debug)]
+pub struct Error {
+    pub status: u16,
+    pub message: String,
+}
+impl Error {
+    fn storage(message: impl Into<String>) -> Self {
+        Self {
+            status: 500,
+            message: message.into(),
+        }
+    }
+    fn ownership(message: String) -> Self {
+        Self {
+            status: 503,
+            message,
+        }
+    }
+    fn closed() -> Self {
+        Self {
+            status: 503,
+            message: "session registry is closed".into(),
+        }
+    }
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for Error {}
+impl From<crate::Error> for Error {
+    fn from(error: crate::Error) -> Self {
+        Self {
+            status: match &error {
+                crate::Error::Rule(code, _) => *code,
+                _ => 400,
+            },
+            message: error.to_string(),
+        }
+    }
+}
+pub type Result<T> = std::result::Result<T, Error>;
+#[derive(Clone, Copy, Default)]
+pub enum SaveMode {
+    /// Acknowledges memory admission; use flush/shutdown to observe persistence.
+    Deferred,
+    #[default]
+    Flush,
+    Durable,
+}
+#[derive(Clone, Copy)]
+pub struct Config {
+    pub debounce: Duration,
+    pub max_latency: Duration,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            debounce: Duration::from_millis(250),
+            max_latency: Duration::from_secs(2),
+        }
+    }
+}
+impl Config {
+    /// Current names take precedence even when present but malformed, matching
+    /// legacy setting lookup. Fail invalid native timer configuration closed.
+    pub fn from_settings(get: impl Fn(&str) -> Option<String>) -> Result<Self> {
+        fn seconds(
+            get: &impl Fn(&str) -> Option<String>,
+            suffix: &str,
+            default: f64,
+        ) -> Result<Duration> {
+            let value = get(&format!("AGENTSDOCK_{suffix}"))
+                .or_else(|| get(&format!("ZENITHBOT_{suffix}")));
+            let seconds = match value {
+                Some(value) => value
+                    .trim()
+                    .parse::<f64>()
+                    .map_err(|_| Error::storage("invalid session save timer"))?,
+                None => default,
+            };
+            if !seconds.is_finite() {
+                return Err(Error::storage("invalid session save timer"));
+            }
+            Duration::try_from_secs_f64(seconds.max(0.0))
+                .map_err(|_| Error::storage("invalid session save timer"))
+        }
+        let debounce = seconds(&get, "SESSIONS_SAVE_DEBOUNCE_SECONDS", 0.25)?;
+        let max_latency = seconds(&get, "SESSIONS_SAVE_MAX_LATENCY_SECONDS", 2.0)?.max(debounce);
+        // Instant arithmetic must never panic in the worker on bad settings.
+        if tokio::time::Instant::now()
+            .checked_add(max_latency)
+            .is_none()
+        {
+            return Err(Error::storage("session save timer exceeds clock range"));
+        }
+        Ok(Self {
+            debounce,
+            max_latency,
+        })
+    }
+}
+pub type Records = IndexMap<String, Arc<Value>>;
+#[derive(Clone, Debug)]
+pub struct Snapshot {
+    pub records: Arc<Records>,
+    pub revision: u64,
+    pub persisted_revision: u64,
+    pub durable_revision: u64,
+    pub writes: u64,
+    pub last_write_failed: bool,
+}
+#[derive(Clone, Debug)]
+pub struct Receipt {
+    pub revision: u64,
+    pub value: Value,
+}
+type Reply = oneshot::Sender<Result<Receipt>>;
+enum Message {
+    Snapshot(oneshot::Sender<Snapshot>),
+    Apply {
+        command: Command,
+        expected: Option<u64>,
+        mode: SaveMode,
+        reply: Reply,
+    },
+    Flush {
+        durable: bool,
+        reply: Reply,
+    },
+    Shutdown(Reply),
+}
+#[derive(Clone)]
+pub struct Registry {
+    sender: mpsc::Sender<Message>,
+}
+impl Registry {
+    /// The caller must retain both process fences before opening application
+    /// state. A corrupt source is preserved and startup fails closed.
+    pub async fn open(ownership: Arc<ProcessOwnership>, config: Config) -> Result<Self> {
+        let now = tokio::time::Instant::now();
+        if now.checked_add(config.debounce).is_none()
+            || now.checked_add(config.max_latency).is_none()
+        {
+            return Err(Error::storage("session save timer exceeds clock range"));
+        }
+        ownership
+            .validate()
+            .map_err(|e| Error::ownership(e.to_string()))?;
+        let path = ownership.state_directory().join("sessions.json");
+        let source = path.clone();
+        let records = tokio::task::spawn_blocking(move || disk::load(&source))
+            .await
+            .map_err(|e| Error::storage(e.to_string()))??;
+        Ok(Self::start(
+            records,
+            Arc::new(disk::Disk { path, ownership }),
+            config,
+        ))
+    }
+    fn start(records: Records, sink: Arc<dyn disk::Sink>, config: Config) -> Self {
+        let (sender, receiver) = mpsc::channel(256);
+        tokio::spawn(worker::run(records, sink, config, receiver));
+        Self { sender }
+    }
+    pub async fn snapshot(&self) -> Result<Snapshot> {
+        let (send, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Snapshot(send))
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())
+    }
+    /// `expected` is a registry revision CAS, never a provider identity. Domain
+    /// errors discard the candidate map atomically. Persistence errors retain
+    /// admitted state for explicit retry, as legacy nontransactional saves do.
+    pub async fn apply(
+        &self,
+        command: Command,
+        expected: Option<u64>,
+        mode: SaveMode,
+    ) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Apply {
+                command,
+                expected,
+                mode,
+                reply,
+            })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    pub async fn flush(&self, durable: bool) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Flush { durable, reply })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    /// Stops admission, joins in-flight writes and flushes deferred changes.
+    /// An error is returned when the final covering snapshot could not commit.
+    pub async fn shutdown(&self) -> Result<()> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Shutdown(reply))
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())??;
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests;

@@ -3,6 +3,7 @@ pub mod identity;
 pub mod ordering;
 pub mod projection;
 pub mod read_state;
+pub mod registry;
 pub mod scalar;
 pub mod title;
 use serde_json::{Map, Value, json};

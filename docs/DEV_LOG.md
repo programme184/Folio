@@ -14943,3 +14943,55 @@ assertions and client WebSocket reconnection. Python rollback passed 225 tests;
 the native/legacy mailbox driver suites passed 42 tests. Workspace Rust tests,
 formatting, warning-free Clippy, pinned license verification and the 265-entry
 API inventory check passed. Full-service replacement remains in progress.
+
+
+### Independent native session registry and writer (development source)
+
+Added Rust registry ownership with separate command, disk and asynchronous
+worker modules. Existing ordered session snapshots, unknown fields and
+arbitrary integer cursors are retained. Bounded admission and covering-write
+waiters support coalescing, immediate/durable flush and cancellation-safe
+filesystem ownership. Reads retain immutable snapshots while writes run.
+The execution-owner fence is checked at admission/publication, and a resolved root prevents
+configured-alias retargeting from redirecting writes.
+
+The independent daemon now loads session snapshots and joins its registry at
+shutdown. A strict authenticated diagnostic endpoint returns counts only;
+`client_api_ready` remains false. Truncated/nonobject and dangling-link state
+refuses startup without replacing original bytes. This does not migrate the
+Python-host registry, startup/provider normalization, creation/deletion effects,
+transactional grant rollback or client HTTP/WebSocket session handlers. Native
+strict JSON limits and unusual legacy nonfinite/surrogate values require more
+compatibility work. Actual desktop acceptance of this independent registry is
+pending; no provider parity, installed update or release is claimed.
+
+A real native subprocess with no Python on PATH matched complete Python state
+and persisted snapshots across 70 domain operations and a restart. Fault checks
+covered write failure/retry and stale revisions. Native worker tests exercised
+coalescing, bounded latency, cancelled waiters, reads during blocked writes,
+shutdown failure, duplicate/insertion order and changed identity. Independent
+daemon transport tests checked authenticated statistics, source preservation
+and existing process fences. All fixtures used isolated synthetic state.
+
+The same-contract component comparison performed 50 awaited mark-read writes
+across 500 records, five trials per backend, checking full snapshots and exact
+write counts. Medians were 0.134242 s Python and 0.120186 s native. The timing
+includes encoding and non-fsync atomic publication; it excludes startup, RPC,
+HTTP and SDK turns. Visible sample variability prevents a broad performance
+claim. Python's ASCII-escaped snapshot was 1,762,201 bytes versus 912,201
+native UTF-8 bytes, so encoding/write volume also confounds language comparison.
+Benchmark sources and raw results are recorded with the implementation.
+
+The source-distribution wheel was rebuilt in a fresh target and installed into
+an isolated environment; 249 affected native compatibility tests passed, along
+with 42 native/legacy mailbox driver checks and seven independent-daemon tests.
+The native registry differential tests passed across a separate interpreter-free
+process. Rust workspace tests, formatting, warning-free Clippy, release builds,
+pinned licenses and the 265-route baseline check passed.
+
+The source-built offscreen desktop was rerun with that installed wheel through
+unread/read, drag reorder, inbox deletion and server restart/reconnection. A
+second independent Rust process loaded a disposable copy of the resulting
+actual app snapshot, reported two records and retained exact source bytes.
+This tests snapshot format handoff; the UI still used its existing host API.
+Independent-registry UI acceptance and full service migration remain pending.

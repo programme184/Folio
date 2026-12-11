@@ -4,12 +4,13 @@ Build the Electron source first. Run with --native-pythonpath pointing to the
 built/installed extension directory. Evidence is synthetic and retained in the
 printed temporary directory; no installed app or user service is touched.
 """
-import argparse,base64,json,os,signal,socket,subprocess,tempfile,time,urllib.request
+import argparse,base64,json,os,select,signal,socket,subprocess,tempfile,time,urllib.request
 from pathlib import Path
 from websockets.sync.client import connect
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--native-pythonpath',type=Path,required=True)
 parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
+parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 options=parser.parse_args()
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
@@ -137,6 +138,23 @@ try:
  wait(lambda:'WebSocket /api/sessions/recipient/events' in (root/'server-restart.log').read_text())
  assert not cdp.evaluate('Boolean(document.querySelector(".chat-inbox-message"))')
  print('PASS: Native app opened inbox twice, preserved unread mail, deleted it through real HTTP, and source server restart retained deletion.',flush=True)
+ if options.native_registry_binary:
+  native_state=root/'native-registry-state';native_state.mkdir(mode=0o700)
+  snapshot=(root/'state/sessions.json').read_bytes()
+  (native_state/'sessions.json').write_bytes(snapshot)
+  native_log=(root/'native-registry.log').open('w');logs.append(native_log)
+  native=subprocess.Popen([str(options.native_registry_binary.resolve()),'serve','--state-dir',str(native_state),'--port','0'],env={'PATH':'/nonexistent','HOME':str(root/'home'),'AGENTSDOCK_AGENT_TOKEN':'synthetic-native-registry-secret'},stdout=subprocess.PIPE,stderr=native_log,text=True,start_new_session=True)
+  processes.append(native);logs.append(native.stdout)
+  wait(lambda:select.select([native.stdout],[],[],0)[0])
+  event=json.loads(native.stdout.readline())
+  assert event['client_api_ready'] is False
+  request=urllib.request.Request('http://'+event['address']+'/internal/native/v1/session-registry',headers={'X-AgentsDock-Token':'synthetic-native-registry-secret'})
+  with urllib.request.urlopen(request,timeout=3) as response:status=json.load(response)
+  assert status['record_count']==len(json.loads(snapshot))==2
+  assert status['writes']==0 and status['client_api_ready'] is False
+  os.killpg(native.pid,signal.SIGTERM);assert native.wait(timeout=15)==0
+  assert (native_state/'sessions.json').read_bytes()==snapshot
+  print('PASS: Independent Rust process loaded an unchanged copy of the actual app snapshot. UI cutover to that registry remains pending.',flush=True)
  cdp.ws.close()
 finally:
  for process in reversed(processes):

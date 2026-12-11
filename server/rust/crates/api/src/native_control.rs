@@ -12,7 +12,9 @@ use serde_json::json;
 use std::sync::Arc;
 
 pub fn routes() -> Router<Arc<ServiceState>> {
-    Router::new().route("/internal/native/v1/status", get(status))
+    Router::new()
+        .route("/internal/native/v1/status", get(status))
+        .route("/internal/native/v1/session-registry", get(registry_status))
 }
 
 pub async fn authorize(
@@ -53,4 +55,29 @@ async fn status(State(state): State<Arc<ServiceState>>) -> Response {
             .into_response();
     }
     Json(json!({"runtime":"rust", "client_api_ready":false, "state_owned":true})).into_response()
+}
+
+// Migration diagnostics only: never expose private session records through the
+// operational realm or pretend provider/session application APIs have cut over.
+async fn registry_status(State(state): State<Arc<ServiceState>>) -> Response {
+    if state.ownership.validate().is_err() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"detail":"state ownership changed"})),
+        )
+            .into_response();
+    }
+    match state.sessions.snapshot().await {
+        Ok(snapshot) => Json(json!({"runtime":"rust", "client_api_ready":false,
+            "record_count":snapshot.records.len(), "revision":snapshot.revision,
+            "persisted_revision":snapshot.persisted_revision,
+            "durable_revision":snapshot.durable_revision,
+            "writes":snapshot.writes, "last_write_failed":snapshot.last_write_failed}))
+        .into_response(),
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"detail":"session registry unavailable"})),
+        )
+            .into_response(),
+    }
 }

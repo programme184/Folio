@@ -1,7 +1,7 @@
 //! Strict value codec: arbitrary integers and literal object keys keep their
 //! syntax types. Do not deserialize untrusted generic values through serde's
 //! private arbitrary-precision map tokens.
-use serde_json::{Map, Number, Value};
+use serde_json::{Number, Value};
 #[derive(Debug)]
 pub enum Error {
     Json(serde_json::Error),
@@ -32,6 +32,18 @@ pub fn parse(text: &str) -> Result<Value, Error> {
         return Err(parser.error("Trailing JSON data"));
     }
     Ok(value)
+}
+/// Retain source entry order at a registry boundary without changing the
+/// generic Value map ordering used by existing protocol/signature code.
+/// Consumers insert duplicate keys with last-value/first-position semantics.
+pub fn parse_object_entries(text: &str) -> Result<Vec<(String, Value)>, Error> {
+    let mut parser = Parser { text, position: 0 };
+    let entries = parser.object_entries(0)?;
+    parser.whitespace();
+    if parser.position != text.len() {
+        return Err(parser.error("Trailing JSON data"));
+    }
+    Ok(entries)
 }
 struct Parser<'a> {
     text: &'a str,
@@ -91,31 +103,9 @@ impl Parser<'_> {
         }
         self.whitespace();
         match self.byte() {
-            Some(b'{') => {
-                self.position += 1;
-                let mut map = Map::new();
-                self.whitespace();
-                if self.consume(b'}') {
-                    return Ok(Value::Object(map));
-                }
-                loop {
-                    self.whitespace();
-                    let key = self.string()?;
-                    self.whitespace();
-                    if !self.consume(b':') {
-                        return Err(self.error("Expected JSON colon"));
-                    }
-                    map.insert(key, self.value(depth + 1)?);
-                    self.whitespace();
-                    if self.consume(b'}') {
-                        break;
-                    }
-                    if !self.consume(b',') {
-                        return Err(self.error("Expected JSON object delimiter"));
-                    }
-                }
-                Ok(Value::Object(map))
-            }
+            Some(b'{') => Ok(Value::Object(
+                self.object_entries(depth)?.into_iter().collect(),
+            )),
             Some(b'[') => {
                 self.position += 1;
                 let mut values = vec![];
@@ -154,6 +144,34 @@ impl Parser<'_> {
             _ => Err(self.error("Invalid JSON value")),
         }
     }
+    fn object_entries(&mut self, depth: usize) -> Result<Vec<(String, Value)>, Error> {
+        self.whitespace();
+        if !self.consume(b'{') {
+            return Err(self.error("Expected JSON object"));
+        }
+        let mut entries = vec![];
+        self.whitespace();
+        if self.consume(b'}') {
+            return Ok(entries);
+        }
+        loop {
+            self.whitespace();
+            let key = self.string()?;
+            self.whitespace();
+            if !self.consume(b':') {
+                return Err(self.error("Expected JSON colon"));
+            }
+            entries.push((key, self.value(depth + 1)?));
+            self.whitespace();
+            if self.consume(b'}') {
+                break;
+            }
+            if !self.consume(b',') {
+                return Err(self.error("Expected JSON object delimiter"));
+            }
+        }
+        Ok(entries)
+    }
     fn literal(&mut self, text: &str, value: Value) -> Result<Value, Error> {
         if self.text[self.position..].starts_with(text) {
             self.position += text.len();
@@ -183,6 +201,22 @@ mod tests {
             parse(r#"{"duplicate":1,"duplicate":2}"#).unwrap()["duplicate"],
             2
         );
+    }
+    #[test]
+    fn registry_entry_decoder_retains_order_and_duplicate_positions() {
+        let entries =
+            parse_object_entries(r#"{"z":{"$serde_json::private::Number":"123"},"a":2,"z":3}"#)
+                .unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>(),
+            vec!["z", "a", "z"]
+        );
+        assert!(entries[0].1.is_object());
+        assert!(parse_object_entries("[]").is_err());
+        assert!(parse_object_entries("{} trailing").is_err());
     }
     #[test]
     fn malformed_and_excessively_nested_values_are_rejected() {

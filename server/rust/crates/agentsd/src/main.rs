@@ -19,10 +19,19 @@ async fn run() -> Result<(), Box<dyn Error>> {
     if agentsdock_identity::exact_header_secret(token.as_bytes()).is_none() {
         return Err("AGENTSDOCK_AGENT_TOKEN must be a nonempty ASCII native header secret".into());
     }
-    let ownership = ProcessOwnership::acquire(&options.state)?;
+    let ownership = Arc::new(ProcessOwnership::acquire(&options.state)?);
+    let sessions = agentsdock_sessions::registry::Registry::open(
+        ownership.clone(),
+        agentsdock_sessions::registry::Config::from_settings(|name| std::env::var(name).ok())?,
+    )
+    .await?;
     let listener = tokio::net::TcpListener::bind(options.address).await?;
     let address = listener.local_addr()?;
-    let app = agentsdock_api::router(Arc::new(ServiceState { token, ownership }));
+    let app = agentsdock_api::router(Arc::new(ServiceState {
+        token,
+        ownership,
+        sessions: sessions.clone(),
+    }));
     println!(
         "{}",
         serde_json::json!({"event":"listening", "address":address.to_string(), "client_api_ready":false})
@@ -32,11 +41,12 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // An unresponsive request cannot hold process shutdown indefinitely.
     let result = service.into_future();
     tokio::pin!(result);
-    tokio::select! {
-        completed = &mut result => completed?,
-        _ = shutdown_deadline() => return Err("shutdown drain deadline exceeded".into()),
-    }
-    Ok(())
+    let outcome = tokio::select! {
+        completed = &mut result => completed.map_err(|e| -> Box<dyn Error> { e.into() }),
+        _ = shutdown_deadline() => Err("shutdown drain deadline exceeded".into()),
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), sessions.shutdown()).await??;
+    outcome
 }
 async fn shutdown_deadline() {
     shutdown().await;

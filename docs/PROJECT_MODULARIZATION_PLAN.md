@@ -58,6 +58,19 @@ than Python, so this slice remains default-off; standalone Rust performance is
 not established. Unicode-version, malformed ordering and integer-limit
 compatibility remain explicit gates before complete registry cutover.
 
+The independent process now owns a native session registry and snapshot writer.
+Command, disk, worker and facade modules preserve ordered legacy snapshots,
+unknown fields and unbounded cursors, with bounded admission, coalesced writes,
+immutable read snapshots, explicit commit errors/retry and process fences.
+Startup refuses unreadable state without replacing it. The diagnostic endpoint
+reports counts only and retains `client_api_ready:false`. Cross-process tests
+compare real registry mutations/files with Python, including restart and failures.
+This is implemented persistence ownership inside `agentsd`, not a completed
+legacy-host cutover. Complete creation/update/delete transactions, grant retirement,
+owned-file cleanup, startup normalization/provider recovery and public HTTP/WS
+remain next. Strict JSON depth/nonfinite/surrogate policy also needs compatibility
+acceptance. No desktop acceptance of the independent registry is claimed.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
