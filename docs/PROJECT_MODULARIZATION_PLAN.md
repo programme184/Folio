@@ -1,11 +1,12 @@
-# v1.0.0-dev project modularization plan
+# v1.0.0-dev modularization and Python-to-Rust migration plan
 
-Status: architecture plan only. The branch name does not change the app or
-server version, publish a release, or authorize deployment. This plan covers
-the maintained `server/` source, Team Hub package, Electron desktop, shared
-contracts, CLI, website, IDE extension, and release tooling. Mobile work is
-listed for a separately scoped mobile task; no mobile code or build is changed
-here.
+Status: architecture plan only. The target is a Rust-owned AgentsServer:
+HTTP/WebSocket API, application logic, persistence, scheduling, workspace,
+security and Team Hub. Python remains temporarily where a provider integration
+has no verified Rust replacement, with an explicit removal gate. Electron and
+the website remain in their current languages. This plan does not change the
+app/server version, runtime, packaging or deployment. Mobile needs a separate
+task.
 
 ## 1. What is concentrated today
 
@@ -29,10 +30,18 @@ Line count identifies review risk, not a requirement to split every long file.
 The existing Python modules, React components, and client transports already
 provide useful seams; preserve them where their ownership is clear.
 
+The maintained server source is `server/`; the standalone AgentsServer
+repository is a compatibility export. The separate `team-hub/` package has
+overlapping code and its own tests. Map consumers and migrations before
+choosing one authoritative implementation. The current Rust code under
+`benchmarks/history_scan/rust/` is a synthetic projection benchmark, not a
+production scanner: it lacks raw receipts, cancellation, truncation, resource
+budgets, concurrent append fencing and provider rules.
+
 ## 2. Target layers and dependency direction
 
-Use **feature packages with explicit layers**, rather than one folder per
-technical noun across the whole repository:
+Use **feature packages with explicit layers** in Rust, rather than a mechanical
+line-for-line translation or one folder per technical noun:
 
 ```text
 API / IPC / views  ->  application use cases  ->  domain contracts
@@ -41,15 +50,15 @@ API / IPC / views  ->  application use cases  ->  domain contracts
                      ports / interfaces  <-  infrastructure adapters
 ```
 
-- **Domain:** identities, state machines, invariants and errors. No FastAPI,
+- **Domain:** identities, state machines, invariants and errors. No HTTP,
   Electron, React, SQLite or provider SDK imports.
 - **Application:** one feature's operations and transaction boundaries.
   Depends on domain and declared ports, never on global application state.
 - **Adapters:** SQLite/filesystem/provider/HTTP clients and process ownership.
   Implement ports and own cleanup.
-- **Presentation/transport:** FastAPI routes, Electron IPC, renderer views and
-  native client serialization. Validate at entry, call an application use case,
-  serialize at exit.
+- **Presentation/transport:** Rust HTTP/WebSocket routes, Electron IPC,
+  renderer views and native client serialization. Validate at entry, call an
+  application use case, serialize at exit.
 - **Composition:** process startup, settings, lifecycle wiring, and migration
   registration. No feature business logic.
 
@@ -58,35 +67,36 @@ invariants, not by an arbitrary line limit. Ban imports from a feature's
 presentation layer into another feature's internals. Cross-feature work goes
 through application interfaces and a documented transaction or event.
 
-## 3. Proposed repository structure
+## 3. Proposed repository structure and language ownership
 
 ```text
 server/
-  agent_server.py                 # compatibility entry point; constructs app
-  agentsdock_server/
-    bootstrap/                    # config, lifespan, dependency wiring
-    contracts/                    # wire schemas, errors, capability versions
-    security/                     # auth, profile/server identity, grants
-    chat/
-      domain/                     # session, event, cursor, queue invariants
-      application/                # create/open/send/archive/history use cases
-      adapters/                   # SQLite, JSONL, cache, provider journal
-      api.py                      # chat HTTP/WebSocket routes only
-    execution/
-      domain/ application/ adapters/ api.py
-    providers/
-      codex/ claude/ cursor/ opencode/ gemini/
-    workspace/
-      files/ terminal/ git/ intelligence/ ports/
-    scheduling/                   # jobs, cron, admission, recovery
-    team/                         # hub, mail, routes, secure peer
-    sharing/                      # public and interactive shares
-    updates/                      # signed metadata, handoff, installer bridge
-    diagnostics/
-  tests/                          # feature and cross-boundary suites
-  npm/                            # existing CLI packaging remains initially
+  rust/
+    Cargo.toml                     # workspace and shared dependency policy
+    crates/
+      agentsd/                     # binary, config and lifecycle wiring
+      contracts/                   # versioned wire schemas, errors, events
+      identity/                    # auth, server identity, grants
+      chat/                        # sessions, event ledger, history, queue
+      execution/                   # admission, cancellation, provider turns
+      providers/                   # Codex/Cursor/OpenCode/Gemini adapters
+      workspace/                   # files, Git, terminal, IDE tunnel
+      scheduling/                  # jobs, cron, durable recovery
+      team_hub/                    # membership, mail, peers and relay
+      sharing/                     # public and interactive shares
+      updates/                     # signed metadata, update handoff
+      api/                         # HTTP/WebSocket routing and serialization
+      storage/                     # SQLite, JSONL, migrations, transactions
+    tests/                         # wire, state and process-boundary suites
+  python_bridge/
+    claude/                        # isolated Claude Agent SDK worker
+    compatibility/                 # temporary old import and API adapters
+  agent_server.py                  # old entry point during bridge period
+  agentsdock_team_hub/             # old package facade until export verified
+  npm/                              # existing CLI packaging initially
+  install.sh                       # signed/legacy install path retained
 
-team-hub/                         # package compatibility surface; source/export
+team-hub/                         # package compatibility surface until retired
   src/agentsdock_team_hub/         # rule to be settled before deduplication
   tests/
 
@@ -119,55 +129,77 @@ scripts/release/                    # move only after artifact parity is proven
 benchmarks/                         # isolated performance evidence
 ```
 
-Do not create separate deployable services merely to reduce file size. Keep
-one server process until a real throughput or failure-isolation result
-justifies a process boundary. The standalone AgentsServer repository remains a
-compatibility export from this `server/` source, not an independent codebase.
-The `team-hub/` package currently duplicates parts of
-`server/agentsdock_team_hub/` and has its own packaging and tests. First map
-which imports and releases consume each copy; then define one maintained
-implementation with a tested package/export path. Do not silently replace the
-installed package or Hub database migrations. The website is already a small
-static site; keep its page structure unless a specific shared component or
-manifest contract needs extraction.
+Target process: one Rust server owns the listener, state and feature lifecycle.
+Provider-specific workers are child processes only where a native SDK or
+process isolation requires them. The first Rust module may be embedded behind
+a Python adapter; this is a migration step, not the target topology. Keep the
+existing URL, auth, WebSocket frames, event order, data formats and server
+identity stable for supported installed clients. The standalone AgentsServer
+repository remains an export from this maintained `server/` source. Do not
+silently replace Team Hub's installed package or database migrations. The
+website is already a small static site; retain its page structure and download
+manifest contract.
 
-## 4. Extraction map and order
+### Component language decisions
 
-| Phase | Existing code | First extraction | Compatibility surface |
-| --- | --- | --- | --- |
-| 0 — baseline | all clients/server | inventory routes, IPC names, settings/state schemas, WebSocket frames, event order; record p50/p95/p99, CPU/RSS and start/recovery | freeze golden wire/state fixtures; no behavior change |
-| 1 — server shell | `agent_server.py` | `bootstrap`, `security`, `contracts`; move route registrations into feature routers while keeping `agent_server:app` | same URL, method, auth, error body, OpenAPI and lifespan ordering |
-| 2 — chat ledger | session/event/history/queue blocks in `agent_server.py`, `chat_mailbox.py`, `transcript_reader.py` | `chat/domain`, `chat/application`, `chat/adapters`; explicit single-writer ledger and cursor ports | exact event sequences, receipts, import proof and recovery |
-| 3 — execution/providers | turn admission, provider control and `claude_sdk_client.py`, `codex_app_server.py`, provider modules | execution use cases plus provider-specific adapters | native Codex and Claude content/lifecycle parity tested independently |
-| 4 — workspace/scheduling | file/terminal/Git/intelligence routes, jobs/cron/recovery | workspace and scheduling packages | auth, cwd containment, idempotency, terminal continuity |
-| 5 — Team Hub | server and `team-hub/` copies of `store.py` and `secure_peer.py`, `secure_peer_runtime.py`, `team-hub-service.ts` | map package consumers and source authority; storage repositories by aggregate; peer identity, transport and delivery; desktop team coordinator | signed grants, mTLS trust, revocation, durable mail, package imports and migrations |
-| 6 — desktop main | `service.ts`, `server-client.ts` | profile manager, chat coordinator, workspace controller, transport clients; keep service/IPC facade | profile generation fences, IDE retention, stale response rejection |
-| 7 — renderer/shared | large store, editor, composer, dialogs, `types.ts`, `team-network.ts` | feature slices, selectors, view subcomponents, feature contracts | no remount/draft loss, focus regressions or typing-time traffic |
-| 8 — packaging/site | server npm CLI, installer/update scripts, release scripts and website manifest | separate CLI command handlers and release module layout only after runtime files stabilize; retain static website unless measured need | exact signed package metadata, legacy update bridge, download manifest and license notices |
-| 9 — mobile | React Native and Swift hotspots | separate mobile proposals and acceptance | separate authorization, builds and installed-device checks |
+| Component | Target | Bridge or condition |
+| --- | --- | --- |
+| Event journal, chat ledger, history | Rust | Preserve byte receipts, scan limits, source identity, concurrent append rules and recovery |
+| HTTP/WebSocket API and auth | Rust | Move route families only after request/error/stream contracts pass |
+| SQLite stores, Team Hub, scheduling, workspace, updates | Rust | Preserve schemas, grants, terminal ownership and signed update rules |
+| Codex, Cursor, OpenCode, Gemini | Rust adapters where process/HTTP protocols are verified | Compare each native provider separately, including streamed content |
+| Claude Agent SDK | Isolated Python worker initially | `server/pyproject.toml` pins `claude-agent-sdk`; removal needs a verified equivalent native contract or supported Rust API |
+| npm CLI and installer | Existing JS/shell during server migration | Change only after Rust artifacts and old-install bridge pass |
+| Electron, shared UI, website | Existing TypeScript/JS | Modularize separately; retain wire compatibility |
 
-Within each phase, extract a pure function or owned state block, add a facade
-at the old import path, switch callers in small groups, then remove the facade
-only after downstream packages and old-install compatibility are verified.
-Avoid a mechanical move of all 100,000 lines or a simultaneous language swap.
+The Claude bridge has a narrow, versioned, authenticated local protocol. Rust
+owns admission, chat state and persistence; the worker owns only SDK-specific
+lifecycle and streaming. Bound memory and queue depth, propagate cancellation,
+detect crash/restart and never silently replay a turn. Do not call the server
+Python-free while this worker is required.
 
-## 5. Language boundary
+## 4. Python-to-Rust migration order
 
-The current synthetic journal benchmark favors a Rust parser, but it lacks
-production receipt, cancellation and truncation semantics. Keep Python as the
-server composition language during phases 1–4. Trial a **contract-complete
-Rust chat-ledger scanner** behind the chat adapter port, with Python fallback
-and identical output/state tests. Compare it with the current implementation
-through real HTTP/WebSocket requests. Consider a Rust-owned service core only
-after the ledger and execution boundaries are stable, the benefits are measured,
-and the Claude Agent SDK bridge preserves native behavior. Keep Electron and
-React in TypeScript. A language migration must follow module ownership; it
-cannot itself establish modularity.
+| Phase | Work | Exit criterion |
+| --- | --- | --- |
+| 0 — baseline | Inventory routes, IPC, WebSocket frames, errors, settings, SQLite/JSONL formats, install/update paths and provider lifecycle; capture real workload. | Golden wire/state fixtures and p50/p95/p99, CPU, RSS, startup/recovery baseline |
+| 1 — Rust foundation | Add workspace, versioned contracts, tracing/error model, build targets, isolated harness and reversible Python↔Rust boundary. | Reproducible macOS Apple silicon and supported Linux builds; no runtime behavior change |
+| 2 — journal vertical slice | Implement the full `transcript_reader.py` contract in Rust: limits, cancellation, raw hashes, truncation and append fencing; integrate behind current reader API. | Differential fixture/property/fault tests, real HTTP/WebSocket history journey and measured gain with identical result digest |
+| 3 — chat/storage authority | Move session ledger, receipts, queue, history projection and SQLite transaction ownership; keep files and cursors unchanged. | Concurrent send/cancel/restart/import checks and tested rollback over unchanged state |
+| 4 — Rust API shell | Move health, diagnostics and bounded reads first, then chat mutations and streams. Rust takes listener only when supported routes and lifecycle are covered. | Exact URL/auth/status/error/frame parity through production desktop transport |
+| 5 — execution/providers | Move admission, turn ownership, process control and verified native provider adapters; keep Claude SDK in supervised bridge until replacement gate passes. | Separate live Codex and Claude parity for thinking, live updates, chronology and interruption retention |
+| 6 — workspace/scheduling | Move file/Git/terminal/IDE operations, jobs, cron and recovery. | Auth/cwd checks, terminal continuity, idempotency and restart recovery through real app |
+| 7 — Team Hub/sharing | Resolve duplicate Team Hub source; migrate stores, security, peer runtime and sharing routes by aggregate. | Existing databases/grants, mail, revocation, peer delivery and sharing access work end to end |
+| 8 — packaging/upgrade | Build pinned per-platform Rust server packages; update npm/install/update scripts while retaining the legacy signed bridge. | Fresh install plus old-install update/rollback on isolated state, signed metadata and license notices |
+| 9 — Python retirement | Remove migrated Python modules and `uv` runtime only when no provider bridge or upgrade dependency needs them. Export standalone package from maintained `server/`. | Dependency inventory, install matrix and native-provider checks prove removal safe |
+| 10 — client modularization | Split Electron main/renderer/shared by feature after server contracts stabilize; mobile remains separate. | Profile/IDE retention, drafts, stale-response fences and affected app build/use checks |
 
-## 6. Required gates for every change set
+Within each phase, move one owned feature behind a facade, switch callers in
+small groups, then remove the facade only after downstream packages and old
+installations are verified. Use one authoritative state writer; no dual-write
+without a proved reconciliation design. If Claude has no verified Rust
+equivalent, retain the minimal Python worker and report that boundary rather
+than weakening provider behavior to reach a Python-free label.
+
+## 5. Bridge, compatibility and rollback
+
+1. Freeze HTTP methods/paths, auth headers, status/error bodies, WebSocket frame
+   shape/order, capabilities and cancellation. Preserve supported old clients.
+2. Read existing SQLite/JSONL state in place. Make schema migrations
+   transactional or recoverable; test against copies of old installations.
+   Never roll an old binary back onto a schema it cannot read.
+3. Preserve server identity, tokens, Team Hub signing/grants and trust-reset
+   semantics. Do not log credentials, private content or raw provider traces.
+4. Keep the signed legacy update path until the supported old-install bridge
+   is validated. Source refactoring does not authorize release or deployment.
+5. Give each cutover one authoritative implementation and a tested fallback or
+   rollback. Document the point where a state migration prevents old-binary
+   rollback.
+
+## 6. Verification and efficiency gates
 
 1. **Contract:** compare route/IPC inventory, schemas, status/error bodies,
-   authentication and capability negotiation before and after. Old clients
+   authentication, capability negotiation and WebSocket ordering. Old clients
    must continue to work; no stored state rewrite without a reversible plan.
 2. **State:** test concurrent send/cancel/switch, duplicate receipts, restart,
    failed writes, identity changes, side chats, Team Hub grants and rollback.
@@ -177,29 +209,30 @@ cannot itself establish modularity.
 4. **Actual app:** use `docs/APP_DEV_OPERATIONS.md`: exercise the entry point
    through the built Electron app and real server authorization. Record exact
    tested boundary and any blocked acceptance.
-5. **Build/release:** type checks, focused suites, affected production builds,
-   license inventory and signed update compatibility. Commit before an
-   authorized release build. Source refactors do not authorize deployment,
-   publication or mobile installation.
-6. **Performance:** compare the same workload and result digest; report p50,
-   p95, p99, CPU, peak RSS and startup/recovery. Reject a faster parser that
-   changes event authority or provider content.
+5. **Build/release:** targeted Rust tests, affected Python/TypeScript suites,
+   type checks, production builds, license inventory and signed update
+   compatibility. Commit before an authorized release build. Source refactors
+   do not authorize deployment, publication or mobile installation.
+6. **Performance:** compare identical workloads on the same machine and data;
+   report p50/p95/p99 latency, throughput, CPU, peak RSS, binary/package size
+   and startup/recovery. Measure the whole client/server journey as well as
+   isolated parsing. Reject a faster component that changes receipts, safety
+   limits, event authority or provider content.
 
 ## 7. First reviewable change sets
 
-1. Route/IPC/state inventory and dependency graph, with a baseline capture
-   script. No runtime behavior change.
-2. Extract server bootstrap/config and one cohesive diagnostics router,
-   preserving `agent_server:app`. The bounded JSONL tail reader is already a
-   small initial extraction.
-3. Extract chat event journal read/write interfaces and their golden fixtures.
-4. Split desktop `AgentServerClient` by feature while preserving its public
-   facade and authenticated transport rules.
-5. Split profile lifecycle from desktop `AppService`, then chat/timeline and
-   workspace/IDE ownership. Verify cross-server IDE and port-tunnel retention.
-6. Split renderer state by profile/chat/workspace and move editor/composer
-   behavior into focused hooks and view components.
+1. Inventory routes, state and provider lifecycle; add executable baseline
+   capture. No runtime behavior change.
+2. Create Rust workspace, cross-platform build checks and contract fixture
+   runner. Keep current Python entry point.
+3. Build a contract-complete Rust journal scanner behind the Python reader
+   interface, with differential tests and a reversible switch.
+4. Move Rust chat ledger/storage ownership without changing state formats;
+   validate restart and rollback.
+5. Move Rust API and provider execution by feature, with real-app acceptance
+   before each cutover.
 
 Each change set should be independently revertible. A phase is complete only
 when its old facade can be removed without breaking supported clients or
-installed server upgrades.
+installed server upgrades. Keep the desktop's profile/tunnel/IDE work
+independently reviewable; this language migration does not itself fix it.

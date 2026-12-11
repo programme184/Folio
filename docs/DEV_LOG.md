@@ -14643,3 +14643,14 @@ feature ownership and layer direction, maps current code into proposed
 packages, and sets compatibility, native-provider, real-app and performance
 gates. Mobile is planned as a separately scoped future phase. This is a plan
 only: no runtime file layout, version, package or deployment changed.
+
+### v1.0.0-dev Rust server migration plan update
+
+Revised the modularization plan to make a Rust-owned AgentsServer the target,
+with feature crates for contracts, identity, chat, execution, providers,
+workspace, scheduling, Team Hub, sharing, updates, API and storage. The plan
+sets a phased Python-to-Rust cutover, reversible state and wire compatibility
+gates, real-app and native-provider acceptance, and whole-journey performance
+measurement. Claude Agent SDK remains a narrow Python worker until an
+equivalent Rust integration is verified. Availability: plan only; no runtime,
+build, release, installation or deployment changed.
