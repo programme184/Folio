@@ -2,6 +2,8 @@
 //! Retained failures are generation-local handoff evidence, not a durable
 //! provider-binding ledger. The application must persist them before cutover.
 mod observation;
+mod persistence;
+pub use persistence::{Effect, ForkPersistence, PersistenceFailure};
 mod operation;
 mod worker;
 use super::{Runtime, protocol};
@@ -39,6 +41,11 @@ pub(super) struct Shared {
     pub active: AtomicUsize,
     pub changed: tokio::sync::Notify,
     pub stopping: watch::Sender<bool>,
+    /// Exact fresh-identity authority, including failed durable publications.
+    prepared: Mutex<BTreeMap<String, bool>>,
+    /// A successful remote delete must not be replayed merely because its
+    /// subsequent local durable acknowledgement failed.
+    deleted: Mutex<std::collections::BTreeSet<String>>,
     pub(super) retirements: Mutex<BTreeMap<String, ForkCleanupRef>>,
 }
 impl Shared {
@@ -51,6 +58,8 @@ impl Shared {
             changed: tokio::sync::Notify::new(),
             stopping,
             retirements: Mutex::new(BTreeMap::new()),
+            prepared: Mutex::new(BTreeMap::new()),
+            deleted: Mutex::new(Default::default()),
         }
     }
     fn source_lock(&self, source: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -191,6 +200,18 @@ impl Runtime {
         Ok(true)
     }
     pub(super) fn claim_thread(&self, id: &str) -> Result<(), Error> {
+        if self
+            .inner
+            .options
+            .fork_persistence
+            .as_ref()
+            .is_some_and(|store| store.fenced(id))
+        {
+            return Err(Error::local(
+                ErrorKind::Ownership,
+                "durable native fork recovery owns this thread",
+            ));
+        }
         let refs = self
             .inner
             .forks
@@ -231,6 +252,40 @@ impl Runtime {
         });
         true
     }
+    async fn persist_fork_child(&self, id: &str) -> Result<(), Error> {
+        let Some(port) = &self.inner.options.fork_persistence else {
+            return Ok(());
+        };
+        if let Some(allowed) = self
+            .inner
+            .forks
+            .prepared
+            .lock()
+            .expect("native fork publication")
+            .get(id)
+            .copied()
+        {
+            return if allowed {
+                Ok(())
+            } else {
+                Err(Error::local(
+                    ErrorKind::Ownership,
+                    "native fork binding conflict preserves history",
+                ))
+            };
+        }
+        let result = port.created(id).await;
+        let allowed = result
+            .as_ref()
+            .map_or_else(|failure| failure.allow_retire, |_| true);
+        self.inner
+            .forks
+            .prepared
+            .lock()
+            .expect("native fork publication")
+            .insert(id.into(), allowed);
+        result.map_err(|failure| failure.cause)
+    }
     async fn retire_fork_child(&self, id: &str, source: &str) -> Result<(), Error> {
         if id == source {
             return Err(Error::local(
@@ -238,25 +293,58 @@ impl Runtime {
                 "native fork cleanup cannot retire its source",
             ));
         }
-        let owned = Arc::downgrade(&self.inner.owned);
-        let candidate = id.to_owned();
-        let guard = Arc::new(move || {
-            owned.upgrade().is_some_and(|owned| {
-                let state = owned.state.lock().expect("native ownership");
-                !state.claims.contains(&candidate) && !state.active.contains_key(&candidate)
-            })
-        });
-        protocol::acknowledgement(
-            self.request(
-                "thread/delete",
-                json!({"threadId":id}),
-                Some(self.inner.options.lifecycle_timeout),
-                None,
-                Some(guard),
-            )
-            .await?
-            .value,
-        )?;
+        if self.inner.options.fork_persistence.is_some()
+            && self
+                .inner
+                .forks
+                .prepared
+                .lock()
+                .expect("native fork publication")
+                .get(id)
+                != Some(&true)
+        {
+            return Err(Error::local(
+                ErrorKind::Ownership,
+                "native fork has no verified deletion authority",
+            ));
+        }
+        if !self
+            .inner
+            .forks
+            .deleted
+            .lock()
+            .expect("native fork deletion")
+            .contains(id)
+        {
+            let owned = Arc::downgrade(&self.inner.owned);
+            let candidate = id.to_owned();
+            let guard = Arc::new(move || {
+                owned.upgrade().is_some_and(|owned| {
+                    let state = owned.state.lock().expect("native ownership");
+                    !state.claims.contains(&candidate) && !state.active.contains_key(&candidate)
+                })
+            });
+            protocol::acknowledgement(
+                self.request(
+                    "thread/delete",
+                    json!({"threadId":id}),
+                    Some(self.inner.options.lifecycle_timeout),
+                    None,
+                    Some(guard),
+                )
+                .await?
+                .value,
+            )?;
+            self.inner
+                .forks
+                .deleted
+                .lock()
+                .expect("native fork deletion")
+                .insert(id.into());
+        }
+        if let Some(port) = &self.inner.options.fork_persistence {
+            port.retired(id).await?;
+        }
         let mut state = self.inner.owned.state.lock().expect("native ownership");
         state.loaded.remove(id);
         // Preserve identity evidence while any fork worker can still refer to it.

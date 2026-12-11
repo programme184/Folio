@@ -20,6 +20,16 @@ async fn run() -> Result<(), Box<dyn Error>> {
         return Err("AGENTSDOCK_AGENT_TOKEN must be a nonempty ASCII native header secret".into());
     }
     let ownership = Arc::new(ProcessOwnership::acquire(&options.state)?);
+    // Complete metadata recovery before accepting requests or exposing any
+    // provider manager. This does not authorize SDK deletion of old orphans.
+    #[cfg(unix)]
+    let _fork_ledger = {
+        let owner = ownership.clone();
+        tokio::task::spawn_blocking(move || {
+            agentsdock_providers::codex::persistence::ForkLedger::open(owner)
+        })
+        .await??
+    };
     let sessions = agentsdock_sessions::registry::Registry::open(
         ownership.clone(),
         agentsdock_sessions::registry::Config::from_settings(|name| std::env::var(name).ok())?,

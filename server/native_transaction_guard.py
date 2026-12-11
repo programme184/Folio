@@ -10,14 +10,16 @@ from pathlib import Path
 
 def require_recovered_sessions(path: Path, *, sync_absence: bool = False) -> None:
     admin = path.parent / 'admin'
-    for name, kind in (('session-transaction.json', 'transaction'), ('session-cleanups.json', 'cleanup')):
+    for name, kind in (('session-transaction.json', 'session transaction'),
+                       ('session-cleanups.json', 'session cleanup'),
+                       ('provider-fork-transaction.json', 'provider fork transaction')):
         try:
             os.lstat(admin / name)
         except FileNotFoundError:
             continue
         except OSError as error:
             raise RuntimeError('Cannot verify native session transaction recovery.') from error
-        raise RuntimeError(f'Native session {kind} recovery is required before using the legacy server.')
+        raise RuntimeError(f'Native {kind} recovery is required before using the legacy server.')
     if sync_absence and os.name == 'posix':
         descriptor = None
         try:

@@ -601,3 +601,394 @@ async fn cancellation_during_policy_preparation_sends_no_fork_and_releases_its_w
     );
     runtime.close().await;
 }
+
+fn durable(
+    root: &Root,
+    binding: agentsdock_providers::codex::persistence::Binding,
+) -> (
+    std::sync::Arc<agentsdock_providers::codex::persistence::ForkLedger>,
+    Options,
+) {
+    use agentsdock_lifecycle::ProcessOwnership;
+    use agentsdock_providers::codex::persistence::{ForkLedger, RuntimePersistence};
+    use std::{os::unix::fs::PermissionsExt, sync::Arc};
+    std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let owner = Arc::new(ProcessOwnership::acquire(&root.0).unwrap());
+    let ledger = ForkLedger::open(owner).unwrap();
+    let options = Options {
+        fork_persistence: Some(Arc::new(RuntimePersistence::new(ledger.clone(), binding))),
+        ..options()
+    };
+    (ledger, options)
+}
+#[tokio::test]
+async fn fork_receipt_retains_durable_binding_and_fence_until_application_commit() {
+    use agentsdock_providers::codex::persistence::{Binding, binding_name};
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    let runtime = root.runtime(options).await;
+    let child = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap();
+    assert!(ledger.pending().contains(&child));
+    assert_eq!(
+        ledger.binding(&child).unwrap(),
+        Some(Binding::normal().record())
+    );
+    assert!(
+        root.0
+            .join("admin/codex-provider")
+            .join(binding_name(&child))
+            .exists()
+    );
+    assert_eq!(
+        runtime.read_thread(&child, false).await.unwrap_err().kind,
+        ErrorKind::Ownership
+    );
+    assert_eq!(
+        runtime.delete_thread(&child).await.unwrap_err().kind,
+        ErrorKind::Ownership
+    );
+    assert!(calls(&runtime, "thread/delete").await.is_empty());
+    assert!(calls(&runtime, "thread/read").await.is_empty());
+    runtime.close().await;
+    // Receipt transfer and process close cannot pretend a local chat was saved.
+    ledger.recover().unwrap();
+    assert!(ledger.pending().contains(&child));
+}
+#[tokio::test]
+async fn original_provider_scope_is_verified_before_any_fork_rpc() {
+    use agentsdock_providers::codex::persistence::Binding;
+    let root = Root::new();
+    let (_ledger, options) = durable(
+        &root,
+        Binding::custom("a".repeat(64), Some("saved-credential".into())).unwrap(),
+    );
+    let runtime = root.runtime(options).await;
+    assert_eq!(
+        runtime
+            .fork_thread("parent", root.params(), None)
+            .await
+            .unwrap_err()
+            .cause
+            .kind,
+        ErrorKind::Ownership
+    );
+    assert!(calls(&runtime, "thread/fork").await.is_empty());
+    runtime.close().await;
+}
+#[tokio::test]
+async fn late_child_cleanup_commits_binding_before_sdk_delete_and_clears_only_reference() {
+    use agentsdock_providers::codex::persistence::Binding;
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    let runtime = root.runtime(options).await;
+    plan(
+        &runtime,
+        "thread/fork",
+        json!({"no_response":true,"child_id":"durable-late"}),
+    )
+    .await;
+    let mut sub = runtime.client().subscribe(Scope::default()).unwrap();
+    let fork = runtime.begin_fork("parent", root.params(), None).unwrap();
+    received(&mut sub).await;
+    let failure = fork.cancel_and_wait().await.unwrap_err();
+    assert!(failure.unretired_thread_ids.is_empty());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    assert!(ledger.pending().is_empty());
+    assert_eq!(
+        ledger.binding("durable-late").unwrap(),
+        Some(Binding::normal().record())
+    );
+    runtime.close().await;
+}
+#[tokio::test]
+async fn binding_collision_never_grants_destructive_retry_authority() {
+    use agentsdock_providers::codex::persistence::Binding;
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    ledger
+        .record_created("occupied", &Binding::normal())
+        .unwrap();
+    ledger.resolve("occupied", &Binding::normal()).unwrap();
+    let runtime = root.runtime(options).await;
+    plan(&runtime, "thread/fork", json!({"child_id":"occupied"})).await;
+    let failure = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.unretired_thread_ids, vec!["occupied"]);
+    assert!(failure.cause.request_sent());
+    assert!(!failure.cause.safe_to_retry());
+    assert!(calls(&runtime, "thread/delete").await.is_empty());
+    assert_eq!(
+        runtime
+            .retry_fork_cleanup("occupied")
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::Ownership
+    );
+    assert!(calls(&runtime, "thread/delete").await.is_empty());
+    runtime.close().await;
+}
+#[tokio::test]
+async fn sdk_delete_failure_retains_durable_reference_until_same_generation_retry() {
+    use agentsdock_providers::codex::persistence::Binding;
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    let runtime = root.runtime(options).await;
+    plan(
+        &runtime,
+        "thread/fork",
+        json!({"no_response":true,"child_id":"retry-child"}),
+    )
+    .await;
+    plan(
+        &runtime,
+        "thread/delete",
+        json!({"error":{"code":-32000,"message":"retry fixture"}}),
+    )
+    .await;
+    let failure = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.unretired_thread_ids, vec!["retry-child"]);
+    assert!(ledger.pending().contains("retry-child"));
+    assert!(runtime.retry_fork_cleanup("retry-child").await.unwrap());
+    assert!(ledger.pending().is_empty());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 2);
+    runtime.close().await;
+}
+#[tokio::test]
+async fn caller_cancellation_joins_inflight_durable_publication_before_cleanup() {
+    use agentsdock_providers::codex::persistence::{Binding, Stage};
+    use std::sync::{Arc, Mutex};
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    let (entered, entry) = std::sync::mpsc::channel();
+    let (release, gate) = std::sync::mpsc::channel();
+    let gate = Arc::new(Mutex::new(gate));
+    ledger.fixture_hook(Some(Arc::new(move |stage| {
+        if stage == Stage::Intent {
+            entered.send(()).unwrap();
+            gate.lock().unwrap().recv().unwrap();
+        }
+    })));
+    let runtime = root.runtime(options).await;
+    let fork = runtime.begin_fork("parent", root.params(), None).unwrap();
+    tokio::task::spawn_blocking(move || entry.recv_timeout(Duration::from_secs(2)).unwrap())
+        .await
+        .unwrap();
+    let mut cancelled = tokio::spawn(async move { fork.cancel_and_wait().await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(30), &mut cancelled)
+            .await
+            .is_err()
+    );
+    assert!(ledger.is_quarantined());
+    // Uninstall before releasing: only the admitted creation is held. The
+    // later retirement transaction must run normally through the same writer.
+    ledger.fixture_hook(None);
+    release.send(()).unwrap();
+    let failure = cancelled.await.unwrap().unwrap_err();
+    assert!(failure.unretired_thread_ids.is_empty());
+    assert!(ledger.pending().is_empty());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn local_ack_failure_does_not_repeat_successful_remote_delete() {
+    use agentsdock_providers::codex::{
+        Error,
+        persistence::Binding,
+        runtime::{Effect, ForkPersistence, PersistenceFailure},
+    };
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    struct FailAck {
+        inner: Arc<dyn ForkPersistence>,
+        fail: AtomicBool,
+    }
+    impl ForkPersistence for FailAck {
+        fn validate_source<'a>(&'a self, id: &'a str) -> Effect<'a, Result<(), Error>> {
+            self.inner.validate_source(id)
+        }
+        fn created<'a>(&'a self, id: &'a str) -> Effect<'a, Result<(), PersistenceFailure>> {
+            self.inner.created(id)
+        }
+        fn retired<'a>(&'a self, id: &'a str) -> Effect<'a, Result<(), Error>> {
+            Box::pin(async move {
+                if self.fail.swap(false, Ordering::AcqRel) {
+                    Err(Error {
+                        kind: ErrorKind::Ownership,
+                        message: "fixture durable acknowledgement failure",
+                        delivery: agentsdock_providers::codex::Delivery::Queued,
+                        upstream: None,
+                    })
+                } else {
+                    self.inner.retired(id).await
+                }
+            })
+        }
+        fn fenced(&self, id: &str) -> bool {
+            self.inner.fenced(id)
+        }
+    }
+    let root = Root::new();
+    let (ledger, mut options) = durable(&root, Binding::normal());
+    options.fork_persistence = Some(Arc::new(FailAck {
+        inner: options.fork_persistence.take().unwrap(),
+        fail: AtomicBool::new(true),
+    }));
+    let runtime = root.runtime(options).await;
+    plan(
+        &runtime,
+        "thread/fork",
+        json!({"no_response":true,"child_id":"ack-child"}),
+    )
+    .await;
+    let failure = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.unretired_thread_ids, vec!["ack-child"]);
+    assert!(ledger.pending().contains("ack-child"));
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    plan(
+        &runtime,
+        "thread/delete",
+        json!({"error":{"code":-32000,"message":"must not replay"}}),
+    )
+    .await;
+    assert!(runtime.retry_fork_cleanup("ack-child").await.unwrap());
+    assert!(ledger.pending().is_empty());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn failed_publication_quarantines_conflicting_bytes_and_retry_never_repeats_sdk_delete() {
+    use agentsdock_providers::codex::persistence::{Binding, Stage};
+    use std::{
+        os::unix::fs::PermissionsExt,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+    };
+    let root = Root::new();
+    let (ledger, options) = durable(&root, Binding::normal());
+    let path = root.0.join("admin/abandoned-fork-threads.json");
+    let conflict = path.clone();
+    let once = AtomicBool::new(true);
+    ledger.fixture_hook(Some(Arc::new(move |stage| {
+        if stage == Stage::Binding && once.swap(false, Ordering::AcqRel) {
+            std::fs::write(&conflict, b"{\"thread_ids\":[\"foreign\"]}").unwrap();
+            std::fs::set_permissions(&conflict, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+    })));
+    let runtime = root.runtime(options).await;
+    plan(
+        &runtime,
+        "thread/fork",
+        json!({"child_id":"interrupted-child"}),
+    )
+    .await;
+    let failure = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(failure.unretired_thread_ids, vec!["interrupted-child"]);
+    assert!(failure.cause.request_sent());
+    assert!(!failure.cause.safe_to_retry());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    assert!(ledger.is_quarantined());
+    assert!(ledger.is_pending("interrupted-child"));
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        b"{\"thread_ids\":[\"foreign\"]}"
+    );
+    assert!(root.0.join("admin/provider-fork-transaction.json").exists());
+    assert!(
+        runtime
+            .retry_fork_cleanup("interrupted-child")
+            .await
+            .is_err()
+    );
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    // Operator fixture restores the exact pre-transaction absence. Automatic
+    // recovery never discards the foreign writer's bytes to force progress.
+    std::fs::remove_file(path).unwrap();
+    assert!(
+        runtime
+            .retry_fork_cleanup("interrupted-child")
+            .await
+            .unwrap()
+    );
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    assert!(!ledger.is_quarantined());
+    assert!(ledger.pending().is_empty());
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn failed_initial_intent_does_not_require_a_synthetic_binding_after_verified_delete() {
+    use agentsdock_providers::codex::{
+        Delivery, Error,
+        persistence::Binding,
+        runtime::{Effect, ForkPersistence, PersistenceFailure},
+    };
+    use std::sync::Arc;
+    struct FailBeforeIntent(Arc<dyn ForkPersistence>);
+    impl ForkPersistence for FailBeforeIntent {
+        fn validate_source<'a>(&'a self, id: &'a str) -> Effect<'a, Result<(), Error>> {
+            self.0.validate_source(id)
+        }
+        fn created<'a>(&'a self, _: &'a str) -> Effect<'a, Result<(), PersistenceFailure>> {
+            // Port fault injection: fresh-target preflight succeeded, but the
+            // initial journal write failed before any bytes were published.
+            Box::pin(async {
+                Err(PersistenceFailure {
+                    cause: Error {
+                        kind: ErrorKind::Ownership,
+                        message: "fixture initial journal write failure",
+                        delivery: Delivery::Queued,
+                        upstream: None,
+                    },
+                    allow_retire: true,
+                })
+            })
+        }
+        fn retired<'a>(&'a self, id: &'a str) -> Effect<'a, Result<(), Error>> {
+            self.0.retired(id)
+        }
+        fn fenced(&self, id: &str) -> bool {
+            self.0.fenced(id)
+        }
+    }
+    let root = Root::new();
+    let (ledger, mut options) = durable(&root, Binding::normal());
+    options.fork_persistence = Some(Arc::new(FailBeforeIntent(
+        options.fork_persistence.take().unwrap(),
+    )));
+    let runtime = root.runtime(options).await;
+    plan(&runtime, "thread/fork", json!({"child_id":"no-intent"})).await;
+    let failure = runtime
+        .fork_thread("parent", root.params(), None)
+        .await
+        .unwrap_err();
+    assert!(failure.cause.request_sent());
+    assert!(!failure.cause.safe_to_retry());
+    assert!(failure.unretired_thread_ids.is_empty());
+    assert!(runtime.pending_fork_cleanup().is_empty());
+    assert_eq!(calls(&runtime, "thread/delete").await.len(), 1);
+    assert!(ledger.pending().is_empty());
+    assert!(ledger.binding("no-intent").unwrap().is_none());
+    runtime.close().await;
+}

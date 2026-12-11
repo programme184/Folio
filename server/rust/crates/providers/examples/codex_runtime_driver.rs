@@ -54,7 +54,6 @@ async fn main() -> Result<(), Box<dyn StdError>> {
             })
             .collect::<Result<_, _>>()?;
     }
-    let client = Client::start(config).await?;
     let mut options = Options::default();
     if let Some(ms) = setup["lifecycle_timeout_ms"].as_u64() {
         options.lifecycle_timeout = Duration::from_millis(ms);
@@ -68,6 +67,24 @@ async fn main() -> Result<(), Box<dyn StdError>> {
             .map(|v| v.as_str().ok_or("invalid protected key").map(str::to_owned))
             .collect::<Result<_, _>>()?;
     }
+    #[cfg(unix)]
+    let fork_ledger = if let Some(state) = setup["fork_state_dir"].as_str() {
+        use agentsdock_providers::codex::persistence::{Binding, ForkLedger, RuntimePersistence};
+        let owner = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(
+            std::path::Path::new(state),
+        )?);
+        let ledger = ForkLedger::open(owner)?;
+        let binding = setup
+            .get("fork_binding")
+            .map(Binding::parse)
+            .transpose()?
+            .unwrap_or_else(Binding::normal);
+        options.fork_persistence = Some(Arc::new(RuntimePersistence::new(ledger.clone(), binding)));
+        Some(ledger)
+    } else {
+        None
+    };
+    let client = Client::start(config).await?;
     let runtime = Runtime::attach(client, options)?;
     emit(json!({"initialized":runtime.client().initialize_result()})).await?;
     let mut turns = BTreeMap::new();
@@ -89,6 +106,8 @@ async fn main() -> Result<(), Box<dyn StdError>> {
                 "fork_begin"=>{forks.insert(name.to_owned(),runtime.begin_fork(thread,params,op["last_turn_id"].as_str())?);json!({})},
                 "fork_cancel"=>{if let Some(fork)=forks.remove(name){match fork.cancel_and_wait().await{Ok(id)=>json!(id),Err(error)=>json!({"fork_failure":{"kind":format!("{:?}",error.cause.kind),"request_sent":error.cause.request_sent(),"unretired":error.unretired_thread_ids}})}}else{json!(null)}},
                 "fork_drain"=>{runtime.drain_forks().await;json!({})},
+                #[cfg(unix)]
+                "fork_ledger"=>json!({"pending":fork_ledger.as_ref().map(|s|s.pending().iter().cloned().collect::<Vec<_>>()),"quarantined":fork_ledger.as_ref().map(|s|s.is_quarantined())}),
                 "fork_pending"=>json!(runtime.pending_fork_cleanup().into_iter().map(|r|json!({"threadId":r.thread_id,"sourceThreadId":r.source_thread_id})).collect::<Vec<_>>()),
                 "fork_retry"=>json!(runtime.retry_fork_cleanup(thread).await?),
                 "thread_start" => json!(runtime.start_thread(params).await?),

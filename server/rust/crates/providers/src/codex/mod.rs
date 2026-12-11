@@ -5,6 +5,8 @@ mod client;
 mod config;
 mod handles;
 mod io;
+#[cfg(unix)]
+pub mod persistence;
 pub mod runtime;
 pub(crate) mod state;
 mod wire;

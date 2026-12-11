@@ -175,12 +175,20 @@ deletion; failed retirement retains guarded, generation-local references.
 Native epoch snapshots avoid copying the known-thread index. Real native SDK
 history with a loopback model stub passed fork/cancel, restart retention and
 child-only deletion, including unchanged parent bytes. This does not accept
-busy/subagent overlap, live model content or desktop/provider cutover. The
-in-memory references still require durable provider-binding/abandoned-fork
-handoff and process-crash recovery before application readiness.
+busy/subagent overlap, live model content or desktop/provider cutover. The native
+runtime now has an optional async persistence port backed by exact-scope provider
+bindings and the legacy abandoned-fork ledger. Ordered, descriptor-rooted journal
+effects recover binding-before-reference publication after process crashes;
+conflicts preserve bytes and deletion authority fails closed. Independent daemon
+startup recovers metadata before listening; the maintained Python source refuses
+unresolved native provider transactions without a wheel. Receipt transfer leaves
+the durable fence intact until the application verifies its committed session.
+Real CLI/model-stub checks additionally cover joined cleanup and a pending fence
+across restart, without accepting native application-session adoption.
 
-Next migrate that durable handoff and remaining provider helpers, connection/
-credential and permission selection, event publication and application admission,
+Next migrate the durable session-adoption/startup SDK recovery coordinator and
+remaining provider helpers, connection/credential and permission selection,
+event publication and application admission,
 then separately accept real Codex content/interrupt behavior and Claude parity.
 The SDK exemption gates and all remaining public API/storage/workspace/job/
 Team Hub/update requirements retain their original scope; overall status remains

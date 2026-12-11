@@ -7,7 +7,7 @@
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
 | `providers` | Codex stdio plus native thread/turn/goal ownership; application cutover pending | Rust/Tokio, native Codex CLI |
-| `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
+| `storage` | Snapshots, rollback-capable batches and descriptor-rooted private metadata | Rust/Unix libc |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
@@ -592,3 +592,13 @@ fork/cancel, restart retention and child-only deletion with unchanged parent
 bytes. This is not a live-model or desktop parity acceptance. Remaining provider
 helpers, application events/API integration, busy/subagent overlap and signed
 upgrade acceptance remain pending.
+
+Native Codex fork persistence lives in `providers/codex/persistence`, separate
+from SDK transport and session storage. An optional runtime port verifies exact
+provider scope and writes binding plus the legacy orphan ledger before offering
+a child receipt. Its journal rolls forward after crashes; conflicts preserve
+files and deny destructive cleanup. `agentsd` completes metadata recovery before
+listening, while the maintained Python source rejects unresolved native provider
+transactions. This does not yet implement durable application session adoption,
+startup SDK deletion under archived credentials, or client/provider cutover.
+See the provider package README for explicit remaining gates.

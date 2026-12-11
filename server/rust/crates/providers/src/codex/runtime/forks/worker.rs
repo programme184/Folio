@@ -90,6 +90,17 @@ pub(super) async fn run(job: Job) {
         let _ = done.send(Err(error));
         return;
     }
+    if let Some(port) = &runtime.inner.options.fork_persistence
+        && let Err(cause) = port.validate_source(&source).await
+    {
+        let failure = ForkFailure {
+            cause,
+            unretired_thread_ids: vec![],
+        };
+        let _ = offer.send(Err(failure.clone()));
+        let _ = done.send(Err(failure));
+        return;
+    }
     let observation = {
         let mut state = runtime.inner.owned.state.lock().expect("native ownership");
         let watch = Arc::new(Observation::new(
@@ -155,7 +166,7 @@ pub(super) async fn run(job: Job) {
     };
     let mut returned = None;
     let outcome = match outcome {
-        Ok(reply) => match protocol::thread(reply.value, None) {
+        Ok(reply) => (match protocol::thread(reply.value, None) {
             Ok(thread) => {
                 let id = thread["id"].as_str().expect("validated thread").to_owned();
                 let mut state = runtime.inner.owned.state.lock().expect("native ownership");
@@ -185,7 +196,22 @@ pub(super) async fn run(job: Job) {
                 }
             }
             Err(error) => Err(error),
-        },
+        })
+        .map_err(|mut error| {
+            error.delivery = Delivery::Sent;
+            error
+        }),
+        Err(error) => Err(error),
+    };
+    let outcome = match outcome {
+        Ok(id) => runtime
+            .persist_fork_child(&id)
+            .await
+            .map(|()| id)
+            .map_err(|mut error| {
+                error.delivery = Delivery::Sent;
+                error
+            }),
         Err(error) => Err(error),
     };
     let cause = match outcome {
@@ -262,11 +288,15 @@ async fn finish(
     } else {
         None
     };
-    if let Some(id) = candidate
-        && runtime.retire_fork_child(&id, &watch.source).await.is_err()
-        && runtime.retain_fork_child(&id, &watch.source)
-    {
-        unretired.push(id);
+    if let Some(id) = candidate {
+        // A late positive candidate receives the same durable authority check
+        // as a successful reply. A scope collision never authorizes deletion.
+        let _ = runtime.persist_fork_child(&id).await;
+        if runtime.retire_fork_child(&id, &watch.source).await.is_err()
+            && runtime.retain_fork_child(&id, &watch.source)
+        {
+            unretired.push(id);
+        }
     }
     ForkFailure {
         cause,

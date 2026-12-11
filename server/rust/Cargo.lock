@@ -79,8 +79,11 @@ name = "agentsdock-providers"
 version = "0.1.0"
 dependencies = [
  "agentsdock-contracts",
+ "agentsdock-lifecycle",
+ "agentsdock-storage",
  "libc",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
@@ -110,6 +113,7 @@ dependencies = [
  "agentsdock-api",
  "agentsdock-identity",
  "agentsdock-lifecycle",
+ "agentsdock-providers",
  "agentsdock-sessions",
  "axum",
  "serde_json",
@@ -138,6 +142,9 @@ dependencies = [
 [[package]]
 name = "agentsdock-storage"
 version = "0.1.0"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "agentsdock-unread-projection"

@@ -15345,3 +15345,52 @@ session-model smoke checks passed. Formatting, pinned licenses and the 265-route
 inventory are unchanged. The final real-SDK/model-stub journey passed after the
 rebuild; all owned SDK/fixture processes stopped. Availability remains development
 source/local test packages, with no release, signing-pin change or deployment.
+
+### Native Codex durable fork binding and crash recovery (development source)
+
+Native fork persistence is now separate from SDK transport, session storage and
+runtime ownership: exact provider-binding values, bounded legacy-file decoding,
+descriptor-rooted private metadata, roll-forward journal effects and an async
+runtime port each have their own module. Bindings become durable before the
+abandoned-fork reference or caller receipt. Unknown ledger fields survive;
+conflicting/unsafe files remain untouched and revoke destructive authority.
+Cancellation joins publication and cleanup. A positive SDK deletion followed by
+failed local acknowledgement is not replayed within that generation; creation
+failures after the SDK reply retain sent-delivery evidence. Ordinary deletion
+cannot bypass a durable pending fence.
+
+The independent daemon completes provider metadata recovery under both state
+leases before opening session state or listening. Conflicts refuse startup.
+The maintained Python source refuses unresolved native provider transactions
+with either storage switch and without a wheel. This does not retrofit signed
+old installations; supported upgrade and rollback acceptance remain pending.
+
+Verification on development source/native crates 0.1.0: the Rust workspace,
+26 fork, 19 runtime and 17 transport checks passed, including publication faults,
+joined cancellation, collision preservation and acknowledgement-only retry.
+Warning-free all-target/all-feature Clippy, formatting and optimized executable
+builds passed. Python 3.12 passed 200 maintained Codex checks plus 31 focused
+native/legacy checks; Python 3.13 passed 19 focused checks. SIGKILL checkpoints
+cover each preparation/retirement boundary, legacy ProviderStore readability,
+archived scope rejection and real authenticated daemon startup. Current source
+archive contents were verified; its fresh-target ABI3 wheel built and 12
+installed-wheel session-model/transaction-guard checks passed. The pinned license
+texts and 265-route registration inventory remain unchanged. CI now includes the
+fork-ledger process tests; this is not a claim that remote/macOS CI has run.
+
+The real isolated Codex 0.177.1 CLI completed a native turn through a loopback
+Responses model stub, joined fork cancellation/deletion, and retained an
+uncommitted child's explicit binding and recovery fence across process restart.
+Parent native history bytes stayed unchanged. The existing native fork/history
+restart and child-only deletion journey also passed. All owned processes stopped;
+no active user app, credentials or deployed state was used.
+
+Receipt transfer alone intentionally does not clear the durable orphan ledger.
+Native application session-adoption verification, startup SDK deletion under the
+original archived credentials, inherited-goal admission, busy/subagent overlap,
+legacy binding aliases/older SDK compatibility and live provider/app parity are
+still pending. The supported host still uses its Python provider manager; full
+Codex/Claude parity, public API cutover and the whole migration remain active,
+with native client readiness false. Availability is development source/local test
+packages only; no signed pins, release or deployment changed. No whole-service
+performance claim follows from this persistence component.

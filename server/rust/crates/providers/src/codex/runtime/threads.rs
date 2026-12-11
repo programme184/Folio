@@ -122,6 +122,11 @@ impl Runtime {
     }
     pub async fn delete_thread(&self, id: &str) -> Result<(), Error> {
         protocol::nonempty(id)?;
+        if let Some(port) = &self.inner.options.fork_persistence {
+            // Ordinary deletion cannot bypass durable orphan authority. The
+            // guarded fork-retirement path acknowledges its own exact effect.
+            port.validate_source(id).await?;
+        }
         protocol::acknowledgement(
             self.request(
                 "thread/delete",

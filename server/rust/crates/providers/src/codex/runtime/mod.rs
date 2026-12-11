@@ -11,7 +11,9 @@ mod turn_control;
 mod turns;
 mod unsubscribe;
 use super::{Client, Error, ErrorKind, Reply, SendGuard, handles::Boundary};
-pub use forks::{ForkCleanupRef, ForkFailure, ForkOperation};
+pub use forks::{
+    Effect, ForkCleanupRef, ForkFailure, ForkOperation, ForkPersistence, PersistenceFailure,
+};
 pub use goals::GoalPatch;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -24,6 +26,7 @@ pub struct Options {
     pub fork_operation_limit: usize,
     pub fork_candidate_limit: usize,
     pub fork_cleanup_grace: Duration,
+    pub fork_persistence: Option<Arc<dyn ForkPersistence>>,
 }
 impl Default for Options {
     fn default() -> Self {
@@ -34,6 +37,7 @@ impl Default for Options {
             fork_operation_limit: 128,
             fork_candidate_limit: 128,
             fork_cleanup_grace: Duration::from_secs(30),
+            fork_persistence: None,
         }
     }
 }

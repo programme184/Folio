@@ -4,6 +4,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
+pub mod private_directory;
 
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 

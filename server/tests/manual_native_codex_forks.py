@@ -15,6 +15,16 @@ from server.tests.manual_native_codex_transport import Driver
 from server.tests.native_responses_fixture import ResponsesFixture, KEY, REPLY
 
 
+def fixture_config(url):
+    return ('cli_auth_credentials_store="ephemeral"\nmodel_provider="native_fixture"\nmodel="gpt-5.5"\n'
+                  'model_reasoning_effort="low"\nmodel_reasoning_summary="none"\n'
+                  '[model_providers.native_fixture]\nname="Local protocol fixture"\n'
+                  f'base_url={json.dumps(url)}\nenv_key="NATIVE_FIXTURE_KEY"\n'
+                  'requires_openai_auth=false\nwire_api="responses"\nsupports_websockets=false\nrequest_max_retries=0\nstream_max_retries=0\n'
+                  '[analytics]\nenabled=false\n[features]\ngoals=true\n[shell_environment_policy]\nexclude=["NATIVE_FIXTURE_KEY"]\n')
+
+
+
 async def exercise(options):
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="native-real-fork-") as directory, ResponsesFixture() as provider:
@@ -22,12 +32,7 @@ async def exercise(options):
         home = root / "home"
         codex_home = home / ".codex"
         codex_home.mkdir(parents=True)
-        config = ('cli_auth_credentials_store="ephemeral"\nmodel_provider="native_fixture"\nmodel="gpt-5.5"\n'
-                  'model_reasoning_effort="low"\nmodel_reasoning_summary="none"\n'
-                  '[model_providers.native_fixture]\nname="Local protocol fixture"\n'
-                  f'base_url={json.dumps(provider.url)}\nenv_key="NATIVE_FIXTURE_KEY"\n'
-                  'requires_openai_auth=false\nwire_api="responses"\nsupports_websockets=false\nrequest_max_retries=0\nstream_max_retries=0\n'
-                  '[analytics]\nenabled=false\n[features]\ngoals=true\n[shell_environment_policy]\nexclude=["NATIVE_FIXTURE_KEY"]\n')
+        config = fixture_config(provider.url)
         (codex_home / "config.toml").write_text(config)
         env = {"HOME": str(home), "CODEX_HOME": str(codex_home), "PATH": "/usr/bin:/bin", "NATIVE_FIXTURE_KEY": KEY,
                "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}

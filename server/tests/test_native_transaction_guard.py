@@ -25,6 +25,20 @@ class NativeTransactionGuardTests(unittest.IsolatedAsyncioTestCase):
                         server._write_sessions_json_text_locked(path,'{"new":{}}',durable=True)
             self.assertEqual(path.read_bytes(),b'{}');self.assertEqual(marker.read_text(),'opaque pending cleanup')
 
+    async def test_unrecovered_provider_binding_prevents_legacy_startup_and_snapshot_writes(self):
+        with tempfile.TemporaryDirectory(prefix='native-provider-guard-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700);path=root/'sessions.json'
+            path.write_bytes(b'{}');marker=root/'admin/provider-fork-transaction.json';marker.write_bytes(b'pending original scope')
+            store=server.SessionStore()
+            with patch.object(server,'SESSIONS_FILE',path),patch.object(server,'ensure_dirs') as directories:
+                with self.assertRaisesRegex(RuntimeError,'Native provider fork transaction recovery'):await store.load()
+                directories.assert_not_called()
+            for enabled in ('0','1'):
+                with patch.dict(os.environ,{'AGENTSDOCK_RUST_STORAGE':enabled}):
+                    with self.assertRaisesRegex(RuntimeError,'Native provider fork transaction recovery'):
+                        server._write_sessions_json_text_locked(path,'{"new":{}}',durable=True)
+            self.assertEqual(path.read_bytes(),b'{}');self.assertEqual(marker.read_bytes(),b'pending original scope')
+
     async def test_startup_synchronizes_ambiguous_absence_and_rejects_sync_failure(self):
         if os.name!='posix':self.skipTest('directory fsync requires POSIX')
         with tempfile.TemporaryDirectory(prefix='native-cleanup-absence-') as directory:

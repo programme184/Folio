@@ -20,7 +20,10 @@ starts once per `Client::start`; it is never silently replaced or replayed.
 - `runtime`: one-generation thread/load/name ownership, provisional/retained
   turns, guarded control and continuation, unsubscribe fences and native goals.
 - `runtime/forks`: bounded per-source operations, receive-order observations,
-  cancellation/adoption receipts and joined cleanup workers.
+  cancellation/adoption receipts and joined cleanup workers; async persistence
+  port keeps filesystem effects off the pipe reader and Tokio workers.
+- `persistence`: exact provider-generation binding, descriptor-rooted legacy
+  orphan ledger, ordered journal effects and roll-forward recovery.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never
@@ -118,12 +121,38 @@ Directory resolution runs on a blocking worker, outside stdout observation.
 Generation-local identity epochs capture pre-request evidence without copying
 the full index, and tombstones survive disconnection until workers retire.
 Failed deletion retains typed cleanup references and fences thread/turn/goal/
-history adoption until a guarded retry succeeds. These references are currently
-**in memory**, scoped to this immutable runtime; they are not the application's
-durable provider-binding/abandoned-fork ledger. Persistent binding, process-crash
-recovery, busy/subagent-overlap authority and older SDK/path-policy acceptance
-remain explicit gates before provider or service cutover. Canonical-path errors
-fail closed rather than claiming an unverifiable child.
+history adoption until a guarded retry succeeds. Without an attached persistence
+port these references remain generation-local/in-memory. With
+`RuntimePersistence`, source binding is checked before SDK fork; each positively
+identified fresh child gets its explicit legacy-compatible binding and abandoned
+reference before a receipt can be offered. Cancellation joins publication and
+cleanup. Binding collisions deny deletion authority, including retries. A
+successful SDK delete followed by failed local acknowledgement does not repeat
+the delete within the generation. Post-SDK metadata errors retain sent-delivery
+evidence so callers cannot treat them as a safe creation replay.
+
+`ForkLedger` requires retained dual process fences. Its private files reject
+links, unsafe owners/modes, oversized data and publication conflicts. Prepared
+transactions fsync intent, binding, ledger and then retirement in order;
+recovery accepts only exact before/after states, preserves unknown ledger fields
+and refuses conflicts. The independent daemon recovers metadata before listening.
+The maintained Python source refuses an outstanding native provider transaction
+with either storage flag, without requiring the wheel. Legacy signed installers
+still need the upgrade/rollback bridge; this source guard does not retrofit them.
+
+Receipt adoption alone **does not resolve** a durable orphan. The application
+must prove a committed non-staged session before clearing its fence; that native
+application coordinator, startup SDK retirement with archived credentials,
+inherited-goal reconciliation, busy/subagent-overlap authority and supported
+older SDK/path policies remain pending. Missing legacy orphan bindings cannot
+be guessed as the normal account for deletion. Scope matching is currently
+exact; verified legacy binding aliases and credential selection still belong to
+the pending application cutover. Canonical-path errors fail closed.
+
+`fork_ledger_driver` is a fixture-only process for SIGKILL checkpoints. The tests
+verify each preparation/retirement boundary, legacy store readability, conflicts,
+provider scope, and daemon recovery across its real authenticated HTTP boundary.
+They do not substitute for client/app or native provider content parity.
 
 `manual_native_codex_forks.py` exercises the actual native CLI using a loopback
 deterministic Responses model stub. The CLI produces its own persisted history,
@@ -133,3 +162,9 @@ while the parent's bytes remain unchanged. No existing credentials, desktop or
 deployed service are used. The [Responses streaming reference](https://developers.openai.com/api/reference/resources/responses/streaming-events)
 defines the fixture envelope; this synthetic backend does not accept live
 model output, reasoning retention or Codex/Claude desktop parity.
+
+`manual_native_codex_durable_forks.py` additionally attaches the Rust ledger to
+an isolated real CLI generation. It completes a native turn with the loopback
+model stub, joins cancellation/deletion, and verifies that an uncommitted receipt
+retains its binding/fence across process restart while parent history bytes stay
+unchanged. Native application-session adoption is deliberately unaccepted.
