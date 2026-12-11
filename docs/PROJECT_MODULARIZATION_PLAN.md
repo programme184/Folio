@@ -184,10 +184,12 @@ equivalent, retain the minimal Python worker and report that boundary rather
 than weakening provider behavior to reach a Python-free label.
 
 Current progress: the Rust workspace and opt-in journal record parser exist.
-The Python facade still owns record count, cursor, raw-byte hashing and caller
-file-identity checks. Linux Rust builds, focused Python tests and isolated
-server import tests have passed. Cross-platform packaging, the actual built
-app journey and provider parity remain open, so phases 1–2 have not exited.
+Rust also hashes raw receipts; the Python facade still owns record count,
+cursor/receipt objects and caller file-identity checks. Linux Rust builds,
+focused tests and an isolated offscreen built-app import/reopen/partial-record
+journey through authenticated server transport have passed. Cross-platform
+packaging, old-install upgrade and live provider parity remain open, so phases
+1–2 have not exited.
 
 ## 5. Bridge, compatibility and rollback
 

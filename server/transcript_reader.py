@@ -89,6 +89,15 @@ class RawRecord:
         return self.end - self.start
 
     def update_hash(self, digest):
+        if os.environ.get('AGENTSDOCK_RUST_JOURNAL_SCAN') == '1':
+            import _agentsdock_journal_scan as native
+            try:
+                native.hash_record(self.stream, self.start, self.end, digest,
+                                   time.monotonic, self.deadline, self.budget_seconds,
+                                   self.cancelled, CHUNK_BYTES)
+            except native.BudgetExceeded as error:
+                raise TranscriptBudgetExceeded(str(error)).at_record(self.number, self.start) from error
+            return
         # Restore the parser's stream position; this also works on Windows,
         # where pread is unavailable. Each iterator owns this file handle.
         saved = self.stream.tell()

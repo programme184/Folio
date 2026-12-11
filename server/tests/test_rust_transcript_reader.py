@@ -77,3 +77,17 @@ class RustTranscriptParityTests(unittest.TestCase):
                 stream.seek(0, io.SEEK_END)
                 stream.write(extra)
                 self.assertEqual(list(iterator), [])
+
+    def test_receipt_hash_truncation_restores_position(self):
+        raw = b'{"seq":1}\n'
+        for enabled in (False, True):
+            with self.subTest(rust=enabled), patch.dict(
+                os.environ, {'AGENTSDOCK_RUST_JOURNAL_SCAN': str(int(enabled))}
+            ):
+                stream = io.BytesIO(raw)
+                receipt = next(reader.jsonl_records(stream, end=len(raw)))[2]
+                saved = stream.tell()
+                stream.truncate(3)
+                with self.assertRaisesRegex(ValueError, 'truncated during record hashing'):
+                    receipt.update_hash(hashlib.sha256())
+                self.assertEqual(stream.tell(), saved)

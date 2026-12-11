@@ -14673,3 +14673,26 @@ times of 0.642 s (Python) and 0.140 s (Rust extension) over five runs. This
 measures scanner throughput only. The built desktop app, real provider journey,
 macOS build, signed packaging and upgrade path were not exercised. Availability:
 source-only opt-in; no installation, release or deployment.
+
+### Rust journal receipt and isolated app verification
+
+Moved raw-record hashing into the opt-in Rust extension while retaining the
+Python receipt object's public shape and stream position rules. A differential
+regression checks truncation and position restoration in both implementations.
+
+Test surface: isolated offscreen Linux app package (app 0.2.0), isolated source
+AgentsServer (1.0.12-beta.8) with native scanning enabled, disposable Codex
+transcript and separate app and server state. Through the actual app controls,
+connected to the server, opened
+Import Chat, selected and imported the transcript. The app rendered its user
+and assistant messages; server cursor offset and SHA-256 matched source bytes.
+After app restart, appended history appeared without duplication. A partial
+trailing record stayed hidden with the cursor unchanged; after completing its
+newline and reopening, the record appeared and cursor/hash advanced exactly.
+The test used synthetic provider history and did not execute a live provider.
+On a synthetic 20,000-record, 6.8 MB parse-and-hash scan, five-run median
+times were 0.658 s (Python) and 0.159 s (opt-in Rust); final SHA-256 matched.
+This does not measure app latency or prove a whole-server speedup.
+Mac build, signed server packaging, old-install upgrade and full Rust server
+migration remain open. Availability: source-only opt-in; no installation,
+release or deployment.

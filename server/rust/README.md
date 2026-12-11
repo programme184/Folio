@@ -3,7 +3,8 @@
 This workspace starts the Python-to-Rust migration with the bounded JSONL
 journal scanner. The existing `server/transcript_reader.py` facade still owns
 record counts, cursor/receipt objects and default production behavior. The
-native extension parses and projects each record when explicitly enabled.
+native extension parses and projects each record and hashes raw receipts when
+explicitly enabled.
 
 ## Local verification
 
@@ -16,7 +17,7 @@ cargo clippy --manifest-path server/rust/Cargo.toml --target-dir /tmp/agentsdock
 cargo build --manifest-path server/rust/Cargo.toml --target-dir /tmp/agentsdock-rust-target --release
 mkdir -p /tmp/agentsdock-native-py
 cp /tmp/agentsdock-rust-target/release/lib_agentsdock_journal_scan.so /tmp/agentsdock-native-py/_agentsdock_journal_scan.so
-PYTHONPATH=/tmp/agentsdock-native-py:server AGENTSDOCK_RUST_JOURNAL_SCAN=1 server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_large_transcript_import
+PYTHONPATH=/tmp/agentsdock-native-py:server AGENTSDOCK_RUST_JOURNAL_SCAN=1 server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_large_transcript_import server.tests.test_local_sessions_import
 ```
 
 The copy command above is for Linux. On macOS, use the `.dylib` build output
@@ -27,8 +28,10 @@ separate build and upgrade validation.
 `AGENTSDOCK_RUST_JOURNAL_SCAN=1` deliberately raises an import error if the
 extension is missing. There is no silent fallback after an explicit opt-in.
 Without that variable, the server continues to use the Python scanner. This
-native slice has not been enabled in a packaged app or accepted through a live
-desktop/provider journey.
+native slice has not been included in a signed server package. An isolated
+offscreen Linux app imported and resumed a disposable Codex transcript through
+the real authenticated server transport; a live provider request and supported
+old-install upgrade remain untested.
 
 The native parser uses a 1,024-level stack safety ceiling even if an internal
 caller requests a larger depth override. The normal reader limit is 96.

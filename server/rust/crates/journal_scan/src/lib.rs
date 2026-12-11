@@ -1,5 +1,6 @@
 //! Bounded JSONL record projection used during the Python-to-Rust migration.
-//! The Python facade still owns cursors and raw-byte receipts.
+//! The Python facade still owns cursors and receipt objects; native code now
+//! performs their bounded parsing and raw-byte hashing.
 
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
@@ -104,28 +105,43 @@ fn is_opaque(path: &[Segment]) -> bool {
     false
 }
 
+fn check_scan_budget(
+    py: Python<'_>,
+    now: &Py<PyAny>,
+    deadline: f64,
+    budget_seconds: Option<f64>,
+    cancelled: Option<&Py<PyAny>>,
+) -> ScanResult<()> {
+    if let Some(callback) = cancelled
+        && callback.call0(py)?.extract::<bool>(py)?
+    {
+        return Err(ScanError::Budget("transcript scan cancelled".into()));
+    }
+    let current: f64 = now.call0(py)?.extract(py)?;
+    if current >= deadline {
+        let limit = budget_seconds
+            .map(|seconds| format!(" ({seconds} seconds)"))
+            .unwrap_or_default();
+        return Err(ScanError::Budget(format!(
+            "Transcript scan exceeded its processing time budget{limit}. Reading stopped before completion; this is a processing timeout, not a file-size limit."
+        )));
+    }
+    Ok(())
+}
+
 impl<'py> Scanner<'py> {
     fn tell(&self) -> ScanResult<u64> {
         Ok(self.stream.call_method0("tell")?.extract()?)
     }
 
     fn check(&self) -> ScanResult<()> {
-        if let Some(callback) = &self.cancelled
-            && callback.call0(self.py)?.extract::<bool>(self.py)?
-        {
-            return Err(ScanError::Budget("transcript scan cancelled".into()));
-        }
-        let current: f64 = self.now.call0(self.py)?.extract(self.py)?;
-        if current >= self.deadline {
-            let limit = self
-                .budget_seconds
-                .map(|seconds| format!(" ({seconds} seconds)"))
-                .unwrap_or_default();
-            return Err(ScanError::Budget(format!(
-                "Transcript scan exceeded its processing time budget{limit}. Reading stopped before completion; this is a processing timeout, not a file-size limit."
-            )));
-        }
-        Ok(())
+        check_scan_budget(
+            self.py,
+            &self.now,
+            self.deadline,
+            self.budget_seconds,
+            self.cancelled.as_ref(),
+        )
     }
 
     fn fill(&mut self) -> ScanResult<bool> {
@@ -588,10 +604,58 @@ fn to_python(error: ScanError) -> PyErr {
     }
 }
 
+/// Hash one previously parsed raw record, restoring the stream position even
+/// when the source is truncated, cancelled, or the digest raises.
+#[pyfunction]
+#[pyo3(signature = (stream, start, end, digest, now, deadline, budget_seconds, cancelled, chunk_bytes))]
+#[allow(clippy::too_many_arguments)]
+fn hash_record<'py>(
+    py: Python<'py>,
+    stream: Bound<'py, PyAny>,
+    start: u64,
+    end: u64,
+    digest: Bound<'py, PyAny>,
+    now: Py<PyAny>,
+    deadline: f64,
+    budget_seconds: Option<f64>,
+    cancelled: Option<Py<PyAny>>,
+    chunk_bytes: usize,
+) -> PyResult<()> {
+    let saved: u64 = stream.call_method0("tell")?.extract()?;
+    let operation = (|| -> PyResult<()> {
+        stream.call_method1("seek", (start,))?;
+        let mut remaining = end.saturating_sub(start);
+        while remaining > 0 {
+            check_scan_budget(py, &now, deadline, budget_seconds, cancelled.as_ref())
+                .map_err(to_python)?;
+            let amount = usize::try_from(remaining)
+                .unwrap_or(usize::MAX)
+                .min(chunk_bytes.max(1));
+            let chunk: Vec<u8> = stream.call_method1("read", (amount,))?.extract()?;
+            if chunk.is_empty() {
+                return Err(PyValueError::new_err(
+                    "transcript was truncated during record hashing",
+                ));
+            }
+            if chunk.len() > amount {
+                return Err(PyValueError::new_err(
+                    "transcript stream over-read during record hashing",
+                ));
+            }
+            digest.call_method1("update", (chunk.as_slice(),))?;
+            remaining -= chunk.len() as u64;
+        }
+        Ok(())
+    })();
+    stream.call_method1("seek", (saved,))?;
+    operation
+}
+
 #[pymodule]
 fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("BudgetExceeded", module.py().get_type::<BudgetExceeded>())?;
     module.add_function(wrap_pyfunction!(scan_record, module)?)?;
+    module.add_function(wrap_pyfunction!(hash_record, module)?)?;
     Ok(())
 }
 
