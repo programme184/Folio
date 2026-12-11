@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
+| `providers` | Supervised Codex stdio transport; application/provider cutover pending | Rust/Tokio, native Codex CLI |
 | `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
@@ -560,3 +561,17 @@ handlers, provider admission/publication, full create/delete cleanup and their
 own app cutover are still pending. Native status retains `client_api_ready:false`.
 Durable transactions add journal I/O; compare the same durability and rollback
 contract before drawing performance conclusions.
+
+## Supervised native Codex transport
+
+`crates/providers` adds interpreter-free Codex app-server stdio infrastructure.
+Its configuration, admission, request handles, ordered I/O, notification state,
+wire codec and owned Unix process lifecycle are separate modules. The crate's
+[contract and remaining integration boundaries](crates/providers/README.md)
+describe delivery evidence, explicit approvals and process-group cleanup.
+
+This does not replace the supported Python Codex manager or turn runner. The
+isolated native CLI check creates and unsubscribes ephemeral threads without
+credentials/model turns; it is not desktop/live-provider output acceptance.
+The config/read timing comparison has not established a native speed advantage.
+Native API readiness and the complete migration remain pending.

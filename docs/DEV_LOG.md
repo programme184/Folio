@@ -15204,3 +15204,49 @@ alongside four guard checks. The final offscreen desktop repeated the recovery
 handoff and existing session workflows with all native switches enabled. Its
 home, state, profile and tmux socket were isolated; all owned processes stopped.
 Availability remains development source/local package, with no deployment.
+
+
+### Supervised native Codex stdio infrastructure (development source)
+
+Added a separate Rust `providers` crate, with explicit configuration, one-process
+client admission, request/subscription handles, ordered I/O, state dispatch,
+bounded JSONL framing and Unix process supervision in separate modules. Queued
+cancellation sends no frame; delivered/partial requests retain their ambiguity
+and are never replayed automatically. Normal write timeout retires the affected
+generation; an account/status deadline keeps its complete admitted frame owned
+without stopping another thread. Approval callbacks are generation-bound,
+resolved requests cannot reply late, and unknown/unanswered callbacks decline.
+Shared immutable notifications retain scopes, chronological sequence and response
+watermarks; overload terminates its subscriber explicitly. Native auth metadata
+is excluded from chat streams and known secrets are redacted.
+
+Real child-process cases cover multiplexing, bounded queues, concurrent callers,
+failed/cancelled initialization, malformed/truncated/oversized streams, stalled
+writes, stale approvals and descendants retaining stdio after their leader exits.
+Both clients also run against the same real Rust test peer, comparing integer/
+literal-key payloads, notifications, default approvals and timeout receipts.
+These synthetic events establish transport contracts, not provider content parity.
+
+The locally installed Codex 0.177.1 completed initialization, ephemeral thread
+creation and unsubscribe in disposable native homes, without loading existing
+credentials or sending a model turn. Both clients returned identical config/read
+receipts. Two small alternating timing sweeps varied substantially: Python/Rust
+medians were approximately 2.52/2.92 ms and 2.82/0.99 ms. This is warmed local
+configuration I/O, not a stable transport or whole-service speedup claim.
+
+The supported host still uses its original Python Codex manager and turn runner.
+Native connection/credential/protected-environment selection, complete thread/
+turn/fork/goal ownership, event publication and application admission remain
+pending. No actual desktop path uses this transport yet; live Codex thinking,
+interrupt/steering retention, Claude parity and app acceptance remain open.
+Full migration stays active and independent API readiness remains false.
+
+Verification: all 17 new native subprocess tests and the Rust workspace passed;
+all-feature/all-target Clippy is warning-free and formatting passes. The two
+real-peer Python differentials and 72 maintained Codex-client regressions passed.
+The fresh source-distribution ABI3 wheel built successfully and its seven session
+model smoke checks passed; pinned license notices and the 265-route inventory
+are unchanged. The final native Codex CLI smoke check repeated the isolated
+handshake/thread lifecycle with the rebuilt driver. All owned provider/fixture
+processes stopped. Availability is development source/local test package only;
+no application/server deployment, signed package or release was performed.

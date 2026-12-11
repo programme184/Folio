@@ -1,0 +1,13 @@
+//! One supervised, bidirectional stdio generation of native Codex app-server.
+//! No request replay, credential discovery, permission inference or event
+//! rewriting. Application turn ownership belongs above this transport.
+mod client;
+mod config;
+mod handles;
+mod io;
+pub(crate) mod state;
+mod wire;
+pub use client::Client;
+pub use config::{Config, SendGuard};
+pub use handles::{PendingRequest, ServerRequest, ServerRequests, Subscription};
+pub use state::{Delivery, Error, ErrorKind, Notification, Reply, Scope};

@@ -144,6 +144,25 @@ this path. The legacy host delete method still does not arm this native queue;
 full provider/job/terminal coordination, native public API and supported signed
 upgrade/rollback remain open gates. Overall migration stays active/readiness false.
 
+Native Codex stdio infrastructure now lives in `providers`, split into explicit
+configuration, client admission, request/subscription handles, ordered I/O,
+state/dispatch, bounded wire codec and Unix process supervision. Each instance
+owns one generation; it never replays ambiguous requests or silently replaces
+its process. Real child-process tests cover cancellation, bounded queues,
+concurrency, approvals, stream failure and descendant cleanup. An isolated
+Codex 0.177.1 process accepted initialization, ephemeral thread creation and
+unsubscribe; exact configuration receipts match the maintained Python client.
+The small alternating config/read comparison did not establish a speedup.
+
+This is native provider infrastructure, not the completed Codex adapter or its
+desktop cutover. The maintained host still uses its original Python manager.
+Next migrate connection/credential and protected-environment policy selection,
+thread/turn/goal/fork ownership, event publication and application admission,
+then separately accept real Codex content/interrupt behavior and Claude parity.
+The SDK exemption gates and all remaining public API/storage/workspace/job/
+Team Hub/update requirements retain their original scope; overall status remains
+active and `client_api_ready:false`.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

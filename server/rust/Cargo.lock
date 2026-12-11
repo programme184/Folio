@@ -75,6 +75,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "agentsdock-providers"
+version = "0.1.0"
+dependencies = [
+ "agentsdock-contracts",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "agentsdock-python-bridge"
 version = "0.1.0"
 dependencies = [
@@ -925,6 +935,7 @@ version = "1.54.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
 dependencies = [
+ "bytes",
  "libc",
  "mio",
  "pin-project-lite",

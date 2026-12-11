@@ -1,0 +1,23 @@
+[package]
+name = "agentsdock-providers"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[features]
+fixture-tools = []
+
+[[bin]]
+name = "native-codex-fixture"
+path = "fixtures/codex.rs"
+required-features = ["fixture-tools"]
+
+[dependencies]
+agentsdock-contracts = { path = "../contracts" }
+serde_json = "1"
+libc = "0.2"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "io-util", "io-std"] }
+
+[[example]]
+name = "codex_transport_driver"
+required-features = ["fixture-tools"]
