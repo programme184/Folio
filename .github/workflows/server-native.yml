@@ -42,6 +42,11 @@ jobs:
           cmp NOTICE server/rust/NOTICE
       - name: Install server dependencies
         run: uv sync --project server --locked
+      - name: Build and exercise independent native process
+        run: |
+          umask 077
+          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server
+          AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" server/.venv/bin/python -m unittest server.tests.test_rust_service_process
       - name: Check registered API inventory
         run: |
           server/.venv/bin/python server/scripts/export_api_contract.py --check server/rust/crates/contracts/baseline/routes.json

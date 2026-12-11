@@ -1,4 +1,7 @@
 //! Process-lifetime state leases interoperable with legacy flock owners.
+mod ownership;
+pub use ownership::{ExecutionOwnership, ProcessOwnership};
+
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};

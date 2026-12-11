@@ -1,0 +1,56 @@
+//! Independent Rust service process. Does not spawn or embed Python.
+mod options;
+use agentsdock_api::ServiceState;
+use agentsdock_lifecycle::ProcessOwnership;
+use std::{error::Error, sync::Arc};
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("agentsd: {error}");
+        std::process::exit(1);
+    }
+}
+async fn run() -> Result<(), Box<dyn Error>> {
+    let Some(options) = options::Options::parse(std::env::args().skip(1))? else {
+        return Ok(());
+    };
+    let token = std::env::var("AGENTSDOCK_AGENT_TOKEN").unwrap_or_default();
+    if agentsdock_identity::exact_header_secret(token.as_bytes()).is_none() {
+        return Err("AGENTSDOCK_AGENT_TOKEN must be a nonempty ASCII native header secret".into());
+    }
+    let ownership = ProcessOwnership::acquire(&options.state)?;
+    let listener = tokio::net::TcpListener::bind(options.address).await?;
+    let address = listener.local_addr()?;
+    let app = agentsdock_api::router(Arc::new(ServiceState { token, ownership }));
+    println!(
+        "{}",
+        serde_json::json!({"event":"listening", "address":address.to_string(), "client_api_ready":false})
+    );
+    let service = axum::serve(listener, app).with_graceful_shutdown(shutdown());
+    // State remains held by the serve/router while active requests drain.
+    // An unresponsive request cannot hold process shutdown indefinitely.
+    let result = service.into_future();
+    tokio::pin!(result);
+    tokio::select! {
+        completed = &mut result => completed?,
+        _ = shutdown_deadline() => return Err("shutdown drain deadline exceeded".into()),
+    }
+    Ok(())
+}
+async fn shutdown_deadline() {
+    shutdown().await;
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+}
+async fn shutdown() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut terminate = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+        tokio::select! { _ = tokio::signal::ctrl_c() => (), _ = terminate.recv() => () }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}

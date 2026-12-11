@@ -9,6 +9,21 @@ or deployed server has changed. Mobile needs a separate task. Native modules
 are opt-in, with isolated app checks for their specific paths; packaged
 upgrades and full provider parity remain pending.
 
+## Current implementation checkpoint
+
+The independent `agentsd` executable now binds authenticated native HTTP without
+embedding or spawning Python. `api` owns transport and the native operational
+realm, `agentsd` owns configuration/startup/shutdown, and `lifecycle` owns both
+legacy-compatible process fences. Its status explicitly reports
+`client_api_ready: false`; legacy client routes, SQLite and provider execution
+have not cut over. The Python service remains the supported entry point.
+
+Native status and dual-fence interoperability are tested across real processes,
+including denial/restart and lock identity changes. These checks do not satisfy
+full app/provider acceptance. Continue with feature application services and
+SQLite/API cutovers, preserving this readiness gate until the complete client
+contract is implemented. Keep the overall migration active.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

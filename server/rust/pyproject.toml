@@ -16,3 +16,7 @@ module-name = "_agentsdock_journal_scan"
 bindings = "pyo3"
 locked = true
 strip = true
+
+# Preserve the complete workspace and its lockfile, including non-extension
+# service members. Git enumerates only tracked files under this project root.
+sdist-generator = "git"

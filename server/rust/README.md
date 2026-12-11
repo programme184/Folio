@@ -11,13 +11,18 @@
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
+| `api` | Native HTTP assembly and strict operational realm | Rust/Axum |
+| `agentsd` | Independent executable, explicit configuration and shutdown | Rust/Tokio |
 | `python_bridge` | Extension assembly and compatibility bindings | PyO3 |
 
 The extension name stays `_agentsdock_journal_scan` for compatibility; its
 assembly now lives in `crates/python_bridge`. Feature implementations are
 separate libraries. `identity`, `storage`, `lifecycle`, `journal_scan` and
-`chat` build without an embedded Python interpreter. There is not yet a
-standalone Rust HTTP server binary.
+`chat` build without an embedded Python interpreter. The `agentsd` binary starts without spawning or
+embedding Python. It currently exposes authenticated native status, not the
+legacy client API. Its status and listening event explicitly report
+`client_api_ready: false`; it does not implement `/api/health` or claim that
+clients can cut over yet.
 
 `AGENTSDOCK_RUST_IDENTITY=1` enables the native authentication policy in the
 existing server. Ordinary token matching and strict privileged header handling
@@ -29,9 +34,13 @@ existing server's browser, origin and route-specific guards still apply.
 `AGENTSDOCK_RUST_LIFECYCLE=1` moves the legacy process state lease into Rust.
 It uses the existing `.server-process.lock` inode, rejects unsafe link/owner/
 permission cases, and closes the descriptor on release without unlinking it.
-The lock is not inherited across exec. Startup also retains the separate
-`execution_ownership` fence; migrating one lease does not remove that fence or
-complete provider shutdown/update lifecycle migration.
+The lock is not inherited across exec. The Python host also retains its separate `execution_ownership` fence.
+The native process acquires both fences via `ProcessOwnership`, using the same
+`admin/state-owner.lock` inode and validating its owner, mode, links and identity.
+Legacy installation root modes 0755/0750 are accepted; writable-by-others roots
+and symlinked admin directories are rejected. Failed dual acquisition releases
+the first lease. Neither fence is removed on exit. This does not complete
+provider shutdown/update lifecycle migration.
 
 `AGENTSDOCK_RUST_LEDGER=1` moves reverse last-sequence discovery and crash-tail
 repair into the native chat journal. Existing async sequence/cache/delivery
@@ -137,3 +146,34 @@ Removing this ceiling requires an iterative parser and differential tests.
 
 The crate is new AgentsDock code under the repository's Apache-2.0 license.
 Keep third-party notices and lockfile checks in the eventual release package.
+
+## Independent native process
+
+Build the source-only executable with:
+
+```sh
+cargo build --manifest-path server/rust/Cargo.toml --locked --release -p agentsdock-server
+```
+
+Run only against disposable state during migration. `agentsd serve` requires
+an explicit `--state-dir` (or `AGENTSDOCK_STATE_DIR`) and a nonempty native
+ASCII header secret in `AGENTSDOCK_AGENT_TOKEN`; never put credentials in CLI
+arguments. Bind defaults to loopback and port 0. The listening event gives the
+chosen address without exposing the token. HTTP status lives at
+`/internal/native/v1/status`, accepts exactly one native token header and
+rejects browser ambient authority, alternate credentials and URL tokens.
+A changed state-owner lock returns 503. SIGINT/SIGTERM stop accepting and drain
+requests with a ten-second upper bound, retaining ownership until exit.
+
+`api` owns transport/authentication composition; `agentsd` owns configuration,
+listener and lifecycle wiring; feature application logic remains in feature
+crates. The independent process does not proxy to the Python main service.
+Session APIs, SQLite, provider execution and the rest of the migration remain
+pending; this executable is not an accepted replacement for the installed
+server. Real desktop acceptance awaits actual feature cutovers.
+
+The source distribution uses Maturin's Git generator, scoped to this Rust
+project directory, to preserve all tracked workspace members and the shared
+lockfile. Add new source files to Git before verifying the source archive.
+The extension wheel still contains the compatibility module, not an installed
+`agentsd` executable. Neither artifact changes an installed service.

@@ -1,5 +1,29 @@
 # Public development log
 
+## Independent Rust service process during migration
+
+Added a source-only `agentsd` executable with separate configuration,
+HTTP/authentication assembly and lifecycle modules. It acquires both existing
+state fences before binding, rejects unsafe execution locks, retains lock
+inodes on exit, and validates ownership while serving. Native status explicitly
+reports that the client API is not ready. The installed Python service and
+signed update path remain unchanged.
+
+Validation: the production Rust executable was exercised over real TCP with
+an isolated home/state and no executable search path. Native authentication,
+duplicate and alternate credentials, browser headers, URL tokens, second
+owners, Python legacy entry points, SIGTERM, abrupt exit, bind failure, restart,
+missing credentials and
+changed lock identity were checked. Rust tests additionally cover transactional
+dual acquisition, legacy 0755/0750 directories, writable directories, admin
+symlinks, hard links and replaced inodes. Workspace tests, Clippy and formatting
+passed. The native extension source archive and wheel built with the locked
+workspace; installed-wheel lifecycle/ledger/storage/identity regressions passed.
+CI now includes the real process checks; cross-platform CI execution remains
+pending. This checkpoint has no desktop feature cutover or live-provider
+acceptance. Full client/API/SQLite/provider migration remains open. Availability:
+source and local build only; no publication, installation or deployment.
+
 ## IDE restricted multi-root activation
 
 Opening a generated multi-root workspace can enter Code OSS Restricted Mode.
