@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-11",
+  "workloads": [
+    {
+      "messages": 2000,
+      "runs": 3,
+      "samples": {
+        "python": [
+          {
+            "seconds": 0.28381896700011566,
+            "sqlite_version": "3.53.1",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.15,
+            "system_seconds": 0.02,
+            "peak_rss_kib": 33000
+          },
+          {
+            "seconds": 0.2157621169972117,
+            "sqlite_version": "3.53.1",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.13,
+            "system_seconds": 0.02,
+            "peak_rss_kib": 32840
+          },
+          {
+            "seconds": 0.17341826199844945,
+            "sqlite_version": "3.53.1",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.1,
+            "system_seconds": 0.01,
+            "peak_rss_kib": 33068
+          }
+        ],
+        "rust": [
+          {
+            "seconds": 0.293143808,
+            "sqlite_version": "3.55.0",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.12,
+            "system_seconds": 0.02,
+            "peak_rss_kib": 21592
+          },
+          {
+            "seconds": 0.223274879,
+            "sqlite_version": "3.55.0",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.12,
+            "system_seconds": 0.01,
+            "peak_rss_kib": 21304
+          },
+          {
+            "seconds": 0.207648457,
+            "sqlite_version": "3.55.0",
+            "pages": 81,
+            "sha256": "ff5a218cae14426654c9f247b2c2325800dad4879fe26a3850e6e474ff7ddeb1",
+            "user_seconds": 0.11,
+            "system_seconds": 0.01,
+            "peak_rss_kib": 21260
+          }
+        ]
+      },
+      "median_seconds": {
+        "python": 0.2157621169972117,
+        "rust": 0.223274879
+      },
+      "scope": "BEGIN IMMEDIATE + fixed snapshot + bounded read receipts + FULL/WAL commit; excludes startup and final result serialization; RSS/CPU include each worker process lifetime"
+    },
+    {
+      "messages": 10000,
+      "runs": 5,
+      "samples": {
+        "python": [
+          {
+            "seconds": 1.3614907669980312,
+            "sqlite_version": "3.53.1",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.83,
+            "system_seconds": 0.12,
+            "peak_rss_kib": 79136
+          },
+          {
+            "seconds": 1.2796269509999547,
+            "sqlite_version": "3.53.1",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.78,
+            "system_seconds": 0.08,
+            "peak_rss_kib": 79488
+          },
+          {
+            "seconds": 1.2570786450014566,
+            "sqlite_version": "3.53.1",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.76,
+            "system_seconds": 0.1,
+            "peak_rss_kib": 79700
+          },
+          {
+            "seconds": 1.2481719280040124,
+            "sqlite_version": "3.53.1",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.75,
+            "system_seconds": 0.09,
+            "peak_rss_kib": 79668
+          },
+          {
+            "seconds": 1.2820401549979579,
+            "sqlite_version": "3.53.1",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.74,
+            "system_seconds": 0.11,
+            "peak_rss_kib": 79252
+          }
+        ],
+        "rust": [
+          {
+            "seconds": 1.267363929,
+            "sqlite_version": "3.55.0",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.74,
+            "system_seconds": 0.1,
+            "peak_rss_kib": 83808
+          },
+          {
+            "seconds": 1.251095131,
+            "sqlite_version": "3.55.0",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.72,
+            "system_seconds": 0.1,
+            "peak_rss_kib": 83388
+          },
+          {
+            "seconds": 1.258518822,
+            "sqlite_version": "3.55.0",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.73,
+            "system_seconds": 0.1,
+            "peak_rss_kib": 83548
+          },
+          {
+            "seconds": 1.258194351,
+            "sqlite_version": "3.55.0",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.72,
+            "system_seconds": 0.12,
+            "peak_rss_kib": 83560
+          },
+          {
+            "seconds": 1.215115959,
+            "sqlite_version": "3.55.0",
+            "pages": 401,
+            "sha256": "b36f406775b0f78b5d0e5eb257c9df4049206fb6c10fc7a15c52e5cda4620180",
+            "user_seconds": 0.71,
+            "system_seconds": 0.1,
+            "peak_rss_kib": 83516
+          }
+        ]
+      },
+      "median_seconds": {
+        "python": 1.2796269509999547,
+        "rust": 1.258194351
+      },
+      "scope": "BEGIN IMMEDIATE + fixed snapshot + bounded read receipts + FULL/WAL commit; excludes startup and final result serialization; RSS/CPU include each worker process lifetime"
+    }
+  ]
+}

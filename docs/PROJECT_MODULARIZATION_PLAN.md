@@ -24,6 +24,15 @@ full app/provider acceptance. Continue with feature application services and
 SQLite/API cutovers, preserving this readiness gate until the complete client
 contract is implemented. Keep the overall migration active.
 
+The passive mailbox SQLite operation set is now implemented in a separate
+Rust feature crate, including durable read snapshots, cancellation, outbox and
+wake reservation/admission/recovery. The original 19 contract tests execute
+against its real native connection; process tests additionally cover writer
+competition, killed transactions and failed writes. The Python host has not
+cut over: envelope/route authorization ownership and real app acceptance remain
+required. Component benchmarks compare identical receipts and show mixed
+latency/memory results; no whole-server performance claim is accepted.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
@@ -94,6 +103,7 @@ server/
       contracts/                   # versioned wire schemas, errors, events
       identity/                    # auth, server identity, grants
       chat/                        # sessions, event ledger, history, queue
+      mailbox/                     # passive SQLite mail, snapshots, wake fences
       execution/                   # admission, cancellation, provider turns
       providers/                   # Codex/Cursor/OpenCode/Gemini adapters
       workspace/                   # files, Git, terminal, IDE tunnel

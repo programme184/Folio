@@ -47,6 +47,11 @@ jobs:
           umask 077
           cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server
           AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" server/.venv/bin/python -m unittest server.tests.test_rust_service_process
+      - name: Verify native SQLite mailbox contracts
+        run: |
+          umask 077
+          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-mailbox --examples --release
+          AGENTSDOCK_NATIVE_MAILBOX_DRIVER="$CARGO_TARGET_DIR/release/examples/contract_driver" server/.venv/bin/python -m unittest server.tests.test_chat_mailbox server.tests.test_rust_mailbox
       - name: Check registered API inventory
         run: |
           server/.venv/bin/python server/scripts/export_api_contract.py --check server/rust/crates/contracts/baseline/routes.json

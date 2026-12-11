@@ -11,6 +11,7 @@
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
+| `mailbox` | Passive SQLite messages, bounded snapshots/receipts, wake fences | Rust/Rusqlite; no Python callbacks |
 | `api` | Native HTTP assembly and strict operational realm | Rust/Axum |
 | `agentsd` | Independent executable, explicit configuration and shutdown | Rust/Tokio |
 | `python_bridge` | Extension assembly and compatibility bindings | PyO3 |
@@ -177,3 +178,34 @@ project directory, to preserve all tracked workspace members and the shared
 lockfile. Add new source files to Git before verifying the source archive.
 The extension wheel still contains the compatibility module, not an installed
 `agentsd` executable. Neither artifact changes an installed service.
+
+## Passive mailbox SQLite feature
+
+`mailbox` ports the complete passive `chat_mailbox.py` operation set into
+native SQLite ownership. Its domain projection/validation lives in `model`,
+with separate schema/SQLite row adapters, message/listing/outbox operations,
+read snapshots/receipt retries, and wake reservation/admission/recovery.
+`Mailbox::new` borrows a connection: its caller owns the pair authorization
+lock and `BEGIN IMMEDIATE` transaction. Methods never open another connection,
+commit, launch providers or infer permission from message bodies. The existing
+envelope table remains the immutable source of routing/admission authority.
+The additive schema and original read/membership tables stay compatible.
+
+A test-only independent `contract_driver` executes both fixture SQL and mailbox
+operations on one Rust connection. The maintained Python contract suite runs
+unchanged against that driver, including restart/replay, revocation, bounded
+Unicode/control-character responses and wake admission. Extra process tests
+cover competing read/cancel writers, killed uncommitted readers and write
+failure rollback. This is not a production Python bridge or a public SQL API.
+The API/runtime still needs envelope-ledger and authorization cutover before
+this feature replaces the Python host path; desktop/provider acceptance is
+pending. No claim of full client API readiness is made.
+
+Identifier printability is pinned to Unicode 15.0, matching the tested Python
+3.12 baseline. Other host Unicode versions need compatibility checks before
+cutover. Malformed persisted wake cutoffs fail closed rather than resetting
+execution guards. Bundled SQLite provides native JSON support; data and
+upgrade compatibility across supported installed SQLite versions still need
+full migration acceptance. The same-contract component benchmark lives in
+`benchmarks/mailbox_sqlite`; its mixed results do not justify whole-app speed
+claims.

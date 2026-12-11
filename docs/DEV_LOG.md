@@ -1,5 +1,38 @@
 # Public development log
 
+## Native passive mailbox SQLite feature
+
+Added a separate Rust mailbox feature with domain projection/validation,
+SQLite schema/adapter, message/listing/outbox, fixed read snapshots and wake
+state modules. It directly uses SQLite on a caller-owned connection and
+transaction. It never starts a provider, commits a caller transaction or
+derives authority from message text. The existing Python host path remains
+active until envelope/route ownership and API cutover are validated.
+
+Validation: all 19 maintained mailbox contract tests passed against the Rust
+SQLite process. Additional independent-process checks passed for competing
+read/cancel writers, abrupt death before commit and injected page-write failure,
+with unread state and retry receipts recovered. Native receipts were replayed
+by the legacy implementation after reopening the same database. Fallible
+receipt-ID entropy errors are covered without predictable ID fallback.
+Rust workspace tests, Clippy,
+formatting, workspace release build, release examples and dependency notice
+checks passed. The source archive built its native mailbox and passed the
+same contracts/process checks. Existing
+schema/data are reused without destructive migration. The native test driver
+is not a production helper or public SQL endpoint. Unicode identifier policy
+matches the tested Python 3.12 / Unicode 15 baseline; other host versions remain
+an acceptance boundary.
+
+The same-contract benchmark compared complete normalized receipts from cloned
+synthetic databases. At 2,000 messages, medians were Python 0.2158 s / Rust
+0.2233 s; at 10,000, Python 1.2796 s / Rust 1.2582 s. Memory results also varied
+by workload. SQLite versions differ and commits/result retention affect these
+numbers; there is no established whole-app advantage. See the benchmark README
+for exact scope. No desktop feature cutover, live-provider acceptance, signed
+package installation, release or deployment is included. The overall migration
+remains active.
+
 ## Independent Rust service process during migration
 
 Added a source-only `agentsd` executable with separate configuration,
