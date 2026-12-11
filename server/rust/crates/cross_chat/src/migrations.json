@@ -1,0 +1,122 @@
+[
+  [
+    "cross_chat_envelopes",
+    "lifecycle_status",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_envelopes",
+    "queue_position",
+    "INTEGER"
+  ],
+  [
+    "cross_chat_envelopes",
+    "authorization_kind",
+    "TEXT NOT NULL DEFAULT 'explicit_prompt'"
+  ],
+  [
+    "cross_chat_envelopes",
+    "authorization_route_id",
+    "TEXT"
+  ],
+  [
+    "cross_chat_envelopes",
+    "source_user_instruction",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_envelopes",
+    "source_user_delegation_action",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_envelopes",
+    "target_body",
+    "TEXT"
+  ],
+  [
+    "cross_chat_envelopes",
+    "message_revision",
+    "INTEGER NOT NULL DEFAULT 0"
+  ],
+  [
+    "cross_chat_exchanges",
+    "authorization_kind",
+    "TEXT NOT NULL DEFAULT 'explicit_prompt'"
+  ],
+  [
+    "cross_chat_exchanges",
+    "authorization_route_id",
+    "TEXT"
+  ],
+  [
+    "cross_chat_envelopes",
+    "authorization_pair_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "authorization_pair_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "reciprocal_route_effect_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "reciprocal_route_actions",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "reciprocal_route_state",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "reciprocal_route_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "initial_action",
+    "TEXT NOT NULL DEFAULT 'request_reply'"
+  ],
+  [
+    "cross_chat_exchanges",
+    "source_user_instruction",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "live_response_lease",
+    "INTEGER NOT NULL DEFAULT 0 CHECK(live_response_lease IN (0, 1))"
+  ],
+  [
+    "cross_chat_exchanges",
+    "live_response_instance_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_exchanges",
+    "live_response_requested",
+    "INTEGER NOT NULL DEFAULT 0 CHECK(live_response_requested IN (0, 1))"
+  ],
+  [
+    "cross_chat_exchange_legs",
+    "source_owner_run_id",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_envelopes",
+    "delivery_mode",
+    "TEXT NOT NULL DEFAULT ''"
+  ],
+  [
+    "cross_chat_envelopes",
+    "reply_to_message_id",
+    "TEXT"
+  ]
+]

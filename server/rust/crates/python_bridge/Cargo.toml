@@ -17,3 +17,7 @@ agentsdock-journal-scan = { path = "../journal_scan" }
 agentsdock-identity = { path = "../identity" }
 agentsdock-storage = { path = "../storage" }
 agentsdock-unread-projection = { path = "../unread_projection" }
+agentsdock-cross-chat = { path = "../cross_chat" }
+agentsdock-mailbox = { path = "../mailbox" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1"

@@ -11,6 +11,7 @@
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
+| `cross_chat` | Envelope/exchange ledger, additive migration, transaction ownership and recovery metadata | Rust/Rusqlite |
 | `mailbox` | Passive SQLite messages, bounded snapshots/receipts, wake fences | Rust/Rusqlite; no Python callbacks |
 | `api` | Native HTTP assembly and strict operational realm | Rust/Axum |
 | `agentsd` | Independent executable, explicit configuration and shutdown | Rust/Tokio |
@@ -98,8 +99,14 @@ The package can be built with [Maturin](https://www.maturin.rs/config.html).
 From `server/rust`, run:
 
 ```sh
-uv tool run --from 'maturin>=1.9,<2' maturin build --sdist --release --locked --out /tmp/agentsdock-native-wheels
+native_sdist_target=$(mktemp -d /tmp/agentsdock-native-sdist.XXXXXX)
+uv tool run --from 'maturin>=1.9,<2' maturin build --sdist --release --locked --out /tmp/agentsdock-native-wheels --target-dir "$native_sdist_target"
 ```
+
+Use a fresh target directory for each source-archive verification. Reusing a
+workspace target across extracted archives can reuse artifacts based on
+restored source timestamps. CI builds the archive in its separate wheel target;
+installed-wheel guards verify the shipped component behavior.
 
 Install the resulting wheel into an isolated server environment using
 `uv pip install --python <isolated-python> <wheel-path>`, then set
@@ -197,9 +204,10 @@ unchanged against that driver, including restart/replay, revocation, bounded
 Unicode/control-character responses and wake admission. Extra process tests
 cover competing read/cancel writers, killed uncommitted readers and write
 failure rollback. This is not a production Python bridge or a public SQL API.
-The API/runtime still needs envelope-ledger and authorization cutover before
-this feature replaces the Python host path; desktop/provider acceptance is
-pending. No claim of full client API readiness is made.
+The `cross_chat` opt-in composes this feature into native envelope/SQL
+transaction ownership in the existing host. Independent listener/API and
+provider/permission cutovers remain pending; the original Python default
+path is retained until full acceptance. No full client API readiness is claimed.
 
 Identifier printability is pinned to Unicode 15.0, matching the tested Python
 3.12 baseline. Other host Unicode versions need compatibility checks before
@@ -209,3 +217,49 @@ upgrade compatibility across supported installed SQLite versions still need
 full migration acceptance. The same-contract component benchmark lives in
 `benchmarks/mailbox_sqlite`; its mixed results do not justify whole-app speed
 claims.
+
+## Native cross-chat transaction ownership
+
+`AGENTSDOCK_RUST_CROSS_CHAT=1` opts the existing server into the complete
+`CrossChatStore` public async operation set implemented by `cross_chat`.
+Envelope admission, exchange requests/responses, reciprocal settlement, queue
+CAS, cancellation/terminal lifecycle metadata and all passive mailbox calls
+execute on Rust-owned SQLite connections/transactions. Schema migrations are
+additive; explicit delegation markers are never backfilled from old source
+text. The envelope and mailbox registration commit together. Expiry outcomes
+which must persist before a public 410 are distinguished from rollback errors.
+
+The adapter in `native_cross_chat.py` binds the existing signatures, transports
+JSON/errors and retains the host's worker/cancellation ownership. Selected
+operations call no Python SQL or policy callback from Rust. Missing native
+operations fail startup after explicit opt-in. A native store rejects its old
+Python connection entry point: separate SQLite library copies in one process
+must not share database locking state. Cross-process contenders use SQLite's
+actual OS writer fence. Read-only legacy inspection/replay tests close their
+connections before returning ownership to Rust.
+
+The source distribution builds the native bridge with bundled SQLite. The
+installed wheel passed the maintained handoff/route suites and native ownership
+checks. An isolated source-built offscreen desktop exercised inbox expansion,
+unread preservation and deletion over real authenticated HTTP; source server
+restart retained deletion. Seeded mail and suppressed provider wakes isolate
+this storage/UI journey from live provider execution. The desktop and HTTP
+handlers still run in their existing languages; provider admission, route
+permission storage and event publication remain in the Python host. This does
+not make the diagnostic-only `agentsd` listener a complete client API server.
+The original Python implementation remains available by restarting without the
+opt-in. Signed installer inclusion, whole-service performance and live
+Codex/Claude parity remain pending.
+
+Reproduce the isolated desktop journey after building `electron`:
+
+```sh
+server/.venv/bin/python server/tests/manual_native_cross_chat_app.py --native-pythonpath /path/to/native/extension-directory
+```
+
+The harness creates its own app/home/server state, suppresses provider wakes,
+uses mouse/keyboard events in the native offscreen app, checks actual inbox
+HTTP traffic and client reconnection after server restart, then stops only its
+owned process groups. It prints the temporary evidence directory. It never
+launches an installed app or takes over an existing service. The seed helper
+refuses an unmarked/non-disposable state directory.

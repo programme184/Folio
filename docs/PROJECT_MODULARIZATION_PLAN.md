@@ -15,8 +15,9 @@ The independent `agentsd` executable now binds authenticated native HTTP without
 embedding or spawning Python. `api` owns transport and the native operational
 realm, `agentsd` owns configuration/startup/shutdown, and `lifecycle` owns both
 legacy-compatible process fences. Its status explicitly reports
-`client_api_ready: false`; legacy client routes, SQLite and provider execution
-have not cut over. The Python service remains the supported entry point.
+`client_api_ready: false`; legacy client routes and provider execution
+have not cut over. Selected native SQLite features still run within the
+existing host, as described below. The Python service remains the supported entry point.
 
 Native status and dual-fence interoperability are tested across real processes,
 including denial/restart and lock identity changes. These checks do not satisfy
@@ -28,10 +29,22 @@ The passive mailbox SQLite operation set is now implemented in a separate
 Rust feature crate, including durable read snapshots, cancellation, outbox and
 wake reservation/admission/recovery. The original 19 contract tests execute
 against its real native connection; process tests additionally cover writer
-competition, killed transactions and failed writes. The Python host has not
-cut over: envelope/route authorization ownership and real app acceptance remain
-required. Component benchmarks compare identical receipts and show mixed
+competition, killed transactions and failed writes. The default Python path
+is retained; the native envelope/mailbox composition below is opt-in. Current
+route permission ownership and live-provider acceptance remain to migrate.
+Component benchmarks compare identical receipts and show mixed
 latency/memory results; no whole-server performance claim is accepted.
+
+The complete public `CrossChatStore` operation set is now implemented in Rust
+behind `AGENTSDOCK_RUST_CROSS_CHAT=1`, including envelope/exchange writes,
+reciprocal effects, cancellation, recovery projections and shared mailbox
+transactions. The Python facade supplies async transport/clock context, not
+SQL execution. Explicit opt-in checks completeness and blocks old connection
+reentry. Maintained handoff/route suites, native ownership/failure checks and
+an isolated real desktop inbox workflow validate this slice. The independent
+Rust listener still lacks the complete API; provider/permission/event services
+and the rest of persistence remain to migrate. This checkpoint does not close
+the full acceptance gates or mark the overall goal complete.
 
 ## 1. What is concentrated today
 
@@ -104,6 +117,7 @@ server/
       identity/                    # auth, server identity, grants
       chat/                        # sessions, event ledger, history, queue
       mailbox/                     # passive SQLite mail, snapshots, wake fences
+      cross_chat/                  # envelope/exchange ledger and transaction owner
       execution/                   # admission, cancellation, provider turns
       providers/                   # Codex/Cursor/OpenCode/Gemini adapters
       workspace/                   # files, Git, terminal, IDE tunnel

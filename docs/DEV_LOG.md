@@ -1,5 +1,40 @@
 # Public development log
 
+## Native cross-chat ledger transaction ownership
+
+Added a Rust cross-chat feature split into schema/migrations, envelope
+admission, exchange admission/response/termination, recovery queries, mailbox
+composition and SQLite adapters. With `AGENTSDOCK_RUST_CROSS_CHAT=1`, every
+public async `CrossChatStore` operation uses native SQL and transaction
+ownership. Native completeness is checked at startup; missing operations do
+not silently fall back. Envelope and mailbox registration share a transaction.
+Expiry which must persist before a public 410 commits explicitly; ordinary
+failures roll back. The native owner rejects old Python connection reentry.
+
+Validation: the source-distribution wheel passed 158 focused handoff, route
+and native ownership checks. They cover independent-store idempotency,
+response ownership/budgets, queue CAS, failure rollback, committed expiry,
+schema compatibility, installed-artifact scalar guards, legacy receipt replay
+and cancellation joining an
+already-started native mailbox commit. A separate process held the SQLite
+writer fence for the cancellation case. Rust workspace tests, Clippy,
+formatting, release build, license inventory and API baseline checks passed.
+
+Actual app boundary: source-built desktop 1.0.12-beta.8 and the source server
+were run offscreen with isolated profiles/state and synthetic paired chats.
+Opened the recipient, expanded the inbox twice, verified exact stored content
+without marking it read, deleted it through the production native HTTP client,
+and restarted the source server, observed the client event connection
+reestablish, and verified deletion remained in effect. Provider wakes were
+suppressed; this was not live Codex/Claude execution or provider parity.
+The production Electron compilation passed. Source-package verification uses
+a separate fresh build target, with installed-artifact behavior checked after
+packaging. The Python rollback path also passed its 150 focused checks. The Python HTTP/provider/permission
+and event-publication host remains; the independent Rust listener still does
+not implement the complete client API. Whole-service performance, signed
+installation/upgrades and full provider acceptance remain pending. Availability:
+source and local native wheel/build only; no release, installation or deployment.
+
 ## Native passive mailbox SQLite feature
 
 Added a separate Rust mailbox feature with domain projection/validation,

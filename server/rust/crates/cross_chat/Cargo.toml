@@ -1,0 +1,13 @@
+[package]
+name = "agentsdock-cross-chat"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1"
+agentsdock-mailbox = { path = "../mailbox" }
+sha2 = "0.10.9"
+uuid = "1.29.3"
+getrandom = "0.4.4"

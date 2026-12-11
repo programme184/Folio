@@ -59,7 +59,7 @@ jobs:
           server/.venv/bin/python server/scripts/export_native_licenses.py --check
       - name: Build local native wheel
         working-directory: server/rust
-        run: uv tool run --from 'maturin>=1.9,<2' maturin build --release --locked --out "${{ runner.temp }}/native-wheels"
+        run: uv tool run --from 'maturin>=1.9,<2' maturin build --sdist --release --locked --out "${{ runner.temp }}/native-wheels" --target-dir "${{ runner.temp }}/native-wheel-target"
       - name: Install and verify native modules
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
@@ -67,10 +67,17 @@ jobs:
           AGENTSDOCK_RUST_IDENTITY: '1'
           AGENTSDOCK_RUST_LIFECYCLE: '1'
           AGENTSDOCK_RUST_LEDGER: '1'
+          AGENTSDOCK_RUST_CROSS_CHAT: '1'
         run: |
           umask 077
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
           server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated server.tests.test_rust_lifecycle server.tests.test_server_instances server.tests.test_rust_ledger
+      - name: Verify native cross-chat ledger
+        env:
+          AGENTSDOCK_RUST_CROSS_CHAT: '1'
+        run: |
+          umask 077
+          server/.venv/bin/python -m unittest server.tests.test_rust_cross_chat server.tests.test_cross_chat_handoffs server.tests.test_agent_cross_chat_routes
       - name: Verify Python rollback
         env:
           AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
@@ -78,4 +85,5 @@ jobs:
           AGENTSDOCK_RUST_IDENTITY: '0'
           AGENTSDOCK_RUST_LIFECYCLE: '0'
           AGENTSDOCK_RUST_LEDGER: '0'
+          AGENTSDOCK_RUST_CROSS_CHAT: '0'
         run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

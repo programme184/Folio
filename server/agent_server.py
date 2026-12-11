@@ -17529,6 +17529,11 @@ class CrossChatStore:
         return await self._call(operation)
 
 
+if os.environ.get("AGENTSDOCK_RUST_CROSS_CHAT") == "1":
+    from native_cross_chat import install_native_methods
+    install_native_methods(CrossChatStore, globals())
+
+
 CROSS_CHAT = CrossChatStore(CROSS_CHAT_DB_FILE)
 CROSS_CHAT_CAPABILITY_LOCK = asyncio.Lock()
 CROSS_CHAT_LIFECYCLE_LOCKS: dict[str, asyncio.Lock] = {}

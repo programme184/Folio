@@ -2,6 +2,7 @@
 use agentsdock_unread_projection as unread;
 use pyo3::prelude::*;
 mod chat_journal;
+mod cross_chat;
 mod identity;
 mod journal_scan;
 mod lifecycle;
@@ -20,6 +21,7 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(chat_journal::journal_repair_tail, module)?)?;
     module.add_class::<lifecycle::NativeStateLease>()?;
+    module.add_class::<cross_chat::NativeCrossChatStore>()?;
     module.add_function(wrap_pyfunction!(lifecycle::acquire_state_lease, module)?)?;
     module.add_function(wrap_pyfunction!(api_contract_inventory_json, module)?)?;
     module.add_function(wrap_pyfunction!(identity::identity_token_matches, module)?)?;
