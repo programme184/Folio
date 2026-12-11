@@ -1,0 +1,57 @@
+name: Verify native server modules
+
+on:
+  pull_request:
+    paths: ['server/**', '.github/workflows/server-native.yml']
+  push:
+    branches: [main, v1.0.0-dev, 'release/**']
+    paths: ['server/**', '.github/workflows/server-native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      AGENTS_SERVER_CONFIG_DIR: ${{ runner.temp }}/native-config
+      AGENTSDOCK_STATE_DIR: ${{ runner.temp }}/native-state
+      CODEX_SESSIONS_ROOT: ${{ runner.temp }}/native-codex
+      CLAUDE_PROJECTS_ROOT: ${{ runner.temp }}/native-claude
+      CARGO_TARGET_DIR: ${{ runner.temp }}/native-target
+      PYTHONPATH: server
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - name: Check and build Rust
+        run: |
+          cargo fmt --manifest-path server/rust/Cargo.toml --all --check
+          cargo test --manifest-path server/rust/Cargo.toml --locked
+          cargo clippy --manifest-path server/rust/Cargo.toml --locked --all-targets -- -D warnings
+          cmp LICENSE server/rust/LICENSE
+          cmp NOTICE server/rust/NOTICE
+      - name: Install server dependencies
+        run: uv sync --project server --locked
+      - name: Build local native wheel
+        working-directory: server/rust
+        run: uv tool run --from 'maturin>=1.9,<2' maturin build --release --locked --out "${{ runner.temp }}/native-wheels"
+      - name: Install and verify native modules
+        env:
+          AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
+        run: |
+          uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
+          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import
+      - name: Verify Python rollback
+        env:
+          AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
+        run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader

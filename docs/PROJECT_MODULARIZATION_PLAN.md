@@ -89,6 +89,7 @@ server/
       api/                         # HTTP/WebSocket routing and serialization
       storage/                     # SQLite, JSONL, migrations, transactions
       journal_scan/                # first native slice; moves under storage
+      unread_projection/           # live and recovered unread state machine
     tests/                         # wire, state and process-boundary suites
   python_bridge/
     claude/                        # isolated Claude Agent SDK worker
@@ -190,6 +191,16 @@ focused tests and an isolated offscreen built-app import/reopen/partial-record
 journey through authenticated server transport have passed. Cross-platform
 packaging, old-install upgrade and live provider parity remain open, so phases
 1–2 have not exited.
+
+The unread projection state machine now runs in a separate Rust crate behind
+the same opt-in. Differential tests cover random event sequences, restarts,
+run-ID reuse, scheduled provenance and unbounded sequence numbers. A native
+wheel has been built and installed into an isolated Linux Python environment.
+An isolated offscreen app verified startup recovery, separate ordinary/job
+event counters, message rendering and mark-read persistence through the real
+authenticated server transport. The main server, event writer, SQLite stores,
+providers and lifecycle orchestration still run in Python; this does not
+complete phase 3 or establish a Rust-owned server process.
 
 ## 5. Bridge, compatibility and rollback
 

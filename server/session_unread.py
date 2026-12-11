@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 from typing import Any, Callable, Iterable
 from transcript_reader import jsonl_records
 
@@ -32,6 +33,10 @@ def project_event(
     visible: bool, run_metadata: dict[str, Any],
 ) -> None:
     """Apply an appended event without I/O or changing the ordinary read cursor."""
+    if os.environ.get('AGENTSDOCK_RUST_JOURNAL_SCAN') == '1':
+        import _agentsdock_journal_scan as native
+        native.project_unread_event(session, event, visible, run_metadata)
+        return
     seq = int(event.get("seq") or 0)
     if seq <= 0:
         return
@@ -109,11 +114,17 @@ def recover_projection(
         offset = int(journal.get("offset") or 0) if after and journal.get("inode") == inode else 0
         source.seek(offset or (resume_offset(path, after) if after else 0))
         complete_offset = source.tell()
-        for event, ending, raw in jsonl_records(
+        records = jsonl_records(
             source, end=extent, project=False, require_newline=False, deadline=float("inf"), cancelled=cancelled,
             max_records=float("inf"), max_nodes=None, max_depth=512,
             retained_fields=frozenset({"seq", "type", "run_id", "purpose", "job_id", "job", "text", "result_text", "goal", "imported"}),
-        ):
+        )
+        if os.environ.get('AGENTSDOCK_RUST_JOURNAL_SCAN') == '1':
+            import _agentsdock_journal_scan as native
+            return native.recover_unread_events(
+                records, after, latest, last_run, visible, prior_events,
+                cancelled, inode, complete_offset)
+        for event, ending, raw in records:
             if not raw.complete:
                 break  # Leave a concurrently written/crash fragment unclaimed.
             complete_offset = ending

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "agentsdock-native"
+version = "0.1.0"
+requires-python = ">=3.10"
+description = "Native journal and unread projection modules for AgentsServer"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+[tool.maturin]
+manifest-path = "crates/journal_scan/Cargo.toml"
+module-name = "_agentsdock_journal_scan"
+bindings = "pyo3"
+locked = true
+strip = true

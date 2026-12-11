@@ -14696,3 +14696,30 @@ This does not measure app latency or prove a whole-server speedup.
 Mac build, signed server packaging, old-install upgrade and full Rust server
 migration remain open. Availability: source-only opt-in; no installation,
 release or deployment.
+
+### Rust unread provenance and native wheel
+
+Migrated live unread projection and forward/reverse recovery state machines
+to a separate Rust crate. The compatibility adapter retains file ownership,
+extent/identity checks, visibility callbacks and the rollback implementation.
+Existing Python dicts and arbitrary-size integer cursors retain their semantics
+through the extension bridge. Added an installable native wheel with license
+and attribution notices, plus Ubuntu/macOS build and differential-test CI.
+The CI definition has not itself been accepted as cross-platform test evidence.
+
+Verification: Rust build/test/Clippy, 90 targeted tests using the installed
+native wheel, and 32 tests on the Python rollback path passed. A fresh isolated
+wheel environment passed 25 parser/projection tests. Differential coverage
+includes 50 generated run histories, incremental recovery, cancellation and
+sequence numbers beyond 64 bits.
+
+Actual app surface: isolated offscreen Linux app 0.2.0 and source server
+1.0.12-beta.8, with synthetic human/job journal events and native projection
+enabled. Startup recovered ordinary unread sequence 3 while the job output
+advanced total agent sequence to 6. The app showed the unread chat; opening it
+rendered both human and scheduled output, cleared the unread badge and
+persisted read sequence 6 through authenticated server requests. No live
+provider ran. Isolated processes were stopped and temporary app state removed.
+The main server and persistence writer remain Python. Signed packaging,
+supported-host upgrades and live-provider parity remain unverified.
+Availability: source and isolated local wheel; no release or deployment.

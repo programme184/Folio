@@ -6,6 +6,31 @@ record counts, cursor/receipt objects and default production behavior. The
 native extension parses and projects each record and hashes raw receipts when
 explicitly enabled.
 
+The `unread_projection` crate now owns live unread provenance and the forward
+and reverse recovery state machine. The Python adapter retains file opening,
+snapshot identity checks, sparse-index resume and visibility callbacks. The
+extension still uses the Python API for existing dicts and arbitrary-size
+integer cursors; this is not yet a standalone Rust service.
+
+## Installable native package
+
+The package can be built with [Maturin](https://www.maturin.rs/config.html).
+From `server/rust`, run:
+
+```sh
+uv tool run --from 'maturin>=1.9,<2' maturin build --release --locked --out /tmp/agentsdock-native-wheels
+```
+
+Install the resulting wheel into an isolated server environment using
+`uv pip install --python <isolated-python> <wheel-path>`, then set
+`AGENTSDOCK_RUST_JOURNAL_SCAN=1` for that process. The same opt-in controls
+journal parsing, receipt hashing and unread projection. Do not install into a
+running user's server as a test. The Linux wheel built on this development
+host requires glibc 2.34; it does not establish support for older Linux hosts.
+The CI workflow builds and tests on Ubuntu and macOS, but a workflow definition
+is not evidence that both jobs have passed. Root LICENSE/NOTICE are copied
+into the native package and checked for equality in CI.
+
 ## Local verification
 
 Build outside the source tree to avoid mixing native artifacts with signed

@@ -2,6 +2,7 @@
 //! The Python facade still owns cursors and receipt objects; native code now
 //! performs their bounded parsing and raw-byte hashing.
 
+use agentsdock_unread_projection as unread;
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -653,6 +654,8 @@ fn hash_record<'py>(
 
 #[pymodule]
 fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_function(wrap_pyfunction!(unread::project_unread_event, module)?)?;
+    module.add_function(wrap_pyfunction!(unread::recover_unread_events, module)?)?;
     module.add("BudgetExceeded", module.py().get_type::<BudgetExceeded>())?;
     module.add_function(wrap_pyfunction!(scan_record, module)?)?;
     module.add_function(wrap_pyfunction!(hash_record, module)?)?;
