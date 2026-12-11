@@ -1,6 +1,17 @@
 //! Provider identity and the first-turn backend fence.
 use crate::{Error, Mutation, Result, scalar};
 use serde_json::{Value, json};
+/// Shared bounded local-provider identifier contract for creation and restart.
+pub fn bounded_provider_identifier(text: &str) -> Option<&str> {
+    let text = scalar::trim(text);
+    (!text.is_empty()
+        && text.len() <= 256
+        && text.as_bytes()[0].is_ascii_alphanumeric()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b)))
+    .then_some(text)
+}
 pub fn provider_id<'a>(session: &'a Value, default_backend: &str) -> &'a Value {
     let backend = scalar::or_string(&session["backend"], default_backend).to_lowercase();
     let key = match backend.as_str() {

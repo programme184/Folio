@@ -1,6 +1,6 @@
 //! Provider identities and creation-only automatic title recognition.
 use super::pick;
-use crate::{Error, Result, scalar};
+use crate::{Error, Result, identity, scalar};
 use serde_json::{Value, json};
 pub fn identities(request: &Value, backend: &str, importing: bool) -> Result<Value> {
     if !["claude", "codex", "cursor", "gemini", "opencode"].contains(&backend) {
@@ -29,19 +29,12 @@ pub fn identities(request: &Value, backend: &str, importing: bool) -> Result<Val
         );
         if matches!(owner, "cursor" | "opencode") && scalar::truth(&value) {
             let text = scalar::string(&value);
-            let text = scalar::trim(&text);
-            let valid = !text.is_empty()
-                && text.len() <= 256
-                && text.as_bytes()[0].is_ascii_alphanumeric()
-                && text
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b));
-            if !valid {
-                return Err(Error::Message(
+            let text = identity::bounded_provider_identifier(&text).ok_or_else(|| {
+                Error::Message(
                     400,
                     format!("{key} must be a bounded local provider identifier"),
-                ));
-            }
+                )
+            })?;
             value = json!(text);
         }
         result[key] = value;

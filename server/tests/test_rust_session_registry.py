@@ -22,6 +22,36 @@ DRIVER = os.environ.get('AGENTSDOCK_NATIVE_SESSION_REGISTRY_DRIVER')
 
 @unittest.skipUnless(DRIVER and Path(DRIVER).is_file(), 'native registry driver not built')
 class NativeSessionRegistryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_interpreter_free_restart_projection_commits_and_reopens(self):
+        with tempfile.TemporaryDirectory(prefix='native-restart-projection-') as directory:
+            state=Path(directory)/'state'
+            process=self.start_driver(state)
+            record={'id':'a','backend':'codex','codex_goal':{'status':'active','objective':'retain objective'},
+                    'codex_needs_user_action':0,'codex_pending_interaction_count':False,
+                    '_codex_token_usage_terminal':True,'_private_future':{'retain':[1,2,3]}}
+            self.assertIn('ok',self.call(process,{'op':'insert_prepared','session':record,'save':'durable'}))
+            request={'op':'restart_projection','id':'a','now':'fixed-now','transaction':True,
+                'observation':{'backend':' CODEX ','text':{'claude_permission_mode':'bad','cursor_permission_mode':'default',
+                    'opencode_permission_mode':'plan','provider_jobs_access':' BLOCKED ','effort':'extra-high','cursor_identity':''},
+                    'gemini_permission_missing':True,'cursor_identity_present':False,'null_defaults':['codex_approval_policy'],
+                    'profile_missing':True,'goal_active':True,'terminal_marker_present':True,'provider_id':'thread','session_id':'a'},
+                'defaults':{'claude_permission_mode':'default','cursor_permission_mode':'default','opencode_permission_mode':'default',
+                    'provider_jobs_access':'blocked','codex_approval_policy':'never','codex_permission_profile':None},
+                'effort_aliases':{'extra-high':'xhigh'},'efforts':['low','medium','high','xhigh']}
+            response=self.call(process,request)
+            self.assertEqual(response['ok']['result']['index'],['thread','a'])
+            self.assertTrue(response['ok']['result']['changed'])
+            self.stop_driver(process)
+            process=self.start_driver(state)
+            row=self.call(process,{'op':'snapshot'})['ok']['sessions']['a']
+            self.assertEqual(row['codex_goal'],{'status':'paused','objective':'retain objective'})
+            self.assertEqual(row['_codex_goal_reconciliation_required']['recorded_at'],'fixed-now')
+            self.assertEqual(row['_private_future'],{'retain':[1,2,3]})
+            self.assertEqual(row['effort'],'xhigh')
+            self.assertIs(row['codex_pending_interaction_count'],False)
+            self.assertIs(type(row['codex_needs_user_action']),int)
+            self.assertNotIn('_codex_token_usage_terminal',row)
+
     def start_driver(self, state):
         state.mkdir(mode=0o700, exist_ok=True)
         (state / '.native-registry-fixture').touch(mode=0o600)

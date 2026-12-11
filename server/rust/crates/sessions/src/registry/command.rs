@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    RestartProjection {
+        id: String,
+        input: Box<crate::recovery::normalize::Request>,
+    },
     Create(Box<crate::creation::Request>),
     Batch(Vec<Command>),
     Settings {
@@ -56,7 +60,10 @@ pub enum Command {
 impl Command {
     pub(super) fn requires_transaction(&self) -> bool {
         match self {
-            Self::Create(_) | Self::Settings { .. } | Self::Batch(_) => true,
+            Self::RestartProjection { .. }
+            | Self::Create(_)
+            | Self::Settings { .. }
+            | Self::Batch(_) => true,
             Self::Patch { mutation, .. } => mutation
                 .set
                 .keys()
@@ -88,6 +95,13 @@ impl Command {
     // This permits in-place commands when no reader/write snapshot is held.
     pub(super) fn apply(self, records: &mut Records) -> crate::Result<Value> {
         match self {
+            Self::RestartProjection { id, input } => {
+                let plan = input.plan()?;
+                let changed = plan.apply(row(records, &id)?)?;
+                Ok(
+                    json!({"changed":changed,"index":plan.index,"dropped_effort":plan.dropped_effort}),
+                )
+            }
             Self::Create(input) => {
                 if records.contains_key(&input.id) {
                     return Err(crate::Error::Rule(409, "session already exists"));

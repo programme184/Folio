@@ -12,7 +12,7 @@ pub const FIELDS: [&str; 8] = [
     "cursor_permission_mode",
     "opencode_permission_mode",
 ];
-fn allowed(key: &str) -> &'static [&'static str] {
+pub fn allowed(key: &str) -> &'static [&'static str] {
     match key {
         "gemini_permission_mode" => &["default", "autoEdit", "yolo", "plan"],
         "claude_permission_mode" => &[

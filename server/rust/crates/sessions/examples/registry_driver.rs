@@ -43,6 +43,17 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         _ => (),
     }
     let command = match operation {
+        "restart_projection" => Command::RestartProjection {
+            id: text(&value, "id")?,
+            input: Box::new(agentsdock_sessions::recovery::normalize::Request {
+                observation: serde_json::from_value(value["observation"].clone())
+                    .map_err(|_| invalid())?,
+                defaults: value["defaults"].clone(),
+                effort_aliases: value["effort_aliases"].clone(),
+                efforts: value["efforts"].clone(),
+                now: text(&value, "now")?,
+            }),
+        },
         "grant_fixture" => {
             let mut mutation = agentsdock_sessions::Mutation::default();
             mutation

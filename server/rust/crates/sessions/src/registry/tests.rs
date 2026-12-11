@@ -49,6 +49,48 @@ fn long_window() -> Config {
 }
 
 #[tokio::test]
+async fn restart_projection_is_a_durable_transaction_and_survives_reopen() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry.apply(Command::InsertPrepared(json!({"id":"a","backend":"codex","codex_goal":{"status":"active","objective":"retain"},"private":"retain"})),None,SaveMode::Durable).await.unwrap();
+    assert_eq!(
+        registry
+            .apply(
+                Command::RestartProjection {
+                    id: "a".into(),
+                    input: Box::new(crate::recovery::tests::input())
+                },
+                None,
+                SaveMode::Flush
+            )
+            .await
+            .unwrap_err()
+            .status,
+        400
+    );
+    registry
+        .transact(
+            Command::RestartProjection {
+                id: "a".into(),
+                input: Box::new(crate::recovery::tests::input()),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    registry.shutdown().await.unwrap();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let snapshot = registry.snapshot().await.unwrap();
+    assert_eq!(snapshot.records["a"]["codex_goal"]["status"], "paused");
+    assert_eq!(snapshot.records["a"]["private"], "retain");
+    assert_eq!(
+        snapshot.records["a"]["codex_thread_status"],
+        json!({"type":"notLoaded"})
+    );
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn creation_transactions_assign_live_order_and_persist_without_inheriting_grants() {
     let root = Root::new();
     let registry = Registry::open(root.owner(), long_window()).await.unwrap();

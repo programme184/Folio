@@ -5,6 +5,7 @@ built/installed extension directory. Evidence is synthetic and retained in the
 printed temporary directory; no installed app or user service is touched.
 """
 import argparse,base64,json,os,select,signal,socket,subprocess,tempfile,time,urllib.request
+from contextlib import suppress
 from pathlib import Path
 from websockets.sync.client import connect
 parser=argparse.ArgumentParser(description=__doc__)
@@ -12,11 +13,13 @@ parser.add_argument('--native-pythonpath',type=Path,required=True)
 parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
 parser.add_argument('--settings-update',action='store_true',help='Exercise native rename, pin/unpin, archive/unarchive and restart')
 parser.add_argument('--creation',action='store_true',help='Exercise native creation rules, failed save/retry and repeated creation; requires --session-model')
+parser.add_argument('--startup-recovery',action='store_true',help='Seed stale Codex/Claude process state and a staged history import; requires --session-model')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 parser.add_argument('--registry-recovery-fixture',type=Path,help='Test-only prepared-transaction generator; requires --native-registry-binary')
 options=parser.parse_args()
 if options.registry_recovery_fixture and not options.native_registry_binary:parser.error('--registry-recovery-fixture requires --native-registry-binary')
 if options.creation and not options.session_model:parser.error('--creation requires --session-model')
+if options.startup_recovery and not options.session_model:parser.error('--startup-recovery requires --session-model')
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
 (root/'.native-acceptance-fixture').touch(mode=0o600)
@@ -61,6 +64,17 @@ try:
  seed=subprocess.run([str(repo/'server/.venv/bin/python'),str(repo/'server/tests/native_cross_chat_app_seed.py')],env=env,capture_output=True,text=True,timeout=30)
  if seed.returncode:raise RuntimeError(seed.stderr)
  print(seed.stdout.strip(),flush=True)
+ if options.startup_recovery:
+  path=root/'state/sessions.json';records=json.loads(path.read_text())
+  synthetic_goal={'threadId':'synthetic-unloaded','status':'active','objective':'Synthetic restart objective',
+      'tokenBudget':None,'tokensUsed':120,'timeUsedSeconds':45,'createdAt':1797033600,'updatedAt':1797033600}
+  records['recipient'].update(codex_thread_status={'type':'active'},codex_pending_interaction_count=9,codex_needs_user_action=True,
+      codex_goal=synthetic_goal,_codex_token_usage_terminal={'stale':True},effort='EXTRA-HIGH')
+  records['sender'].update(backend='claude',claude_pending_interaction_count=7,claude_needs_user_action=True)
+  records['staged-import']={'id':'staged-import','backend':'codex','session_id':'synthetic-source','_fork_initializing':True,'_history_import_initializing':True}
+  path.write_text(json.dumps(records))
+  staged=root/'state/sessions/staged-import';staged.mkdir(parents=True);(staged/'synthetic-local-state').write_text('remove abandoned local import')
+  source=root/'codex/synthetic-source.jsonl';source.parent.mkdir(exist_ok=True);source.write_bytes(b'{"synthetic":"provider source must survive"}\n')
  if options.registry_recovery_fixture:
   (root/'state/.native-registry-fixture').touch(mode=0o600)
   subprocess.run([str(options.registry_recovery_fixture.resolve()),str(root/'state'),'recipient'],env={'PATH':'/nonexistent','HOME':str(root/'home')},capture_output=True,text=True,check=True,timeout=20)
@@ -78,7 +92,7 @@ try:
   event=json.loads(recovering.stdout.readline());assert event['client_api_ready'] is False
   request=urllib.request.Request('http://'+event['address']+'/internal/native/v1/session-registry',headers={'X-AgentsDock-Token':'synthetic-recovery-token'})
   with urllib.request.urlopen(request,timeout=3) as response:status=json.load(response)
-  assert status['record_count']==2 and status['transaction_recovery_required'] is False
+  assert status['record_count']==len(json.loads(candidate)) and status['transaction_recovery_required'] is False
   assert json.loads((root/'state/sessions.json').read_text())['recipient']['provider_jobs_access']=='blocked'
   assert not pending.exists()
   os.killpg(recovering.pid,signal.SIGTERM);assert recovering.wait(timeout=15)==0
@@ -89,6 +103,15 @@ try:
   if name=='server':
    source_server=process
    wait(lambda:get('/api/health'))
+   if options.startup_recovery:
+    records=json.loads((root/'state/sessions.json').read_text())
+    assert set(records)=={'sender','recipient'} and not (root/'state/sessions/staged-import').exists()
+    assert (root/'codex/synthetic-source.jsonl').read_bytes()==b'{"synthetic":"provider source must survive"}\n'
+    recipient=records['recipient'];sender=records['sender']
+    assert recipient['codex_goal']=={**synthetic_goal,'status':'paused'}
+    assert recipient['codex_thread_status']=={'type':'notLoaded'} and recipient['codex_pending_interaction_count']==0 and recipient['codex_needs_user_action'] is False
+    assert '_codex_token_usage_terminal' not in recipient and recipient['effort']=='xhigh'
+    assert sender['claude_pending_interaction_count']==0 and sender['claude_needs_user_action'] is False
  print('Isolated real server and native app started',flush=True)
  def tab():
   with urllib.request.urlopen(f'http://127.0.0.1:{debug_port}/json/list',timeout=2) as response:
@@ -102,6 +125,8 @@ try:
  wait(lambda:cdp.evaluate('Boolean('+target+')'))
  cdp.click(target);cdp.call('Input.insertText',{'text':'synthetic-mail-token'});cdp.click(cdp.button('Connect'))
  wait(lambda:'Rust Mail Recipient' in cdp.evaluate('document.body.innerText'))
+ if options.startup_recovery:
+  assert cdp.evaluate('document.querySelectorAll(".session-row.action-needed").length===0')
  target='Array.from(document.querySelectorAll("button,[role=button]")).find(e=>e.textContent.trim().startsWith("Rust Mail Recipient"))'
  cdp.click(target)
  wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-toggle"))'))
@@ -132,6 +157,7 @@ try:
   wait(lambda:cdp.evaluate('document.querySelector(".session-row.selected")?.textContent.includes("Rust Mail Recipient")'))
   wait(lambda:recipient_record()['manual_unread'] is False)
   wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-toggle"))'))
+  wait(lambda:cdp.evaluate('document.querySelector(".chat-inbox-toggle")?.textContent.includes("1 unread")'))
   if cdp.evaluate('document.querySelector(".chat-inbox-toggle").getAttribute("aria-expanded")')!='true':cdp.click('document.querySelector(".chat-inbox-toggle")')
   wait(lambda:cdp.evaluate('Boolean(document.querySelector(".chat-inbox-messages"))'))
   # Drag the selected recipient above the sender with genuine pointer events.
@@ -151,6 +177,10 @@ try:
   time.sleep(.5)
   wait(lambda:[row['id'] for row in get('/api/sessions')['sessions']]==['recipient','sender'])
   print('PASS: Native session projections, unread/read and drag reorder used the real API.',flush=True)
+ if options.startup_recovery:
+  wait(lambda:'Goal paused' in cdp.evaluate('document.body.innerText'))
+  assert 'Synthetic restart objective' in cdp.evaluate('document.body.innerText')
+  assert 'NaN' not in cdp.evaluate('document.body.innerText')
  screenshot=cdp.call('Page.captureScreenshot',{'format':'png'})['data'];(root/'acceptance.png').write_bytes(base64.b64decode(screenshot))
  cdp.click('document.querySelector(".chat-inbox-message button.icon-button.danger")')
  wait(lambda:not get('/api/sessions/recipient/inbox')['messages'])
@@ -167,6 +197,11 @@ try:
   assert recipient_record()['manual_unread'] is False
   print('PASS: Native session order and read state survived server restart.',flush=True)
  wait(lambda:'WebSocket /api/sessions/recipient/events' in (root/'server-restart.log').read_text())
+ if options.startup_recovery:
+  records=json.loads((root/'state/sessions.json').read_text())
+  assert records['recipient']['codex_goal']=={**synthetic_goal,'status':'paused'}
+  assert cdp.evaluate('document.querySelectorAll(".session-row.action-needed").length===0')
+  print('PASS: Native restart rules removed staged local history without touching its provider source, cleared stale Codex/Claude approval badges, paused the cached goal and retained it after real app navigation/restart.',flush=True)
  assert not cdp.evaluate('Boolean(document.querySelector(".chat-inbox-message"))')
  print('PASS: Native app opened inbox twice, preserved unread mail, deleted it through real HTTP, and source server restart retained deletion.',flush=True)
  if options.settings_update:
@@ -309,6 +344,9 @@ try:
   print('PASS: Independent Rust process loaded an unchanged copy of the actual app snapshot. UI cutover to that registry remains pending.',flush=True)
  cdp.ws.close()
 finally:
+ if 'cdp' in locals():
+  with suppress(Exception):
+   (root/'final-ui.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
  for process in reversed(processes):
   if process.poll() is None:
    os.killpg(process.pid,signal.SIGTERM)

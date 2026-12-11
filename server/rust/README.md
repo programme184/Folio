@@ -11,7 +11,7 @@
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
 | `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
-| `sessions` | Session projection, ordering, unread/backend/title mutation rules | Rust; host observations supplied as data |
+| `sessions` | Session domain, creation/restart rules and durable registry | Rust/Tokio; host observations supplied as data |
 | `cross_chat` | Envelope/exchange ledger, additive migration, transaction ownership and recovery metadata | Rust/Rusqlite |
 | `mailbox` | Passive SQLite messages, bounded snapshots/receipts, wake fences | Rust/Rusqlite; no Python callbacks |
 | `api` | Native HTTP assembly and strict operational realm | Rust/Axum |
@@ -356,7 +356,36 @@ existing app transport, then loads a disposable copy of its produced snapshot
 in the interpreter-free process and checks authentication/counts and unchanged
 bytes. This validates format handoff, not UI use of native session APIs.
 
-## Native session settings transitions
+## Native session startup recovery
+
+`sessions/recovery/staging` owns abandoned import/fork classification, proposed
+provider-cleanup references and the durable-reference deletion barrier.
+Imports discard only local staging; their source provider identity never
+enters the fork-retirement ledger. A proposed write is not a durable receipt.
+`recovery/normalize` separately owns permission/default recovery, bounded Cursor
+resume identities, effort aliases, process-owned approval/status reset and
+pausing cached Codex goals without losing their objective or unknown payload.
+Typed scalar/presence observations and conditional assignments preserve the
+compatibility host's coercion, equality and object-reference semantics.
+
+`native_session_recovery.py`, enabled by the session opt-in, retains file
+loading/deletion, actual cleanup-ledger writes, provider/notification/grant
+reconciliation, source objects, indexes and save lifecycle. It applies the
+native plan on either side of route reconciliation, preserving pending
+reciprocal stages and durable-save requirements. Runtime source inventories
+include it. The interpreter-free registry also accepts a transaction-only
+restart-projection command, tested across a real process and reopen.
+Diagnostics still load raw records; this is not an automatic full native
+startup pipeline or a public application API.
+
+An isolated offscreen desktop opened/switched Codex/Claude chats seeded with
+synthetic stale process state: action badges cleared, a cached goal paused and
+survived navigation/restart, and a staged local import disappeared while its
+provider source bytes stayed unchanged. This does not exercise live SDK output,
+provider retirement, signed upgrades or native HTTP cutover. Full grant/file/
+provider recovery and the rest of server migration remain pending.
+
+## Native session creation and settings transitions
 
 `sessions/creation` separates runtime-source inheritance, provider identity/
 creation-only title recognition and initial record projection. Its inputs are

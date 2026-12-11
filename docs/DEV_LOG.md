@@ -15097,3 +15097,37 @@ with all-feature warning-free Clippy, formatting, licenses, the 265-route
 baseline and 23 isolated source-package inventory/reproducibility checks.
 Electron type checking and the production compilation passed; these are local
 development builds, with no release packaging, publishing or deployment.
+
+
+### Native session startup recovery rules (development source)
+
+Separated staged-import/fork recovery and restart record normalization into Rust
+modules. Fork references must be durably recorded before their local staged
+records can disappear; source conversations of local history imports are never
+retired. Startup defaults, bounded Cursor identities, effort normalization and
+stale Codex/Claude action badges now use native rules. Cached Codex goals pause
+while retaining objective and unknown data. Compact observations and conditional
+assignments preserve host scalar/equality semantics and opaque object identity.
+The independent registry supports a durable, transaction-only restart projection.
+
+The opt-in startup adapter retains file/cleanup ledger I/O, grant/notification
+reconciliation, indexes and save ownership. Runtime inventories include it;
+accepted installer pins and public releases are unchanged. Native diagnostics
+still load raw snapshots; full native startup/application/public API cutover
+remains pending, alongside live SDK parity and supported signed upgrades.
+
+A source-built offscreen desktop (1.0.12-beta.8) opened/switched synthetic
+Codex/Claude chats without stale approval badges, retained a paused cached goal
+through restart and removed an abandoned local import without changing its
+provider source. The same isolated journey retained inbox/read/order and
+failed-save/retry/repeated-create checks. This verifies startup rule composition
+through the maintained production transport, not live provider output or native
+HTTP ownership. No whole-service performance improvement is claimed.
+
+The fresh source-distribution ABI3 wheel passed 378 affected regressions on
+Python 3.12 and 28 focused session checks on Python 3.13. All 44 native session
+tests and the Rust workspace passed, along with warning-free all-feature Clippy,
+formatting, pinned licenses, the 265-route baseline, 13 real-process/guard checks
+and 23 isolated runtime-inventory/package checks. The final desktop repeated
+recovery, settings failure/retry, creation and restart with that installed wheel
+and rebuilt daemon. All owned application/server processes were stopped.

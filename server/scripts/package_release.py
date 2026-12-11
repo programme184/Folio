@@ -42,6 +42,7 @@ FILES = (
     "native_sessions.py",
     "native_session_updates.py",
     "native_session_creation.py",
+    "native_session_recovery.py",
     "native_cross_chat.py",
     "local_session_ownership.py",
     "cursor_history.py",

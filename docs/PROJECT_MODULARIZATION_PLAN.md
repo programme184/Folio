@@ -97,7 +97,17 @@ and an isolated app recovery handoff validate this component. Native public
 session API/provider services and complete create/delete side effects are still
 pending; the full goal remains active and native readiness remains false.
 
-## 1. What is concentrated today
+Startup staging and record-reset decisions now live in separate native recovery
+modules. The host opt-in preserves the durable fork-cleanup reference barrier,
+local-only abandoned imports, Cursor identity bounds, permission/effort recovery,
+stale process-status reset and pausing cached Codex goals. File loading/deletion,
+actual cleanup receipts, grant/notification reconciliation and index/save
+lifecycle remain explicit host ports. A transaction-only registry projection is
+also tested in an interpreter-free process. An isolated real desktop exercised
+synthetic Codex/Claude stale state, local-import cleanup/source preservation,
+navigation and restart. This does not accept real provider content parity or
+complete native startup/public API ownership. Continue with application-owned
+grant/file/provider effects and public API cutover; overall readiness stays false.
 
 Creation rules now live in separate native runtime-source, identity/title and
 record-projection modules. The native registry admits creation only as a staged
@@ -109,6 +119,8 @@ that slice. Atomic native application effects, public HTTP/WS creation,
 provider imports and full deletion/startup lifecycle remain pending. Optional
 host adapters are now part of source runtime inventories; this does not accept
 the signed upgrade bridge or change the supported entry point/readiness gate.
+
+## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
 | --- | --- | ---: | --- |

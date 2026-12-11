@@ -79,6 +79,8 @@ fn resolve<'py>(
 #[pyfunction]
 pub fn session_model_operations() -> Vec<&'static str> {
     vec![
+        "recovery_staging",
+        "recovery_normalize",
         "creation_backend",
         "creation_runtime_source",
         "creation_identities",
@@ -198,6 +200,35 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
         };
         let result: sessions::Result<Value> = (|| {
             Ok(match operation.as_str() {
+                "recovery_staging" => {
+                    let records: Vec<sessions::recovery::staging::Record> =
+                        serde_json::from_value(a["records"].clone()).map_err(|_| {
+                            sessions::Error::Invalid("Invalid staging observations")
+                        })?;
+                    let pending = serde_json::from_value(a["pending"].clone())
+                        .map_err(|_| sessions::Error::Invalid("Invalid cleanup observations"))?;
+                    let durable = serde_json::from_value(a["durable"].clone()).map_err(|_| {
+                        sessions::Error::Invalid("Invalid durable cleanup observations")
+                    })?;
+                    serde_json::to_value(sessions::recovery::staging::plan(
+                        &records, &pending, &durable,
+                    ))
+                    .map_err(|_| sessions::Error::Invalid("Invalid staging plan"))?
+                }
+                "recovery_normalize" => {
+                    let observation = serde_json::from_value(a["observation"].clone())
+                        .map_err(|_| sessions::Error::Invalid("Invalid restart observations"))?;
+                    serde_json::to_value(sessions::recovery::normalize::plan(
+                        &observation,
+                        &sessions::recovery::normalize::Context {
+                            defaults: &a["defaults"],
+                            effort_aliases: &a["effort_aliases"],
+                            efforts: &a["efforts"],
+                            now: text("now"),
+                        },
+                    )?)
+                    .map_err(|_| sessions::Error::Invalid("Invalid restart plan"))?
+                }
                 "creation_backend" => json!(sessions::creation::backend(
                     &a["request"],
                     text("default_backend")
