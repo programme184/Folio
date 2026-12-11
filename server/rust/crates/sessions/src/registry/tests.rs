@@ -356,10 +356,7 @@ async fn cancelled_waiter_cannot_orphan_or_reorder_writes_and_reads_stay_availab
     let root = Root::new();
     let owner = root.owner();
     let sink = Arc::new(BlockingSink {
-        disk: disk::Disk {
-            path: root.0.join("sessions.json"),
-            ownership: owner,
-        },
+        disk: disk::Disk::new(root.0.join("sessions.json"), owner),
         entered: tokio::sync::Notify::new(),
         released: (Mutex::new(false), Condvar::new()),
         first: AtomicBool::new(true),
@@ -525,10 +522,7 @@ async fn bulk_preflight_failure_leaves_all_prior_records_unchanged() {
     let owner = root.owner();
     let broken = Registry::start(
         snapshot,
-        Arc::new(disk::Disk {
-            path: root.0.join("sessions.json"),
-            ownership: owner,
-        }),
+        Arc::new(disk::Disk::new(root.0.join("sessions.json"), owner)),
         long_window(),
     );
     let before = broken.snapshot().await.unwrap();
@@ -760,10 +754,7 @@ impl disk::Sink for TransactionGate {
 }
 fn gated(root: &Root, panic_after_commit: bool) -> (Registry, Arc<TransactionGate>) {
     let sink = Arc::new(TransactionGate {
-        disk: disk::Disk {
-            path: root.0.join("sessions.json"),
-            ownership: root.owner(),
-        },
+        disk: disk::Disk::new(root.0.join("sessions.json"), root.owner()),
         entered: tokio::sync::Notify::new(),
         released: (Mutex::new(false), Condvar::new()),
         panic_after_commit: AtomicBool::new(panic_after_commit),

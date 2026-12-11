@@ -63,6 +63,37 @@ pub enum Command {
     },
 }
 impl Command {
+    pub(super) fn retirement_ids(&self) -> Vec<String> {
+        match self {
+            Self::Delete { id, .. } => vec![id.clone()],
+            Self::Batch(commands) => commands.iter().flat_map(Self::retirement_ids).collect(),
+            _ => vec![],
+        }
+    }
+    pub(super) fn check_reserved(
+        &self,
+        ids: &std::collections::BTreeSet<String>,
+    ) -> crate::Result<()> {
+        let blocked = match self {
+            Self::Create(input) => ids.contains(&input.id),
+            Self::InsertPrepared(row) => row["id"].as_str().is_some_and(|id| ids.contains(id)),
+            Self::Batch(commands) => {
+                for command in commands {
+                    command.check_reserved(ids)?;
+                }
+                false
+            }
+            _ => false,
+        };
+        if blocked {
+            Err(crate::Error::Rule(
+                409,
+                "session identity is reserved by pending cleanup",
+            ))
+        } else {
+            Ok(())
+        }
+    }
     pub(super) fn requires_revision(&self) -> bool {
         match self {
             Self::Delete { .. } => true,

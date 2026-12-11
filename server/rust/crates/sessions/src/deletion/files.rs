@@ -24,6 +24,9 @@ fn valid_id(value: &str) -> io::Result<()> {
     }
     Ok(())
 }
+pub fn validate_identity(value: &str) -> io::Result<()> {
+    valid_id(value)
+}
 pub fn owned_files(root: &Path, id: &str) -> io::Result<Report> {
     valid_id(id)?;
     unix::owned_files(root, id)
@@ -70,6 +73,14 @@ mod unix {
         }
     }
     impl Dir {
+        fn sync(&self) -> io::Result<()> {
+            // SAFETY: self owns a live directory descriptor.
+            if unsafe { libc::fsync(self.0.as_raw_fd()) } < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        }
         fn root(path: &Path) -> io::Result<Option<Self>> {
             let path = name(path.as_os_str().as_bytes())?;
             // SAFETY: path is a valid terminated string; no descriptor escapes.
@@ -291,6 +302,7 @@ mod unix {
                     .push((entry.to_string_lossy().into_owned(), e.to_string())),
             }
         }
+        root.sync()?;
         Ok(report)
     }
     pub(super) fn local_roots(state: &Path, id: &str) -> io::Result<Report> {
@@ -313,9 +325,10 @@ mod unix {
             };
             let entry = name(id.as_bytes())?;
             if absent(at_stat(&parent, &entry))?.is_none() {
+                parent.sync()?;
                 continue;
             }
-            match parent.remove(&entry, 0) {
+            match parent.remove(&entry, 0).and_then(|()| parent.sync()) {
                 Ok(()) => report.removed += 1,
                 Err(e) => report.failures.push((
                     String::from_utf8_lossy(category).into_owned(),
@@ -323,6 +336,7 @@ mod unix {
                 )),
             }
         }
+        root.sync()?;
         Ok(report)
     }
     pub(super) fn local_tree(path: &Path, id: &str) -> io::Result<Report> {
@@ -331,10 +345,11 @@ mod unix {
         };
         let entry = name(id.as_bytes())?;
         if absent(at_stat(&parent, &entry))?.is_none() {
+            parent.sync()?;
             return Ok(Report::default());
         }
         let mut report = Report::default();
-        match parent.remove(&entry, 0) {
+        match parent.remove(&entry, 0).and_then(|()| parent.sync()) {
             Ok(()) => report.removed = 1,
             Err(e) => report.failures.push((id.into(), e.to_string())),
         }

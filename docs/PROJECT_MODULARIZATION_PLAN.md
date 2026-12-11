@@ -128,9 +128,21 @@ durable transaction. Historical audit normalization remains a checked policy
 observation. The host opt-in preserves existing provider/task/lifecycle fences
 and save/rollback joins. An isolated desktop covers failed save, retry, paired
 authority, owned cleanup, unrelated/symlink-target preservation and restart.
-The full native application deletion coordinator, durable cleanup outbox,
+The full native application deletion coordinator and non-file cleanup effects,
 busy/live-provider acceptance and public endpoint remain pending. Native cleanup
 root/decoder/depth compatibility also remains an old-install acceptance gate.
+
+Native registry deletion now durably queues owned-file effects through its
+version-2 decision journal. Prepared work never queues cleanup; committed work
+cannot retire its journal until tickets persist. File/directory effects sync
+before acknowledgement, failed tickets reserve identities across restart, and
+explicit cleanup barriers survive caller cancellation without blocking readers.
+Native startup replays tickets and exposes counts plus authenticated operational
+retry. Maintained source refuses pending effects even without a native wheel.
+Real child-process kills and an actual isolated desktop recovery handoff validate
+this path. The legacy host delete method still does not arm this native queue;
+full provider/job/terminal coordination, native public API and supported signed
+upgrade/rollback remain open gates. Overall migration stays active/readiness false.
 
 ## 1. What is concentrated today
 

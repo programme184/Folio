@@ -113,7 +113,7 @@ def install(namespace, *, model):
 
     async def load(self):
         from native_transaction_guard import require_recovered_sessions
-        require_recovered_sessions(namespace['SESSIONS_FILE'])
+        require_recovered_sessions(namespace['SESSIONS_FILE'], sync_absence=True)
         namespace['ensure_dirs']()
         namespace['DELETING_SESSIONS'].clear()
         namespace['DELETED_SESSION_TOMBSTONES'].clear()

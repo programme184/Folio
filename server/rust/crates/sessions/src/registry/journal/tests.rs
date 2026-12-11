@@ -15,8 +15,20 @@ struct Fault<'a> {
     fail_snapshot: bool,
     snapshot_published: bool,
     fail_cleanup: bool,
+    fail_enqueue: bool,
+    enqueue_published: bool,
 }
 impl Io for Fault<'_> {
+    fn enqueue_cleanup(&self, effects: &[Ticket]) -> Result<()> {
+        if self.fail_enqueue && !effects.is_empty() {
+            if self.enqueue_published {
+                self.disk.enqueue_cleanup(effects)?;
+            }
+            Err(Error::storage("injected cleanup publication failure"))
+        } else {
+            self.disk.enqueue_cleanup(effects)
+        }
+    }
     fn snapshot(&self) -> Result<Option<Vec<u8>>> {
         self.disk.snapshot()
     }
@@ -62,15 +74,62 @@ fn fault(disk: &Disk) -> Fault<'_> {
         fail_snapshot: false,
         snapshot_published: false,
         fail_cleanup: false,
+        fail_enqueue: false,
+        enqueue_published: false,
+    }
+}
+#[test]
+fn committed_retirement_replays_outbox_before_clearing_its_recovery_record() {
+    for published in [false, true] {
+        let root = Root::new();
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
+        let before = state();
+        disk.publish(&before, true).unwrap();
+        let mut after = before.clone();
+        after.shift_remove("z");
+        let mut io = fault(&disk);
+        io.fail_enqueue = true;
+        io.enqueue_published = published;
+        assert!(matches!(
+            transact_cleanup(&io, &before, &after, &["z".into()]),
+            Outcome::Committed {
+                cleanup_pending: true
+            }
+        ));
+        assert!(disk.intent().unwrap().is_some());
+        assert_eq!(disk.recover().unwrap(), after);
+        assert_eq!(disk.reserved().len(), 1);
+        assert!(disk.intent().unwrap().is_none());
+        assert_eq!(disk.drain_cleanup(&after).unwrap()["completed"], 1);
+    }
+}
+#[test]
+fn uncertain_retirement_uses_the_actual_durable_decision_before_enqueuing() {
+    for published in [false, true] {
+        let root = Root::new();
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
+        let before = state();
+        disk.publish(&before, true).unwrap();
+        let mut after = before.clone();
+        after.shift_remove("z");
+        let mut io = fault(&disk);
+        io.fail_commit = true;
+        io.commit_published = published;
+        assert!(matches!(
+            transact_cleanup(&io, &before, &after, &["z".into()]),
+            Outcome::Uncertain(_)
+        ));
+        assert_eq!(
+            disk.recover().unwrap(),
+            if published { after } else { before }
+        );
+        assert_eq!(disk.reserved().len(), usize::from(published));
     }
 }
 #[test]
 fn durable_commit_and_delta_undo_retain_order_unknown_fields_and_private_keys() {
     let root = Root::new();
-    let disk = Disk {
-        path: root.0.join("sessions.json"),
-        ownership: root.owner(),
-    };
+    let disk = Disk::new(root.0.join("sessions.json"), root.owner());
     let before = state();
     disk.publish(&before, true).unwrap();
     let mut after = before.clone();
@@ -99,10 +158,7 @@ fn durable_commit_and_delta_undo_retain_order_unknown_fields_and_private_keys() 
 fn snapshot_failure_with_or_without_publication_recovers_before_state() {
     for published in [false, true] {
         let root = Root::new();
-        let disk = Disk {
-            path: root.0.join("sessions.json"),
-            ownership: root.owner(),
-        };
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
         let before = state();
         disk.publish(&before, true).unwrap();
         let mut after = before.clone();
@@ -121,10 +177,7 @@ fn snapshot_failure_with_or_without_publication_recovers_before_state() {
 fn failed_decision_is_explicitly_uncertain_and_actual_published_decision_controls_recovery() {
     for published in [false, true] {
         let root = Root::new();
-        let disk = Disk {
-            path: root.0.join("sessions.json"),
-            ownership: root.owner(),
-        };
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
         let before = state();
         disk.publish(&before, true).unwrap();
         let mut after = before.clone();
@@ -146,10 +199,7 @@ fn failed_decision_is_explicitly_uncertain_and_actual_published_decision_control
 #[test]
 fn failed_cleanup_cannot_roll_back_acknowledged_commits() {
     let root = Root::new();
-    let disk = Disk {
-        path: root.0.join("sessions.json"),
-        ownership: root.owner(),
-    };
+    let disk = Disk::new(root.0.join("sessions.json"), root.owner());
     let before = state();
     disk.publish(&before, true).unwrap();
     let after = Records::new();
@@ -167,10 +217,7 @@ fn failed_cleanup_cannot_roll_back_acknowledged_commits() {
 #[test]
 fn prepared_recovery_restores_absence_and_conflicts_preserve_external_work() {
     let root = Root::new();
-    let disk = Disk {
-        path: root.0.join("sessions.json"),
-        ownership: root.owner(),
-    };
+    let disk = Disk::new(root.0.join("sessions.json"), root.owner());
     let before = Records::new();
     let after = state();
     let mut io = fault(&disk);
@@ -198,10 +245,7 @@ fn prepared_recovery_restores_absence_and_conflicts_preserve_external_work() {
 #[test]
 fn rejects_malformed_and_unsafe_intents_without_replacing_source() {
     let root = Root::new();
-    let disk = Disk {
-        path: root.0.join("sessions.json"),
-        ownership: root.owner(),
-    };
+    let disk = Disk::new(root.0.join("sessions.json"), root.owner());
     let before = state();
     disk.publish(&before, true).unwrap();
     let raw = std::fs::read(&disk.path).unwrap();
@@ -239,6 +283,13 @@ impl CrashIo<'_> {
     }
 }
 impl Io for CrashIo<'_> {
+    fn enqueue_cleanup(&self, effects: &[Ticket]) -> Result<()> {
+        self.disk.enqueue_cleanup(effects)?;
+        if !effects.is_empty() {
+            self.gate("outbox");
+        }
+        Ok(())
+    }
     fn snapshot(&self) -> Result<Option<Vec<u8>>> {
         self.disk.snapshot()
     }
@@ -277,19 +328,98 @@ fn crash_fixture_worker() {
     let root = std::path::PathBuf::from(root);
     assert!(root.join(".native-crash-fixture").is_file());
     let owner = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(&root).unwrap());
-    let disk = Disk {
-        path: root.join("sessions.json"),
-        ownership: owner,
-    };
+    let disk = Disk::new(root.join("sessions.json"), owner);
     let before = disk.recover().unwrap();
     let mut after = before.clone();
-    Arc::make_mut(after.get_mut("z").unwrap())["provider_jobs_access"] = json!("full");
+    let retirement = std::env::var_os("AGENTSDOCK_TEST_CRASH_RETIREMENT").is_some();
+    if retirement {
+        after.shift_remove("z");
+    } else {
+        Arc::make_mut(after.get_mut("z").unwrap())["provider_jobs_access"] = json!("full");
+    }
     let io = CrashIo {
         disk: &disk,
         phase: std::env::var("AGENTSDOCK_TEST_CRASH_PHASE").unwrap(),
     };
-    let _ = transact(&io, &before, &after);
+    let _ = if retirement {
+        transact_cleanup(&io, &before, &after, &["z".into()])
+    } else {
+        transact(&io, &before, &after)
+    };
     panic!("fixture did not reach requested checkpoint");
+}
+#[cfg(unix)]
+#[test]
+fn real_killed_retirements_recover_the_outbox_and_never_clean_aborted_records() {
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    for phase in ["prepared", "snapshot", "committed", "outbox", "cleanup"] {
+        let root = Root::new();
+        fs_fixture(&root.0);
+        let log = std::fs::File::create(root.0.join("child.log")).unwrap();
+        let mut child = Child(
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "registry::journal::tests::crash_fixture_worker",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env_clear()
+                .env("PATH", "/nonexistent")
+                .env("HOME", &root.0)
+                .env("AGENTSDOCK_TEST_CRASH_FIXTURE", &root.0)
+                .env("AGENTSDOCK_TEST_CRASH_PHASE", phase)
+                .env("AGENTSDOCK_TEST_CRASH_RETIREMENT", "1")
+                .stdout(log.try_clone().unwrap())
+                .stderr(log)
+                .spawn()
+                .unwrap(),
+        );
+        let started = std::time::Instant::now();
+        while !root.0.join("checkpoint").exists() {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(10),
+                "checkpoint missing: {}",
+                std::fs::read_to_string(root.0.join("child.log")).unwrap()
+            );
+            assert!(child.0.try_wait().unwrap().is_none());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
+        let recovered = disk.recover().unwrap();
+        let committed = ["committed", "outbox", "cleanup"].contains(&phase);
+        assert_eq!(!recovered.contains_key("z"), committed, "{phase}");
+        assert_eq!(disk.reserved().len(), usize::from(committed));
+        assert!(root.0.join("files/owned/body").exists());
+        assert_eq!(
+            disk.drain_cleanup(&recovered).unwrap()["completed"],
+            usize::from(committed)
+        );
+        assert_eq!(root.0.join("files/owned/body").exists(), !committed);
+        assert!(root.0.join("files/peer/body").exists());
+    }
+    fn fs_fixture(root: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(root.join(".native-crash-fixture"), b"fixture").unwrap();
+        std::fs::write(root.join("sessions.json"), encode(&state()).unwrap()).unwrap();
+        std::fs::create_dir(root.join("files")).unwrap();
+        std::fs::set_permissions(root.join("files"), std::fs::Permissions::from_mode(0o700))
+            .unwrap();
+        for (file, id) in [("owned", "z"), ("peer", "a")] {
+            let path = root.join("files").join(file);
+            std::fs::create_dir(&path).unwrap();
+            std::fs::write(path.join("body"), b"preserve").unwrap();
+            std::fs::write(path.join("meta.json"), json!({"session_id":id}).to_string()).unwrap();
+        }
+    }
 }
 #[cfg(unix)]
 #[test]
@@ -339,10 +469,7 @@ fn real_process_kills_at_durable_boundaries_recover_the_recorded_decision() {
         }
         child.0.kill().unwrap();
         child.0.wait().unwrap();
-        let disk = Disk {
-            path: root.0.join("sessions.json"),
-            ownership: root.owner(),
-        };
+        let disk = Disk::new(root.0.join("sessions.json"), root.owner());
         let recovered = disk.recover().unwrap();
         assert_eq!(
             recovered["z"]["provider_jobs_access"],
@@ -378,10 +505,7 @@ fn recovery_preserves_root_order_when_identical_record_pointers_are_moved() {
 #[test]
 fn no_op_prepared_transaction_restores_a_previously_missing_snapshot() {
     let root = Root::new();
-    let disk = Disk {
-        path: root.0.join("sessions.json"),
-        ownership: root.owner(),
-    };
+    let disk = Disk::new(root.0.join("sessions.json"), root.owner());
     let mut io = fault(&disk);
     io.fail_commit = true;
     assert!(matches!(

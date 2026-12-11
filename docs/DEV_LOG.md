@@ -15167,3 +15167,40 @@ The final offscreen desktop repeated recovery, settings, creation and deletion
 with all existing native switches enabled. Its home, state, profile and tmux
 socket directory were disposable; inherited application instance bindings were
 excluded. All owned application/server processes were stopped.
+
+
+### Durable native retired-file recovery (development source)
+
+Native registry deletion now records committed file effects in a version-2
+decision journal and persists cleanup tickets before retiring that journal.
+Prepared work restores the old state without deleting files; version-1 recovery
+remains supported. Cleanup synchronizes affected directories before acknowledging
+tickets. Failures keep durable tasks and reserve session identities; ambiguous
+acknowledgements are synchronized before reuse. Admitted cleanup survives caller
+cancellation while immutable snapshots remain readable.
+
+The native daemon replays file effects before listening and provides counts plus
+an exact-native-authority operational retry. The maintained source refuses
+pending cleanup even without an extension. Its startup also synchronizes absent
+native markers. Unsafe/corrupt state and reappeared identities preserve data and
+fail closed. No release, deployment or accepted installer pin changed.
+
+Real native child processes are killed after prepare, snapshot, commit, outbox
+publication and journal retirement. Only committed deletions subsequently clean
+owned resources. An isolated source-built offscreen desktop first refuses a
+pending committed cleanup with native sessions off/on, recovers through the
+interpreter-free daemon, then connects through its maintained API and repeats
+session workflows. This is recovery handoff: the legacy host's delete method
+does not arm the new queue, and native public deletion, full provider/job/terminal
+coordination, live SDK parity and signed old-install upgrades remain pending.
+
+The final fresh source-distribution ABI3 wheel completed 377 affected Python
+3.12 checks: 376 passed and one Darwin-only check was skipped on Linux. The
+same wheel passed 40 focused Python 3.13 checks. All 59 native session tests
+and the Rust workspace passed, with warning-free all-feature Clippy, formatting,
+pinned licenses and the 265-route baseline. Real-process/guard checks passed
+18 tests; isolated source-package inventory/reproducibility checks passed 23
+alongside four guard checks. The final offscreen desktop repeated the recovery
+handoff and existing session workflows with all native switches enabled. Its
+home, state, profile and tmux socket were isolated; all owned processes stopped.
+Availability remains development source/local package, with no deployment.

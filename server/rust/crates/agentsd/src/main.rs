@@ -25,6 +25,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
         agentsdock_sessions::registry::Config::from_settings(|name| std::env::var(name).ok())?,
     )
     .await?;
+    sessions.drain_cleanup().await?;
     let listener = tokio::net::TcpListener::bind(options.address).await?;
     let address = listener.local_addr()?;
     let app = agentsdock_api::router(Arc::new(ServiceState {

@@ -11,6 +11,30 @@ from native_transaction_guard import require_recovered_sessions
 
 
 class NativeTransactionGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_pending_owned_cleanup_blocks_startup_and_writes_without_a_native_module(self):
+        with tempfile.TemporaryDirectory(prefix='native-cleanup-guard-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700);path=root/'sessions.json';path.write_bytes(b'{}')
+            marker=root/'admin/session-cleanups.json';marker.write_text('opaque pending cleanup')
+            store=server.SessionStore()
+            with patch.object(server,'SESSIONS_FILE',path),patch.object(server,'ensure_dirs') as directories:
+                with self.assertRaisesRegex(RuntimeError,'Native session cleanup recovery'):await store.load()
+                directories.assert_not_called()
+            for enabled in ('0','1'):
+                with patch.dict(os.environ,{'AGENTSDOCK_RUST_STORAGE':enabled}):
+                    with self.assertRaisesRegex(RuntimeError,'Native session cleanup recovery'):
+                        server._write_sessions_json_text_locked(path,'{"new":{}}',durable=True)
+            self.assertEqual(path.read_bytes(),b'{}');self.assertEqual(marker.read_text(),'opaque pending cleanup')
+
+    async def test_startup_synchronizes_ambiguous_absence_and_rejects_sync_failure(self):
+        if os.name!='posix':self.skipTest('directory fsync requires POSIX')
+        with tempfile.TemporaryDirectory(prefix='native-cleanup-absence-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700);path=root/'sessions.json'
+            with patch('native_transaction_guard.os.fsync') as sync:
+                require_recovered_sessions(path);sync.assert_not_called()
+                require_recovered_sessions(path,sync_absence=True);sync.assert_called_once()
+            with patch('native_transaction_guard.os.fsync',side_effect=OSError('fixture fsync failure')):
+                with self.assertRaisesRegex(RuntimeError,'Cannot synchronize'):require_recovered_sessions(path,sync_absence=True)
+
     async def test_startup_and_both_writers_preserve_unrecovered_snapshot(self):
         with tempfile.TemporaryDirectory(prefix='native-transaction-guard-') as directory:
             root=Path(directory);(root/'admin').mkdir(mode=0o700)

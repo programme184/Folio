@@ -130,6 +130,7 @@ pub struct Snapshot {
     pub writes: u64,
     pub last_write_failed: bool,
     pub recovery_required: bool,
+    pub pending_cleanup: usize,
 }
 #[derive(Clone, Debug)]
 pub struct Receipt {
@@ -138,6 +139,7 @@ pub struct Receipt {
 }
 type Reply = oneshot::Sender<Result<Receipt>>;
 enum Message {
+    Cleanup(Reply),
     Snapshot(oneshot::Sender<Result<Snapshot>>),
     Transaction {
         command: Command,
@@ -179,7 +181,7 @@ impl Registry {
         let claim = claim::Claim::acquire(ownership.state_directory())?;
         let (disk, records) = tokio::task::spawn_blocking(move || {
             let disk = claim::ClaimedDisk {
-                disk: disk::Disk { path, ownership },
+                disk: disk::Disk::new(path, ownership),
                 _claim: claim,
             };
             let records = disk::Sink::recover(&disk)?;
@@ -249,6 +251,16 @@ impl Registry {
             .map_err(|_| Error::closed())?;
         receive.await.map_err(|_| Error::closed())?
     }
+    /// Event-driven, exclusive cleanup barrier. Admitted work outlives a
+    /// cancelled caller; failures retain durable tickets for explicit retry.
+    pub async fn drain_cleanup(&self) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Cleanup(reply))
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
     pub async fn flush(&self, durable: bool) -> Result<Receipt> {
         let (reply, receive) = oneshot::channel();
         self.sender
@@ -269,5 +281,7 @@ impl Registry {
         Ok(())
     }
 }
+#[cfg(test)]
+mod outbox_tests;
 #[cfg(test)]
 mod tests;

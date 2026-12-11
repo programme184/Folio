@@ -3,6 +3,7 @@
 //! A failed commit-decision write has an explicitly uncertain outcome; it must
 //! be recovered before exposing authority or admitting another mutation.
 use super::{Error, Records, Result, disk};
+use crate::deletion::outbox::Ticket;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, sync::Arc};
@@ -18,6 +19,13 @@ pub(super) enum Outcome {
     Uncertain(Error),
 }
 pub(super) trait Io {
+    fn enqueue_cleanup(&self, effects: &[Ticket]) -> Result<()> {
+        if effects.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::storage("cleanup outbox unavailable"))
+        }
+    }
     fn snapshot(&self) -> Result<Option<Vec<u8>>>;
     fn intent(&self) -> Result<Option<Vec<u8>>>;
     fn write_intent(&self, bytes: &[u8]) -> Result<()>;
@@ -42,6 +50,7 @@ struct Undo {
     before: Option<Arc<Value>>,
 }
 struct Intent {
+    retirements: Vec<Ticket>,
     committed: bool,
     before_hash: Option<String>,
     before_canonical: String,
@@ -92,6 +101,7 @@ impl Intent {
             });
         }
         Ok(Self {
+            retirements: vec![],
             committed: false,
             before_hash: raw.map(digest),
             before_canonical,
@@ -114,7 +124,12 @@ impl Intent {
                 Ok(json!({"id":row.id,"position":row.position,"before":before}))
             })
             .collect::<Result<Vec<_>>>()?;
-        serde_json::to_vec(&json!({"version":1,"phase":if self.committed {"committed"}else{"prepared"},"before_hash":self.before_hash,"before_canonical":self.before_canonical,"after_hash":self.after_hash,"undo":rows,"before_order":self.before_order})).map_err(|e|Error::storage(e.to_string()))
+        let mut value = json!({"version":1,"phase":if self.committed {"committed"}else{"prepared"},"before_hash":self.before_hash,"before_canonical":self.before_canonical,"after_hash":self.after_hash,"undo":rows,"before_order":self.before_order});
+        if !self.retirements.is_empty() {
+            value["version"] = json!(2);
+            value["retirements"] = json!(self.retirements);
+        }
+        serde_json::to_vec(&value).map_err(|e| Error::storage(e.to_string()))
     }
     fn parse(bytes: &[u8]) -> Result<Self> {
         fn bad() -> Error {
@@ -134,7 +149,27 @@ impl Intent {
         let text = std::str::from_utf8(bytes).map_err(|_| bad())?;
         let value = agentsdock_contracts::json::parse(text).map_err(|_| bad())?;
         let object = value.as_object().ok_or_else(bad)?;
-        if object.len() != 7 || value["version"] != 1 || !object.contains_key("before_hash") {
+        let retirements = if value["version"] == 1 && object.len() == 7 {
+            vec![]
+        } else if value["version"] == 2 && object.len() == 8 {
+            let rows = value["retirements"]
+                .as_array()
+                .filter(|r| !r.is_empty())
+                .ok_or_else(bad)?;
+            let mut ids = HashSet::new();
+            let mut effects = vec![];
+            for row in rows {
+                let ticket = Ticket::parse(row).map_err(|_| bad())?;
+                if !ids.insert(ticket.id.clone()) {
+                    return Err(bad());
+                }
+                effects.push(ticket);
+            }
+            effects
+        } else {
+            return Err(bad());
+        };
+        if !object.contains_key("before_hash") {
             return Err(bad());
         }
         let committed = match value["phase"].as_str() {
@@ -213,7 +248,22 @@ impl Intent {
         if before_hash.is_none() && before_canonical != digest(&encode(&Records::new())?) {
             return Err(bad());
         }
+        for ticket in &retirements {
+            let old = undo
+                .iter()
+                .find(|row| row.id == ticket.id)
+                .and_then(|row| row.before.as_ref())
+                .ok_or_else(bad)?;
+            if Ticket::new(ticket.id.clone(), old)
+                .map_err(|_| bad())?
+                .generation
+                != ticket.generation
+            {
+                return Err(bad());
+            }
+        }
         Ok(Self {
+            retirements,
             committed,
             before_hash,
             before_canonical,
@@ -263,6 +313,17 @@ pub(super) fn recover(io: &dyn Io) -> Result<()> {
                 "committed session snapshot conflicts with recovery record",
             ));
         }
+        let records = decode(current.as_deref().expect("validated committed snapshot"))?;
+        if intent
+            .retirements
+            .iter()
+            .any(|ticket| records.contains_key(&ticket.id))
+        {
+            return Err(Error::storage(
+                "committed retirement still has a live record",
+            ));
+        }
+        io.enqueue_cleanup(&intent.retirements)?;
     } else if intent.before_hash.is_none() && current.is_some() {
         let bytes = current
             .as_deref()
@@ -289,6 +350,14 @@ pub(super) fn recover(io: &dyn Io) -> Result<()> {
     io.clear_intent()
 }
 pub(super) fn transact(io: &dyn Io, before: &Records, after: &Records) -> Outcome {
+    transact_cleanup(io, before, after, &[])
+}
+pub(super) fn transact_cleanup(
+    io: &dyn Io,
+    before: &Records,
+    after: &Records,
+    retired: &[String],
+) -> Outcome {
     let prepared = (|| {
         if io.intent()?.is_some() {
             return Err(Error::ownership(
@@ -297,7 +366,21 @@ pub(super) fn transact(io: &dyn Io, before: &Records, after: &Records) -> Outcom
         }
         let bytes = encode(after)?;
         let original = io.snapshot()?;
-        let intent = Intent::prepare(before, after, original.as_deref(), &bytes)?;
+        let mut intent = Intent::prepare(before, after, original.as_deref(), &bytes)?;
+        let mut ids = HashSet::new();
+        for id in retired {
+            if !ids.insert(id) {
+                continue;
+            }
+            if let Some(row) = before.get(id) {
+                if after.contains_key(id) {
+                    return Err(Error::storage("retirement cannot recreate its identity"));
+                }
+                intent
+                    .retirements
+                    .push(Ticket::new(id.clone(), row).map_err(|e| Error::storage(e.to_string()))?);
+            }
+        }
         io.write_intent(&intent.bytes()?)?;
         Ok((intent, bytes))
     })();
@@ -326,7 +409,10 @@ pub(super) fn transact(io: &dyn Io, before: &Records, after: &Records) -> Outcom
         )));
     }
     Outcome::Committed {
-        cleanup_pending: io.clear_intent().is_err(),
+        cleanup_pending: io
+            .enqueue_cleanup(&intent.retirements)
+            .and_then(|()| io.clear_intent())
+            .is_err(),
     }
 }
 #[cfg(test)]

@@ -51,7 +51,7 @@ jobs:
         run: |
           umask 077
           cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-sessions --features fixture-tools --examples --release
-          AGENTSDOCK_NATIVE_SESSION_REGISTRY_DRIVER="$CARGO_TARGET_DIR/release/examples/registry_driver" server/.venv/bin/python -m unittest server.tests.test_rust_session_registry server.tests.test_native_transaction_guard server.tests.test_release_file_manifest_isolated
+          AGENTSDOCK_NATIVE_SESSION_REGISTRY_DRIVER="$CARGO_TARGET_DIR/release/examples/registry_driver" AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" server/.venv/bin/python -m unittest server.tests.test_native_cleanup_outbox server.tests.test_rust_session_registry server.tests.test_native_transaction_guard server.tests.test_release_file_manifest_isolated
       - name: Verify native SQLite mailbox contracts
         run: |
           umask 077

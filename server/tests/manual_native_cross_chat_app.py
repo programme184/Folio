@@ -17,8 +17,10 @@ parser.add_argument('--startup-recovery',action='store_true',help='Seed stale Co
 parser.add_argument('--deletion',action='store_true',help='Exercise delete failure/retry, pair retirement and owned cleanup; requires --creation')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 parser.add_argument('--registry-recovery-fixture',type=Path,help='Test-only prepared-transaction generator; requires --native-registry-binary')
+parser.add_argument('--registry-cleanup-fixture',type=Path,help='Test-only committed-retirement generator; requires --native-registry-binary')
 options=parser.parse_args()
 if options.registry_recovery_fixture and not options.native_registry_binary:parser.error('--registry-recovery-fixture requires --native-registry-binary')
+if options.registry_cleanup_fixture and not options.native_registry_binary:parser.error('--registry-cleanup-fixture requires --native-registry-binary')
 if options.creation and not options.session_model:parser.error('--creation requires --session-model')
 if options.startup_recovery and not options.session_model:parser.error('--startup-recovery requires --session-model')
 if options.deletion and not options.creation:parser.error('--deletion requires --creation')
@@ -83,6 +85,36 @@ try:
   path.write_text(json.dumps(records))
   staged=root/'state/sessions/staged-import';staged.mkdir(parents=True);(staged/'synthetic-local-state').write_text('remove abandoned local import')
   source=root/'codex/synthetic-source.jsonl';source.parent.mkdir(exist_ok=True);source.write_bytes(b'{"synthetic":"provider source must survive"}\n')
+ if options.registry_cleanup_fixture:
+  path=root/'state/sessions.json';records=json.loads(path.read_text());records['cleanup-fixture']={'id':'cleanup-fixture','backend':'codex','provider_cross_chat_routes':[]};path.write_text(json.dumps(records))
+  (root/'state/.native-registry-fixture').touch(mode=0o600)
+  owned=root/'state/files/file_cleanup_fixture';owned.mkdir(mode=0o700);(owned/'meta.json').write_text(json.dumps({'session_id':'cleanup-fixture'}));(owned/'body').write_text('owned pending cleanup')
+  for parent in (root/'state/sessions',root/'state/code_diffs'):
+   target=parent/'cleanup-fixture';target.mkdir(parents=True,exist_ok=True);(target/'body').write_text('owned pending cleanup')
+  subprocess.run([str(options.registry_cleanup_fixture.resolve()),str(root/'state'),'cleanup-fixture'],env={'PATH':'/nonexistent','HOME':str(root/'home')},capture_output=True,text=True,check=True,timeout=20)
+  marker=root/'state/admin/session-cleanups.json';pending=marker.read_bytes();snapshot=path.read_bytes()
+  assert 'cleanup-fixture' not in json.loads(snapshot) and owned.exists()
+  for enabled in ('0','1'):
+   refusal_env=dict(env)
+   if enabled=='0':
+    for flag in ('JOURNAL_SCAN','STORAGE','IDENTITY','LIFECYCLE','LEDGER','CROSS_CHAT','SESSIONS'):refusal_env['AGENTSDOCK_RUST_'+flag]='0'
+    refusal_env['PYTHONPATH']=str(repo/'server')
+   refused_log=(root/('cleanup-refused-'+enabled+'.log')).open('w');logs.append(refused_log)
+   refused=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=refusal_env,stdout=refused_log,stderr=refused_log,start_new_session=True);processes.append(refused)
+   assert refused.wait(timeout=20)!=0
+   assert 'Native session cleanup recovery' in (root/('cleanup-refused-'+enabled+'.log')).read_text()
+   assert path.read_bytes()==snapshot and marker.read_bytes()==pending and (owned/'body').exists()
+  recovery_log=(root/'cleanup-native-recovery.log').open('w');logs.append(recovery_log)
+  recovering=subprocess.Popen([str(options.native_registry_binary.resolve()),'serve','--state-dir',str(root/'state'),'--port','0'],env={'PATH':'/nonexistent','HOME':str(root/'home'),'AGENTSDOCK_AGENT_TOKEN':'synthetic-cleanup-recovery-token'},stdout=subprocess.PIPE,stderr=recovery_log,text=True,start_new_session=True);processes.append(recovering);logs.append(recovering.stdout)
+  wait(lambda:select.select([recovering.stdout],[],[],0)[0]);event=json.loads(recovering.stdout.readline());assert event['client_api_ready'] is False
+  request=urllib.request.Request('http://'+event['address']+'/internal/native/v1/session-registry',headers={'X-AgentsDock-Token':'synthetic-cleanup-recovery-token'})
+  with urllib.request.urlopen(request,timeout=3) as response:status=json.load(response)
+  assert status['record_count']==len(records)-1 and status['pending_cleanup']==0
+  assert not marker.exists() and not owned.exists()
+  assert not (root/'state/sessions/cleanup-fixture').exists() and not (root/'state/code_diffs/cleanup-fixture').exists()
+  assert path.read_bytes()==snapshot
+  os.killpg(recovering.pid,signal.SIGTERM);assert recovering.wait(timeout=15)==0
+  print('PASS: Source startup with native sessions off/on refused committed pending cleanup; interpreter-free startup replayed owned effects without rewriting the retired snapshot before app connection.',flush=True)
  if options.registry_recovery_fixture:
   (root/'state/.native-registry-fixture').touch(mode=0o600)
   subprocess.run([str(options.registry_recovery_fixture.resolve()),str(root/'state'),'recipient'],env={'PATH':'/nonexistent','HOME':str(root/'home')},capture_output=True,text=True,check=True,timeout=20)

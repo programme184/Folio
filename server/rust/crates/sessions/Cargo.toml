@@ -27,3 +27,7 @@ fixture-tools = []
 [[example]]
 name = "registry_recovery_fixture"
 required-features = ["fixture-tools"]
+
+[[example]]
+name = "registry_cleanup_fixture"
+required-features = ["fixture-tools"]

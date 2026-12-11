@@ -385,14 +385,50 @@ The session opt-in installs these rules and native file operations through
 normalization, lifecycle/provider/approval quiescence, cross-chat terminalization,
 secure-peer fences, jobs/tunnels, save/rollback joins and sequence-cache cleanup.
 There is still no standalone public native deletion endpoint or complete
-crash-recoverable application cleanup outbox. Full service readiness stays false.
+provider/job/terminal cleanup coordinator. The native registry's file-effect
+outbox below is not armed by the maintained host's legacy delete method.
+Full service readiness stays false.
 
 An isolated offscreen desktop exercised failed-delete-save preservation, retry,
 exact paired-route retirement, owned files/tree removal, unrelated resource and
 external symlink-target preservation, repeated delete and restart. Provider chats
 were idle; no live provider stop/output parity is accepted by this journey.
 
-## Native session startup recovery rules
+## Durable native retired-file outbox
+
+Native registry deletion journals now carry version-2 committed file effects.
+The durable decision precedes outbox publication, and its recovery record cannot
+retire until those tickets are durably queued. Prepared work restores the old
+registry without queuing cleanup. Version-1 transaction recovery remains
+supported. Queue tickets contain only identity/generation fingerprints; private
+session payload stays in the temporary undo journal, not the cleanup queue.
+
+`deletion/outbox` persists and replays only explicitly owned files and local
+session/code-diff trees. Directory removal is synchronized before acknowledgement.
+Failed effects keep their tickets; identities remain reserved until the durable
+acknowledgement is settled. An ambiguous queue unlink keeps the cache reservation
+until absence is synchronized. Immutable readers remain available while an
+exclusive admitted cleanup barrier completes despite caller cancellation.
+
+`agentsd` replays pending file effects before listening. Its private registry
+status reports `pending_cleanup`, and exact-native-authority POST
+`/internal/native/v1/session-cleanup/retry` performs explicit, idempotent retry.
+Neither endpoint exposes session identities or payload. No periodic retry/polling
+loop is added. A reappeared identity, unsafe queue or corrupt decision fails
+closed with original files preserved. Diagnostics still report
+`client_api_ready:false`; this is not the legacy public deletion API.
+
+The maintained source guard rejects unresolved journals and cleanup queues even
+without an extension, and synchronizes ambiguous absent markers at startup.
+Supported old signed installations without this guard still need the separately
+accepted upgrade/rollback bridge. Real child processes are killed after prepare,
+snapshot, commit, queue and journal retirement; recovery cleans only committed
+deletions. An isolated offscreen desktop first rejects source startup with a
+pending committed file effect (native sessions off/on), replays it in the native
+daemon, then connects through its maintained API and repeats session workflows.
+This validates recovery handoff, not native public-API or live-provider cutover.
+
+## Native session startup normalization
 
 `sessions/recovery/staging` owns abandoned import/fork classification, proposed
 provider-cleanup references and the durable-reference deletion barrier.

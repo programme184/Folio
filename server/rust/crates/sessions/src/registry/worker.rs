@@ -45,11 +45,15 @@ impl Pending {
     }
 }
 enum Work {
+    Cleanup(Result<Value>),
     Snapshot(Result<()>),
     Transaction(Outcome),
     Recovery(Result<Records>),
 }
 enum Kind {
+    Cleanup {
+        reply: Reply,
+    },
     Snapshot {
         revision: u64,
         durable: bool,
@@ -116,7 +120,9 @@ fn execute(
     revision: &mut u64,
     command: Command,
     expected: Option<u64>,
+    reserved: &std::collections::BTreeSet<String>,
 ) -> Result<Receipt> {
+    command.check_reserved(reserved)?;
     if command.requires_revision() && expected.is_none() {
         return Err(Error {
             status: 400,
@@ -148,6 +154,7 @@ fn reject(message: Message, error: Error) {
         | Message::Transaction { reply, .. }
         | Message::Flush { reply, .. }
         | Message::Recover(reply)
+        | Message::Cleanup(reply)
         | Message::Shutdown(reply) => {
             let _ = reply.send(Err(error));
         }
@@ -209,9 +216,12 @@ pub(super) async fn run(
             None
         };
         let exclusive = flight.as_ref().is_some_and(Flight::exclusive);
-        let front_exclusive = queued
-            .front()
-            .is_some_and(|m| matches!(m, Message::Transaction { .. } | Message::Recover(_)));
+        let front_exclusive = queued.front().is_some_and(|m| {
+            matches!(
+                m,
+                Message::Transaction { .. } | Message::Recover(_) | Message::Cleanup(_)
+            )
+        });
         let replay = !queued.is_empty()
             && !exclusive
             && !(front_exclusive && (flight.is_some() || pending.is_some()));
@@ -294,6 +304,10 @@ pub(super) async fn run(
                         };
                         let _ = reply.send(result);
                     }
+                    Kind::Cleanup {reply} => {
+                        let result=match outcome {Ok(Work::Cleanup(result))=>result,Err(error)=>Err(Error::storage(format!("session cleanup failed: {error}"))),_=>Err(Error::storage("invalid cleanup result"))};
+                        let _=reply.send(result.map(|value|Receipt {revision,value}));
+                    }
                     Kind::Recovery { reply } => {
                         let result = match outcome {
                             Ok(Work::Recovery(result)) => result,
@@ -360,6 +374,7 @@ pub(super) async fn run(
                             writes,
                             last_write_failed: last_error.is_some(),
                             recovery_required: recovery.is_some(),
+                            pending_cleanup:sink.reserved().len(),
                         })
                     };
                     let _ = reply.send(result);
@@ -372,7 +387,7 @@ pub(super) async fn run(
                 if matches!(message, Message::Shutdown(_)) {
                     stop_admission = true;
                 }
-                let is_barrier = matches!(message, Message::Transaction { .. } | Message::Recover(_));
+                let is_barrier = matches!(message, Message::Transaction { .. } | Message::Recover(_) | Message::Cleanup(_));
                 if exclusive
                     || (!from_queue && !queued.is_empty())
                     || (is_barrier && (flight.is_some() || pending.is_some()))
@@ -418,7 +433,7 @@ pub(super) async fn run(
                         }
                         match sink
                             .validate()
-                            .and_then(|()| execute(&mut records, &mut revision, command, expected))
+                            .and_then(|()| execute(&mut records, &mut revision, command, expected, &sink.reserved()))
                         {
                             Err(error) => {
                                 let _ = reply.send(Err(error));
@@ -466,11 +481,12 @@ pub(super) async fn run(
                             );
                             continue;
                         }
+                        let retirements=command.retirement_ids();
                         let mut candidate = records.clone();
                         let mut next = revision;
                         match sink
                             .validate()
-                            .and_then(|()| execute(&mut candidate, &mut next, command, expected))
+                            .and_then(|()| execute(&mut candidate, &mut next, command, expected, &sink.reserved()))
                         {
                             Err(error) => {
                                 let _ = reply.send(Err(error));
@@ -481,7 +497,7 @@ pub(super) async fn run(
                                 let sink = sink.clone();
                                 flight = Some(Flight {
                                     task: tokio::task::spawn_blocking(move || {
-                                        Work::Transaction(sink.transact(&before, &after))
+                                        Work::Transaction(sink.transact_cleanup(&before, &after, &retirements))
                                     }),
                                     kind: Kind::Transaction {
                                         candidate,
@@ -491,6 +507,11 @@ pub(super) async fn run(
                                 });
                             }
                         }
+                    }
+                    Message::Cleanup(reply) => {
+                        if recovery.is_some() {let _=reply.send(Err(recovery_error()));continue;}
+                        let snapshot=records.clone();let sink=sink.clone();
+                        flight=Some(Flight {task:tokio::task::spawn_blocking(move ||Work::Cleanup(sink.drain_cleanup(&snapshot))),kind:Kind::Cleanup {reply}});
                     }
                     Message::Recover(reply) => {
                         if recovery.is_none() {

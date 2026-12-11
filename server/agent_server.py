@@ -11022,7 +11022,7 @@ class SessionStore:
 
     async def load(self) -> None:
         from native_transaction_guard import require_recovered_sessions
-        require_recovered_sessions(SESSIONS_FILE)
+        require_recovered_sessions(SESSIONS_FILE, sync_absence=True)
         ensure_dirs()
         runtime_changed = False
         durable_route_reconciliation = False

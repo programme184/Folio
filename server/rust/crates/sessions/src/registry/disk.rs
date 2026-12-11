@@ -4,6 +4,7 @@ use super::{
     Error, Records, Result,
     journal::{self, Io, Outcome},
 };
+use crate::deletion::outbox::{Queue, Ticket};
 use agentsdock_lifecycle::ProcessOwnership;
 use std::{
     fs, io,
@@ -12,6 +13,22 @@ use std::{
 };
 
 pub(super) trait Sink: Send + Sync {
+    fn reserved(&self) -> Arc<std::collections::BTreeSet<String>> {
+        Default::default()
+    }
+    fn drain_cleanup(&self, _records: &Records) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({"attempted":0,"completed":0,"remaining":0,"failed":0}))
+    }
+    fn transact_cleanup(&self, before: &Records, after: &Records, retired: &[String]) -> Outcome {
+        if retired.is_empty() {
+            self.transact(before, after)
+        } else {
+            Outcome::Aborted {
+                error: Error::storage("cleanup outbox unavailable"),
+                recovery_required: false,
+            }
+        }
+    }
     fn validate(&self) -> Result<()>;
     fn publish(&self, records: &Records, durable: bool) -> Result<()>;
     fn transact(&self, before: &Records, after: &Records) -> Outcome;
@@ -20,8 +37,24 @@ pub(super) trait Sink: Send + Sync {
 pub(super) struct Disk {
     pub path: PathBuf,
     pub ownership: Arc<ProcessOwnership>,
+    outbox: Queue,
 }
 impl Sink for Disk {
+    fn reserved(&self) -> Arc<std::collections::BTreeSet<String>> {
+        self.outbox.reserved()
+    }
+    fn drain_cleanup(&self, records: &Records) -> Result<serde_json::Value> {
+        self.validate()?;
+        let report = self
+            .outbox
+            .drain(records.keys())
+            .map_err(|e| Error::storage(e.to_string()))?;
+        self.validate()?;
+        serde_json::to_value(report).map_err(|e| Error::storage(e.to_string()))
+    }
+    fn transact_cleanup(&self, before: &Records, after: &Records, retired: &[String]) -> Outcome {
+        journal::transact_cleanup(self, before, after, retired)
+    }
     fn validate(&self) -> Result<()> {
         self.ownership
             .validate()
@@ -48,10 +81,25 @@ impl Sink for Disk {
     fn recover(&self) -> Result<Records> {
         self.validate()?;
         journal::recover(self)?;
-        load(&self.path)
+        let records = load(&self.path)?;
+        self.outbox
+            .reload()
+            .map_err(|e| Error::storage(e.to_string()))?;
+        self.outbox
+            .validate_records(records.keys())
+            .map_err(|e| Error::storage(e.to_string()))?;
+        Ok(records)
     }
 }
 impl Disk {
+    pub fn new(path: PathBuf, ownership: Arc<ProcessOwnership>) -> Self {
+        let outbox = Queue::new(ownership.clone());
+        Self {
+            path,
+            ownership,
+            outbox,
+        }
+    }
     fn intent_path(&self) -> PathBuf {
         self.ownership
             .state_directory()
@@ -82,6 +130,12 @@ impl Disk {
     }
 }
 impl Io for Disk {
+    fn enqueue_cleanup(&self, effects: &[Ticket]) -> Result<()> {
+        self.validate()?;
+        self.outbox
+            .enqueue(effects)
+            .map_err(|e| Error::storage(e.to_string()))
+    }
     fn snapshot(&self) -> Result<Option<Vec<u8>>> {
         self.validate()?;
         read_optional(&self.path)

@@ -37,6 +37,15 @@ pub(super) struct ClaimedDisk {
     pub _claim: Claim,
 }
 impl Sink for ClaimedDisk {
+    fn reserved(&self) -> std::sync::Arc<std::collections::BTreeSet<String>> {
+        self.disk.reserved()
+    }
+    fn drain_cleanup(&self, records: &Records) -> Result<serde_json::Value> {
+        self.disk.drain_cleanup(records)
+    }
+    fn transact_cleanup(&self, before: &Records, after: &Records, ids: &[String]) -> Outcome {
+        self.disk.transact_cleanup(before, after, ids)
+    }
     fn validate(&self) -> Result<()> {
         self.disk.validate()
     }

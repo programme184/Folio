@@ -25,9 +25,10 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         "snapshot" => {
             let snapshot = registry.snapshot().await?;
             return Ok(
-                json!({"sessions":snapshot.records,"revision":snapshot.revision,"persisted_revision":snapshot.persisted_revision,"durable_revision":snapshot.durable_revision,"writes":snapshot.writes,"last_write_failed":snapshot.last_write_failed,"recovery_required":snapshot.recovery_required}),
+                json!({"sessions":snapshot.records,"revision":snapshot.revision,"persisted_revision":snapshot.persisted_revision,"durable_revision":snapshot.durable_revision,"writes":snapshot.writes,"last_write_failed":snapshot.last_write_failed,"recovery_required":snapshot.recovery_required,"pending_cleanup":snapshot.pending_cleanup}),
             );
         }
+        "drain_cleanup" => return Ok(registry.drain_cleanup().await?.value),
         "recover" => {
             registry.recover().await?;
             return Ok(Value::Null);
