@@ -14,3 +14,6 @@ pub use client::Client;
 pub use config::{Config, SendGuard};
 pub use handles::{PendingRequest, ServerRequest, ServerRequests, Subscription};
 pub use state::{Delivery, Error, ErrorKind, Notification, Reply, Scope};
+
+#[cfg(unix)]
+pub mod credentials;

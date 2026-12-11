@@ -1,3 +1,4 @@
+use super::resolver::{Prepare, Prepared};
 use super::*;
 use agentsdock_sessions::{references, scalar};
 use serde_json::json;
@@ -76,6 +77,13 @@ impl Forks {
         Ok(receipt.value == true)
     }
     pub async fn recover(&self, thread: &str, retirement: Arc<dyn Retirement>) -> Result<Outcome> {
+        self.recover_prepared(
+            thread,
+            Box::new(move |_| Box::pin(async move { Ok(Prepared::borrowed(retirement)) })),
+        )
+        .await
+    }
+    pub(super) async fn recover_prepared(&self, thread: &str, prepare: Prepare) -> Result<Outcome> {
         if !self.startup.contains(thread) {
             return Err(error(409, "fork reference was not captured at startup"));
         }
@@ -110,15 +118,21 @@ impl Forks {
                                     "pending fork has no explicit original provider binding",
                                 )
                             })?;
-                    if retirement.binding() != scope {
-                        return Err(error(
-                            409,
-                            "fork cleanup requires its original provider scope",
-                        ));
+                    let prepared = prepare(scope.clone()).await?;
+                    let result = async {
+                        if prepared.peer.binding() != scope {
+                            return Err(error(
+                                409,
+                                "fork cleanup requires its original provider scope",
+                            ));
+                        }
+                        prepared.peer.retire(&thread).await?;
+                        disk(move || ledger.resolve(&thread, &scope)).await?;
+                        Ok(json!("retired"))
                     }
-                    retirement.retire(&thread).await?;
-                    disk(move || ledger.resolve(&thread, &scope)).await?;
-                    Ok(json!("retired"))
+                    .await;
+                    prepared.close().await;
+                    result
                 })
             }))
             .await?;

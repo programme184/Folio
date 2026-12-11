@@ -49,6 +49,7 @@ dependencies = [
  "agentsdock-providers",
  "agentsdock-sessions",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 

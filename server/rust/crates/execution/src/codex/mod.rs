@@ -1,6 +1,7 @@
 //! Durable native fork adoption and startup recovery. No credential discovery.
 mod adoption;
 mod recovery;
+mod resolver;
 mod retirement;
 use agentsdock_providers::codex::persistence::{Binding, ForkLedger};
 use agentsdock_sessions::registry::{Error, Registry, Result};

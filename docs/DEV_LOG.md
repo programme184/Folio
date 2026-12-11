@@ -15454,3 +15454,65 @@ accepted as the final live concurrency design. Client readiness remains false.
 Availability is development source/local test packages only; no active user app,
 deployed service, release, signing pins or installation was changed. No whole-
 service speedup is claimed from this component.
+
+### Native original Codex credential selection (development source)
+
+Native credential selection now has separate endpoint policy, validated secret-
+free selection, private-store reader and SDK configuration modules. The reader
+uses the existing settings, immutable credential revisions and hashed thread
+bindings under the fork store's descriptor-rooted ownership/writer boundary.
+Pinned revisions never switch to current settings. Connection epochs revoke old
+credentials; restoring one requires a verified exact endpoint/key identity.
+Canonical and historical model-dependent binding hashes are checked. Legacy
+bindings without a revision can only use a matching current endpoint under the
+maintained legacy policy; they do not prove an unrecorded original key. Conflicting
+bindings, unsafe files and missing explicit recovery authority fail closed.
+
+Custom configuration strips normal credentials/proxies case-insensitively,
+supplies its dedicated key, registers redaction and forces ephemeral custom login
+storage. Public selections contain no key and Debug is redacted. Endpoint policy
+preserves maintained normalization instead of browser path rewriting. The newer
+maintained Python IPvFuture marker-case behavior is accepted while retaining
+identical canonical fingerprints and original file bytes; older normal writers
+already lowercased the authority.
+
+The execution resolver now selects from that store only after committed startup
+ownership checks. An already-owned thread needs neither credentials nor an SDK.
+An admitted orphan cleanup owns its separately configured recovery process through
+retirement/local acknowledgement and closes it on success or failure. Revoked
+credentials and mismatched state roots reject before SDK startup. Settings writes,
+shared-manager alias admission and live reconfiguration are not implied by this
+read-only selection layer.
+
+Verification on development source/native crates 0.1.0: the Rust workspace and
+11 application-service checks passed, including three new lazy-selection/state/
+revocation cases. All-target/all-feature Clippy, formatting and optimized provider,
+execution and independent-server builds passed. The maintained Python provider
+checks passed in the initial 58-check run; the final 13 focused reader/application
+checks passed on both Python 3.12 and 3.13. These include current/archived revisions,
+Forget and verified restoration, legacy retention, epoch boundaries/negative zero,
+secret isolation, unsafe-file rejection and endpoint/hash differentials. The
+current native source archive was verified; its fresh-target ABI3 wheel built
+and 12 installed-wheel model/guard checks passed. The pinned dependency licenses
+and 265-route inventory are unchanged. CI includes the native reader checks;
+remote/macOS CI is not claimed.
+
+The actual isolated Codex 0.177.1 CLI ran through two deterministic loopback model
+stubs with distinct synthetic keys. Native home defaults pointed at the replacement
+endpoint, yet Rust-selected old-thread turns went to the original endpoint/key
+before and after settings replacement; the replacement got no model requests.
+Store-backed cleanup from the current profile retired an old orphan. Forget then
+rejected a later cleanup while retaining its reference. Parent native history and
+a synthetic normal login file retained their bytes. The existing real native
+fork application journey also passed after lazy-process assembly changed.
+All owned test processes stopped; no active user app, credentials or deployed
+state was used. These are real SDK/store/application-service checks with model
+stubs, not live model, settings UI, desktop/public API or Codex/Claude parity.
+
+Native provider settings retention/save/reset, catalog/capability observations,
+full fork policy/goal admission, live manager/concurrency controls, API/event
+assembly and supported signed upgrades remain migration work. The maintained
+host still uses its Python provider manager and client readiness remains false.
+The full migration goal stays active. Availability is development source/local
+test packages only; no signing pins, release, installation or deployment changed,
+and no whole-service performance improvement is claimed.

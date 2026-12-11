@@ -18,8 +18,11 @@ scope before resolving the durable orphan. Startup recovery only consumes the
 captured startup ledger set and always prefers current committed session ownership.
 Native retirement uses an explicit separate recovery-owned SDK generation bound
 to one provider identity, with no credential discovery or implicit substitution.
-The application must supply verified original credentials/configuration; native
-selection and legacy binding aliases remain migration gates.
+The lazy store-backed resolver now selects verified current/archived credentials
+and canonical/legacy hashes under the same owned root, after committed ownership
+checks. Its admitted effect owns the configured SDK through retirement and close.
+Settings mutation/live reconfiguration, shared-manager alias admission and full
+provider/API assembly remain migration gates.
 
 Startup ownership reconciliation scans session rows once and shares one durable
 registry baseline. Each metadata acknowledgement retains its own recoverable
@@ -41,6 +44,11 @@ Older/new SDK absence contracts remain separate compatibility gates.
 boundaries, including deliberate remote-delete-before-local-ack exits. Its raw
 fault operation is not an application API. The real-CLI manual harness uses a
 loopback deterministic model stub; it does not validate the desktop, native
-thinking/content parity, complete fork policy/goal preparation or credential
-selection. In production assembly, verified policy/goal admission must finish
+thinking/content parity, complete fork policy/goal preparation or settings UI. In production assembly, verified policy/goal admission must finish
 before a non-staged committed row is eligible for adoption.
+
+The archived-credential manual check additionally runs actual model turns through
+two local stubs before/after replacing saved settings. It verifies original
+endpoint/key routing, recovery from a different current profile and rejected
+cleanup after Forget. The synthetic normal login file and parent history bytes
+remain unchanged; this is not live account, settings UI or provider parity.

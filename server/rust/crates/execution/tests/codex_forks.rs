@@ -393,3 +393,94 @@ async fn startup_batch_uses_one_committed_baseline_and_preserves_only_captured_o
     );
     state.registry.shutdown().await.unwrap();
 }
+
+fn missing_sdk(root: &std::path::Path) -> agentsdock_providers::codex::Config {
+    agentsdock_providers::codex::Config::new(
+        "/nonexistent/credential-proof-sdk".into(),
+        root.into(),
+        Default::default(),
+    )
+}
+#[tokio::test]
+async fn owned_startup_reference_is_preserved_before_credentials_or_sdk_are_required() {
+    let state = State::new().await;
+    state.ledger.record_created("child", &custom()).unwrap();
+    std::fs::remove_file(
+        state
+            .root
+            .join("admin/codex-provider")
+            .join(binding_name("child")),
+    )
+    .unwrap();
+    state
+        .row(json!({"id":"owner","backend":"claude","codex_thread_id":"child"}))
+        .await;
+    let store = agentsdock_providers::codex::credentials::Store::new(state.ledger.clone());
+    assert_eq!(
+        state
+            .forks()
+            .recover_from_store("child", store, missing_sdk(&state.root))
+            .await
+            .unwrap(),
+        Outcome::Preserved
+    );
+    assert!(state.ledger.pending().is_empty());
+    state.registry.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn wrong_credential_root_is_rejected_before_sdk_startup() {
+    let a = State::new().await;
+    let b = State::new().await;
+    a.ledger
+        .record_created("child", &Binding::normal())
+        .unwrap();
+    let store = agentsdock_providers::codex::credentials::Store::new(b.ledger.clone());
+    assert_eq!(
+        a.forks()
+            .recover_from_store("child", store, missing_sdk(&a.root))
+            .await
+            .unwrap_err()
+            .status,
+        503
+    );
+    assert!(a.ledger.is_pending("child"));
+    a.registry.shutdown().await.unwrap();
+    b.registry.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn revoked_original_credential_is_rejected_before_sdk_startup() {
+    use sha2::{Digest, Sha256};
+    let state = State::new().await;
+    let base = "https://original.example.invalid/v1";
+    let fingerprint = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&json!([base])).unwrap())
+    );
+    let revision = "a".repeat(32);
+    let scope = Binding::custom(fingerprint.clone(), Some(revision.clone())).unwrap();
+    state.ledger.record_created("child", &scope).unwrap();
+    let root = state.root.join("admin/codex-provider");
+    for (name, value) in [
+        ("settings.json".into(), json!({"connection_epoch":1})),
+        (
+            format!("credential-{revision}.json"),
+            json!({"base_url":base,"api_key":"synthetic-revoked-key","binding":fingerprint,"connection_epoch":0}),
+        ),
+    ] {
+        let path = root.join(name);
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let store = agentsdock_providers::codex::credentials::Store::new(state.ledger.clone());
+    assert_eq!(
+        state
+            .forks()
+            .recover_from_store("child", store, missing_sdk(&state.root))
+            .await
+            .unwrap_err()
+            .status,
+        409
+    );
+    assert!(state.ledger.is_pending("child"));
+    state.registry.shutdown().await.unwrap();
+}

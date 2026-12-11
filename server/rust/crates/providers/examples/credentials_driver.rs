@@ -1,0 +1,103 @@
+//! Test-only private-store reader. Raw secrets are never emitted.
+#[cfg(unix)]
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use agentsdock_lifecycle::ProcessOwnership;
+    use agentsdock_providers::codex::{
+        Config,
+        credentials::Store,
+        persistence::{Binding, ForkLedger},
+    };
+    use serde_json::{Value, json};
+    use std::{
+        collections::BTreeMap,
+        io::{self, BufRead},
+        path::Path,
+        sync::Arc,
+    };
+    let mut input = String::new();
+    io::stdin().lock().read_line(&mut input)?;
+    let input: Value = serde_json::from_str(&input)?;
+    let owner = Arc::new(ProcessOwnership::acquire(Path::new(
+        input["state"].as_str().ok_or("state")?,
+    ))?);
+    let store = Store::new(ForkLedger::open(owner)?);
+    let operations = input["operations"].as_array().ok_or("operations")?;
+    let mut results = vec![];
+    for op in operations {
+        let result: agentsdock_providers::codex::credentials::Result<Value> = (|| {
+            if op["op"] == "selection" {
+                return Ok(store
+                    .selection(op["revision"].as_str())?
+                    .map(|selected| selected.public())
+                    .unwrap_or(Value::Null));
+            }
+            let resolved = if op["op"] == "binding" {
+                store.for_binding(
+                    &Binding::parse(&op["binding"])
+                        .map_err(agentsdock_providers::codex::credentials::Error::from)?,
+                )?
+            } else {
+                store.for_thread(op["thread"].as_str().unwrap_or(""), op["explicit"] == true)?
+            };
+            let mut value = json!({"authority":resolved.authority().record(),"selection":resolved.selection().map(|selected|selected.public())});
+            if let Some(selected) = resolved.selection() {
+                value["native_config"] = selected.native_config();
+                value["debug"] = json!(format!("{selected:?}"));
+            }
+            let env = op["environment"]
+                .as_object()
+                .map(|map| {
+                    map.iter()
+                        .map(|(k, v)| (k.into(), v.as_str().unwrap_or("").into()))
+                        .collect()
+                })
+                .unwrap_or_else(BTreeMap::new);
+            let config = resolved.configure(Config::new(
+                "/nonexistent/codex".into(),
+                "/nonexistent".into(),
+                env,
+            ));
+            let key = "AGENTSDOCK_CODEX_PROVIDER_API_KEY";
+            value["environment_keys"] = json!(
+                config
+                    .environment
+                    .keys()
+                    .map(|key| key.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+            );
+            value["secret_matches"] = json!(op["expected_key"].as_str().is_some_and(|key| {
+                config
+                    .environment
+                    .get(std::ffi::OsStr::new("AGENTSDOCK_CODEX_PROVIDER_API_KEY"))
+                    .is_some_and(|value| value == key)
+            }));
+            value["redaction_registered"] = json!(
+                config
+                    .environment
+                    .get(std::ffi::OsStr::new(key))
+                    .is_none_or(|value| config
+                        .sensitive_values
+                        .iter()
+                        .any(|secret| value == secret.as_str()))
+            );
+            value["arguments"] = json!(
+                config
+                    .app_server_args
+                    .iter()
+                    .map(|value| value.to_string_lossy())
+                    .collect::<Vec<_>>()
+            );
+            Ok(value)
+        })();
+        results.push(match result {
+            Ok(value) => json!({"result":value}),
+            Err(error) => json!({"status":error.status,"error":error.message}),
+        });
+    }
+    println!("{}", json!(results));
+    Ok(())
+}
+#[cfg(not(unix))]
+fn main() {
+    panic!("Unix process ownership required");
+}

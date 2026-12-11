@@ -32,3 +32,7 @@ required-features = ["fixture-tools"]
 [[example]]
 name = "fork_ledger_driver"
 required-features = ["fixture-tools"]
+
+[[example]]
+name = "credentials_driver"
+required-features = ["fixture-tools"]

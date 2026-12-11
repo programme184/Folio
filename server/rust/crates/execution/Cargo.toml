@@ -19,3 +19,6 @@ fixture-tools = []
 [[example]]
 name = "codex_fork_driver"
 required-features = ["fixture-tools"]
+
+[dev-dependencies.sha2]
+version = "0.10.9"

@@ -24,6 +24,8 @@ starts once per `Client::start`; it is never silently replaced or replayed.
   port keeps filesystem effects off the pipe reader and Tokio workers.
 - `persistence`: exact provider-generation binding, descriptor-rooted legacy
   orphan ledger, ordered journal effects and roll-forward recovery.
+- `credentials`: private current/archived selection, connection-epoch revocation,
+  legacy binding verification and explicit secret-isolated SDK configuration.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never
@@ -145,9 +147,11 @@ must prove a committed non-staged session before clearing its fence. The
 `execution` crate now performs that durable session/scope verification under a
 registry effect barrier and prefers committed ownership in startup recovery.
 Its separate recovery SDK generation requires an explicitly supplied original
-scope/configuration; automatic archived-credential selection, full inherited-goal
-admission, busy/subagent-overlap authority and supported older SDK/path policies
-remain pending. Missing legacy orphan bindings cannot
+scope/configuration. Its lazy store resolver now verifies archived credentials
+and canonical/legacy hashes after the ownership check, then owns a separate
+configured SDK through retirement. Settings writes/live reconfiguration, full
+inherited-goal admission, shared-runtime legacy-alias handling, busy/subagent
+authority and supported older SDK/path policies remain pending. Missing legacy orphan bindings cannot
 be guessed as the normal account for deletion. Scope matching is currently
 exact; verified legacy binding aliases and credential selection still belong to
 the pending application cutover. Canonical-path errors fail closed.
@@ -171,3 +175,13 @@ an isolated real CLI generation. It completes a native turn with the loopback
 model stub, joins cancellation/deletion, and verifies that an uncommitted receipt
 retains its binding/fence across process restart while parent history bytes stay
 unchanged. Native application-session adoption is deliberately unaccepted.
+
+`credentials_driver` is a fixture-only secret-free reader/configuration surface.
+Differentials compare private-store selection, epochs/verified restoration,
+legacy retention, endpoint normalization and secret isolation with the maintained
+Python store. `manual_native_codex_credentials.py` uses two local model stubs:
+the actual CLI routes an old thread's turns to its original endpoint/key before
+and after replacing settings, while the replacement receives no model requests.
+Store-backed recovery from the current profile retires an old orphan; Forget
+rejects a later cleanup and retains its ledger reference. See the credentials
+README for the pending settings, manager and application gates.

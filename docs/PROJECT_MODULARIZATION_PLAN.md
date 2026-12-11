@@ -197,9 +197,18 @@ generation retires unowned threads; exact native absence also reconciles an SDK
 delete followed by a local-ack process exit. Real CLI/model-stub tests cover these
 boundaries, not full fork policy, desktop content or credential selection.
 
-Next migrate verified original-credential selection and the remaining provider
-helpers, full inherited-goal/policy admission, event publication and public API
-assembly; replace startup-wide exclusion where live per-thread concurrency needs
+Native `providers/codex/credentials` now reads the existing private store and
+selects immutable revisions, enforces connection epochs/verified exact identity,
+normalizes endpoints under the maintained policy and checks canonical/legacy
+hashes. Secret-free projections and explicit SDK overrides isolate custom keys
+from normal credentials/proxies. The execution resolver selects lazily after the
+committed ownership check and owns the recovery SDK through completion. Actual
+CLI turns with two loopback stubs retain original endpoint/key routing after
+settings replacement; store-backed orphan cleanup and revoked-reference retention
+also passed. Native settings mutation and live reconfiguration are still pending.
+
+Next migrate provider settings retention/save/reset and remaining helpers, full
+inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,
 then separately accept real Codex content/interrupt behavior and Claude parity.
 The SDK exemption gates and all remaining public API/storage/workspace/job/

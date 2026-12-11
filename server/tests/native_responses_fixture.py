@@ -13,7 +13,7 @@ KEY = "native-protocol-fixture"
 
 
 class ResponsesFixture:
-    def __init__(self):
+    def __init__(self, *, key=KEY):
         self.requests = []
         owner = self
 
@@ -22,7 +22,7 @@ class ResponsesFixture:
                 pass
 
             def do_POST(self):
-                if self.path != "/v1/responses" or self.headers.get("Authorization") != "Bearer " + KEY:
+                if self.path != "/v1/responses" or self.headers.get("Authorization") != "Bearer " + key:
                     self.send_error(403)
                     return
                 length = int(self.headers.get("Content-Length", "0"))

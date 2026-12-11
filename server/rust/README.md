@@ -606,6 +606,8 @@ fsync their baseline and queue mutations through the external effect while reads
 remain available; admitted work survives caller cancellation. Native startup
 reconciles captured references against active/parked owned sessions. An explicit
 separate recovery SDK generation can retire unowned startup forks under a bound
-scope. Automatic original-credential selection, complete fork policy/goal
-admission, public APIs and client/provider cutover remain pending. See the
+scope. Its lazy resolver now selects the original credential revision or verified
+legacy endpoint binding from the existing private store. Native settings writes,
+live reconfiguration, complete fork policy/goal admission, public APIs and
+client/provider cutover remain pending. See the
 execution/provider READMEs for the remaining gates.

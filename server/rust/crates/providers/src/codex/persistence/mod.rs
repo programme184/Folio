@@ -125,6 +125,14 @@ impl ForkLedger {
         open.insert(path, Arc::downgrade(&store));
         Ok(store)
     }
+    pub(crate) fn provider_store<T, E: From<io::Error>>(
+        &self,
+        effect: impl FnOnce(&Directory) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _writer = self.writer.lock().expect("native provider writer");
+        self.healthy()?;
+        effect(&self.bindings)
+    }
     pub fn state_directory(&self) -> &std::path::Path {
         self.owner.state_directory()
     }

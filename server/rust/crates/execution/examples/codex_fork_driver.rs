@@ -55,10 +55,24 @@ mod fixture {
             .map(Binding::parse)
             .transpose()?
             .unwrap_or_else(Binding::normal);
-        let client = Client::start(config(&setup)?).await?;
+        let credentials = agentsdock_providers::codex::credentials::Store::new(ledger.clone());
+        let client_config = if setup["credentials"] == true {
+            credentials.for_binding(&scope)?.configure(config(&setup)?)
+        } else {
+            config(&setup)?
+        };
+        let client = Client::start(client_config).await?;
         let runtime = Runtime::attach(
             client,
             Options {
+                protected_environment_keys: if setup["credentials"] == true {
+                    agentsdock_providers::codex::credentials::PROTECTED_ENVIRONMENT_KEYS
+                        .iter()
+                        .map(|key| (*key).into())
+                        .collect()
+                } else {
+                    vec![]
+                },
                 fork_persistence: Some(Arc::new(RuntimePersistence::new(
                     ledger.clone(),
                     scope.clone(),
@@ -75,12 +89,23 @@ mod fixture {
             }
             let result: std::result::Result<Value, Error> = async {
                 Ok(match op["op"].as_str().unwrap_or("") {
-                    "start" => json!(
-                        runtime
+                    "start" => {
+                        let id = runtime
                             .start_thread(op["params"].clone())
                             .await
-                            .map_err(sdk)?
-                    ),
+                            .map_err(sdk)?;
+                        if setup["credentials"] == true {
+                            ledger.record_created(&id, &scope).map_err(|_| Error {
+                                status: 503,
+                                message: "fixture source binding".into(),
+                            })?;
+                            ledger.resolve(&id, &scope).map_err(|_| Error {
+                                status: 503,
+                                message: "fixture source binding acknowledgement".into(),
+                            })?;
+                        }
+                        json!(id)
+                    }
                     "turn" => {
                         let turn = runtime
                             .begin_turn(
@@ -114,6 +139,12 @@ mod fixture {
                             .map_err(|error| sdk(error.cause))?
                     ),
                     "read" => runtime.read_thread(thread, true).await.map_err(sdk)?,
+                    "resume" => json!(
+                        runtime
+                            .resume_thread(thread, op["params"].clone())
+                            .await
+                            .map_err(sdk)?
+                    ),
                     // Fault fixture: remote effect without its local ack.
                     "delete_before_ack" => {
                         runtime
@@ -152,6 +183,19 @@ mod fixture {
                             .await?
                     ),
                     "preserve" => json!(forks.preserve_owned(thread).await?),
+                    "recover_from_store" => json!(format!(
+                        "{:?}",
+                        forks
+                            .recover_from_store(
+                                thread,
+                                credentials.clone(),
+                                config(&setup).map_err(|_| Error {
+                                    status: 500,
+                                    message: "fixture config".into()
+                                })?
+                            )
+                            .await?
+                    )),
                     "recover" => {
                         let binding = op
                             .get("binding")
