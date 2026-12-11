@@ -27,6 +27,7 @@ export interface IdeBridgeHandle {
 }
 
 const bridges = new Map<string, IdeBridgeHandle>()
+const bridgeServices = new WeakMap<IdeBridgeHandle, AppService>()
 
 /** A Code OSS window keeps one workspace root while its chat selection changes. */
 export function ideProjectSessions(sessions: Session[], root: string): Session[] {
@@ -94,7 +95,7 @@ export function ideReviewPatches(source: string, selectedPath?: string, cwd?: st
 }
 
 /** A single-session local bridge; no AgentsServer credential enters Code OSS. */
-export async function startIdeBridge(service: AppService, session: Session): Promise<IdeBridgeHandle> {
+export async function startIdeBridge(service: AppService, session: Session, onClose?: () => void): Promise<IdeBridgeHandle> {
   const scope = service.teamHubServerScope()
   const configured = normalizeProjectWorkspaces(service.scopedPreference(scope, PROJECT_WORKSPACES_PREFERENCE_KEY, {}))[session.folder || '']?.directories
   const directories = configured?.length ? configured : [session.cwd!].filter(Boolean)
@@ -106,7 +107,7 @@ export async function startIdeBridge(service: AppService, session: Session): Pro
   }
   const key = `${scope.profileId}:${session.id}`
   const existing = bridges.get(key)
-  if (existing?.profileGeneration === scope.profileGeneration) return { ...existing, reused: true }
+  if (existing?.profileGeneration === scope.profileGeneration && bridgeServices.get(existing) === service) return { ...existing, reused: true }
   existing?.close()
   const secret = randomBytes(32).toString('hex')
   const address = process.platform === 'win32'
@@ -653,8 +654,10 @@ export async function startIdeBridge(service: AppService, session: Session): Pro
     server.close()
     if (process.platform !== 'win32') void unlink(address).catch(() => undefined)
     if (bridges.get(key) === handle) bridges.delete(key)
+    onClose?.()
   } }
   bridges.set(key, handle)
+  bridgeServices.set(handle, service)
   stopScopeWatch = service.observeIdeEvents(name => { if (name === 'server:profiles' && !valid()) handle.close() })
   app.once('before-quit', handle.close)
   return handle

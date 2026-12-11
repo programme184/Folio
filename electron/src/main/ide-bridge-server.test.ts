@@ -119,3 +119,46 @@ it('does not let an unrelated malformed structured patch block the clicked file'
   const source = '*** Update File: /project/broken.ts\n@@ -1,2 +1,2 @@\n-old\n+new\n\n*** Update File: /project/good.ts\n@@ -1 +1 @@\n-a\n+b\n'
   expect(ideReviewPatches(source, 'good.ts', '/project')).toHaveLength(1)
 })
+
+it('keeps an opened IDE socket attached to its own service when the desktop switches profiles', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'folio-ide-profile-'))
+  vi.mocked(app.getPath).mockReturnValue(directory)
+  const session: Session = { id: 'chat-a', title: 'A', backend: 'codex', cwd: '/project' }
+  let desktopProfile = 'a'
+  let observer: ((name: string, payload: object) => void) | undefined
+  const ideService = {
+    teamHubServerScope: () => ({ profileId: 'a', profileGeneration: 1 }),
+    matchesProfileScope: () => true,
+    observeIdeEvents: (listener: (name: string, payload: object) => void) => { observer = listener; return () => { observer = undefined } },
+    scopedPreference: () => ({}),
+    listSessions: async () => [session],
+    ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
+    ideRendererContext: () => ({})
+  }
+  const { startIdeBridge } = await import('./ide-bridge-server')
+  const bridge = await startIdeBridge(ideService as never, session)
+  const socket = connect(bridge.address)
+  let input = ''
+  const responses = new Map<number, (value: any) => void>()
+  socket.on('data', chunk => {
+    input += chunk.toString()
+    for (let end; (end = input.indexOf('\n')) >= 0;) {
+      const packet = JSON.parse(input.slice(0, end)); input = input.slice(end + 1)
+      responses.get(packet.id)?.(packet); responses.delete(packet.id)
+    }
+  })
+  let serial = 0
+  const request = (op: string, secret?: string) => new Promise<any>(resolve => {
+    const id = ++serial; responses.set(id, resolve)
+    socket.write(JSON.stringify({ id, op, secret }) + '\n')
+  })
+  try {
+    expect((await request('hello', bridge.secret)).ok).toBe(true)
+    expect((await request('context')).result.session.id).toBe('chat-a')
+    desktopProfile = 'b'
+    observer?.('server:profiles', {})
+    expect(desktopProfile).toBe('b')
+    expect((await request('context')).result.session.id).toBe('chat-a')
+    expect(socket.destroyed).toBe(false)
+  } finally { socket.destroy(); bridge.close(); await rm(directory, { recursive: true, force: true }) }
+})

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { cp, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
-import type { AppService } from './service'
+import { AppService } from './service'
 import { startIdeBridge } from './ide-bridge-server'
 import {
   chromeSandboxHelperReady,
@@ -133,7 +133,29 @@ export async function openSessionIde(service: AppService, sessionId: string): Pr
   if (!executable) return false
   if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) throw new Error('The selected server changed. Open the IDE from the current chat again.')
   const extensionSource = bundledExtensionSource()
-  const bridge = await startIdeBridge(service, session)
+  // Code OSS keeps using its opened server while the desktop selects another.
+  // An embedded service has an independent client, subscriptions and generation.
+  const ideService = new AppService({
+    settings: service.settings, cache: service.cache, initialProfileId: scope.profileId,
+    embeddedPane: true, localServerDiscovery: async () => []
+  })
+  let bridge: Awaited<ReturnType<typeof startIdeBridge>>
+  let stopWatching: (() => void) | undefined
+  try {
+    ideService.start()
+    const initial = await ideService.bootstrap()
+    await ideService.refreshServer(scope.profileId, initial.profileGeneration)
+    if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) throw new Error('The selected server changed. Open the IDE from the current chat again.')
+    bridge = await startIdeBridge(ideService, session, () => { stopWatching?.(); ideService.stop() })
+  } catch (error) { ideService.stop(); throw error }
+  const initialRevision = service.settings.connectionRevision(scope.profileId)
+  const initialIdentity = service.settings.getProfile(scope.profileId)?.serverIdentity
+  stopWatching = service.observeIdeEvents(name => {
+    if (name !== 'server:profiles') return
+    if (!service.settings.getProfile(scope.profileId)
+      || service.settings.connectionRevision(scope.profileId) !== initialRevision
+      || service.settings.getProfile(scope.profileId)?.serverIdentity !== initialIdentity) bridge.close()
+  })
   let launched = false
   try {
     const root = join(app.getPath('userData'), 'code-oss', bridge.profileId, session.id, bridge.instanceId)

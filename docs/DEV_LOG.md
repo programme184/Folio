@@ -14571,3 +14571,23 @@ Availability: source only.
 The full service suite retained two Codex runtime-catalog expectation failures in
 unrelated server-profile tests; the forwarding-focused regressions pass. Live
 IDE and AgentsServer acceptance is still required before release.
+
+### IDE bridge remains on its opened server during desktop server selection
+
+The IDE now gets an embedded AppService pinned to the server profile from which
+it was opened. Its authenticated local bridge, chat requests, event subscriptions
+and filesystem requests stay on that server while the main window selects
+another. Removing the profile or changing its trusted identity or connection
+revision closes the bridge. The prior port-forward ownership change remains in
+place for forwarded local addresses.
+
+Verification: in an isolated native Electron app, opened Code OSS through the
+IDE button against an isolated AgentsServer, switched the desktop to a second
+isolated AgentsServer, and observed the original project chat still rendered
+without a disconnect message. The Code OSS socket stayed established, and
+independent authenticated bridge context and project-directory requests returned
+from the original server while the second was selected. Switched back and then
+away again. No real provider turn, server restart, or network outage was tested.
+Focused bridge and forwarding regressions, TypeScript check and production
+compilation were run. Availability: source and isolated local build only; no
+server deployment or release.
