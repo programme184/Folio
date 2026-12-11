@@ -15394,3 +15394,63 @@ Codex/Claude parity, public API cutover and the whole migration remain active,
 with native client readiness false. Availability is development source/local test
 packages only; no signed pins, release or deployment changed. No whole-service
 performance claim follows from this persistence component.
+
+### Native fork application handoff and startup ownership (development source)
+
+The new `execution` crate separates Codex application adoption, startup recovery
+and SDK retirement from provider transport and session domain/storage. Adoption
+requires a named, durable, non-staged session referencing the child and matching
+its exact provider binding/revision. Transferring an SDK receipt alone never
+resolves the orphan ledger. Startup recovery only consumes the captured startup
+set and preserves committed active/parked ownership, including legacy owned
+threads without a binding file. A separate, explicitly scoped recovery SDK
+process retires unowned references; missing/wrong scope and SDK failures keep
+recovery state intact. Original-credential selection is still an application
+integration gate, not implicitly replaced by the current endpoint.
+
+The registry now owns committed external effects: publish/fsync a real baseline,
+including loaded revision zero, then queue mutations until the effect completes.
+Immutable snapshots stay readable; cancelling an admitted caller does not cancel
+the effect. Baseline publication failure prevents the external effect and leaves
+retry possible. Store identities must share the same process-owned resolved root.
+Startup ownership reconciliation shares one durable baseline and scans session
+rows once. The native daemon performs that pass before listening and follows the
+maintained current/legacy backend-setting precedence and Claude default.
+
+A verified native 0.177.1 exact missing-rollout response reconciles an SDK delete
+followed by a process exit before local acknowledgement. Other rejections,
+permissions/transport errors and unknown absence shapes never imply retirement.
+A positive delete is remembered within the recovery generation so a local-ack
+retry does not repeat it. Older SDK absence contracts remain acceptance work.
+
+Verification on the development branch/native crates 0.1.0: eight application
+coordinator tests, three committed-effect regressions, native reference/default
+and exact-absence checks passed, as did the full Rust workspace, warning-free
+all-target/all-feature Clippy, formatting and optimized executable builds.
+Python 3.12 passed 26 focused process/guard checks and 16 registry/cleanup/package
+checks; Python 3.13 passed 19 focused checks. Tests crossed real pipes and the
+independent daemon's authenticated HTTP boundary. The current-source archive was
+checked, its fresh-target ABI3 wheel built, and 12 installed-wheel model/guard
+checks passed. Pinned license texts and the 265-route inventory are unchanged.
+CI includes the new application-driver checks; remote/macOS CI is not claimed.
+
+The actual isolated Codex 0.177.1 CLI completed a native turn through a loopback
+Responses model stub. The application service rejected missing/staged owners,
+accepted a durable final owner, and retained native child history across restart.
+An exit after session commit but before ledger acknowledgement preserved owned
+history; an unowned startup fork was retired, a wrong recovery scope rejected,
+and an SDK-delete-before-local-ack exit reconciled by a new recovery process.
+Other owned histories remained readable and parent history bytes stayed unchanged.
+All owned processes stopped. This is real SDK/registry/application-service
+acceptance with a model stub, not desktop/public API, live model or Codex/Claude
+content parity. Complete inherited-goal/policy preparation and automatic verified
+credential selection were not exercised and remain pending.
+
+The supported host still uses its Python provider manager. Live per-thread
+admission/concurrency, metadata batch performance, event/API assembly, signed
+upgrade/rollback and the remaining server migration are still active. The current
+registry-wide barrier is scoped to startup/recovery and durable handoffs, not
+accepted as the final live concurrency design. Client readiness remains false.
+Availability is development source/local test packages only; no active user app,
+deployed service, release, signing pins or installation was changed. No whole-
+service speedup is claimed from this component.

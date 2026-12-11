@@ -45,12 +45,16 @@ impl Pending {
     }
 }
 enum Work {
+    Effect(Result<Value>),
     Cleanup(Result<Value>),
     Snapshot(Result<()>),
     Transaction(Outcome),
     Recovery(Result<Records>),
 }
 enum Kind {
+    Effect {
+        reply: Reply,
+    },
     Cleanup {
         reply: Reply,
     },
@@ -150,7 +154,8 @@ fn reject(message: Message, error: Error) {
         Message::Snapshot(reply) => {
             let _ = reply.send(Err(error));
         }
-        Message::Apply { reply, .. }
+        Message::Effect { reply, .. }
+        | Message::Apply { reply, .. }
         | Message::Transaction { reply, .. }
         | Message::Flush { reply, .. }
         | Message::Recover(reply)
@@ -219,7 +224,10 @@ pub(super) async fn run(
         let front_exclusive = queued.front().is_some_and(|m| {
             matches!(
                 m,
-                Message::Transaction { .. } | Message::Recover(_) | Message::Cleanup(_)
+                Message::Transaction { .. }
+                    | Message::Recover(_)
+                    | Message::Cleanup(_)
+                    | Message::Effect { .. }
             )
         });
         let replay = !queued.is_empty()
@@ -304,6 +312,10 @@ pub(super) async fn run(
                         };
                         let _ = reply.send(result);
                     }
+                    Kind::Effect {reply} => {
+                        let result=match outcome {Ok(Work::Effect(result))=>result,Err(_)=>Err(Error::storage("committed application effect stopped; external recovery may be required")),_=>Err(Error::storage("invalid committed effect result"))};
+                        let _=reply.send(result.map(|value|Receipt {revision,value}));
+                    }
                     Kind::Cleanup {reply} => {
                         let result=match outcome {Ok(Work::Cleanup(result))=>result,Err(error)=>Err(Error::storage(format!("session cleanup failed: {error}"))),_=>Err(Error::storage("invalid cleanup result"))};
                         let _=reply.send(result.map(|value|Receipt {revision,value}));
@@ -387,7 +399,7 @@ pub(super) async fn run(
                 if matches!(message, Message::Shutdown(_)) {
                     stop_admission = true;
                 }
-                let is_barrier = matches!(message, Message::Transaction { .. } | Message::Recover(_) | Message::Cleanup(_));
+                let is_barrier = matches!(message, Message::Transaction { .. } | Message::Recover(_) | Message::Cleanup(_) | Message::Effect {..});
                 if exclusive
                     || (!from_queue && !queued.is_empty())
                     || (is_barrier && (flight.is_some() || pending.is_some()))
@@ -507,6 +519,24 @@ pub(super) async fn run(
                                 });
                             }
                         }
+                    }
+                    Message::Effect {effect,baseline_attempted,reply} => {
+                        if recovery.is_some() {let _=reply.send(Err(recovery_error()));continue;}
+                        if !baseline_attempted {
+                            // Even revision zero loaded from a legacy file must
+                            // cross a real durable publication before an SDK
+                            // delete or external-ledger acknowledgement.
+                            let batch=pending.get_or_insert_with(Pending::new);
+                            batch.force=true;batch.durable=true;
+                            defer(&mut queued,Message::Effect {effect,baseline_attempted:true,reply},true);
+                            continue;
+                        }
+                        if last_error.is_some() || revision>durable_revision {
+                            let _=reply.send(Err(last_error.clone().unwrap_or_else(||Error::storage("prior session snapshot is not durable"))));continue;
+                        }
+                        if let Err(error)=sink.validate() {let _=reply.send(Err(error));continue;}
+                        let snapshot=Snapshot {records:records.clone(),revision,persisted_revision:persisted,durable_revision,writes,last_write_failed:false,recovery_required:false,pending_cleanup:sink.reserved().len()};
+                        flight=Some(Flight {task:tokio::spawn(async move {Work::Effect(effect(snapshot).await)}),kind:Kind::Effect {reply}});
                     }
                     Message::Cleanup(reply) => {
                         if recovery.is_some() {let _=reply.send(Err(recovery_error()));continue;}

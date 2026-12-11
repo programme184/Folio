@@ -1,0 +1,21 @@
+[package]
+name = "agentsdock-execution"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+agentsdock-sessions = { path = "../sessions" }
+agentsdock-providers = { path = "../providers" }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "macros"] }
+
+[dev-dependencies]
+agentsdock-lifecycle = { path = "../lifecycle" }
+
+[features]
+fixture-tools = []
+
+[[example]]
+name = "codex_fork_driver"
+required-features = ["fixture-tools"]

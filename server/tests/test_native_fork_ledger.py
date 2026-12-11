@@ -190,3 +190,37 @@ class NativeForkLedgerTests(unittest.TestCase):
         self.assertEqual(failed.stdout, '')
         self.assertEqual((self.admin / MARKER).read_bytes(), marker)
         self.assertEqual(json.loads(self.binding_path().read_text()), NORMAL)
+
+    @unittest.skipUnless(os.environ.get('AGENTSDOCK_NATIVE_SERVER_BIN'), 'native daemon not built')
+    def test_daemon_preserves_only_nonstaged_active_or_parked_ownership_with_legacy_backend_defaults(self):
+        cases = [
+            ({'backend':'claude','codex_thread_id':'child'}, {}, True),
+            ({'backend':'codex','session_id':'child'}, {}, True),
+            ({'session_id':'child'}, {'AGENTSDOCK_BACKEND':'CODEX'}, True),
+            ({'session_id':'child'}, {'ZENITHBOT_BACKEND':'codex'}, True),
+            ({'session_id':'child'}, {}, False),
+            ({'session_id':'child'}, {'AGENTSDOCK_BACKEND':'','ZENITHBOT_BACKEND':'codex'}, False),
+            ({'backend':'codex','session_id':'child','_fork_initializing':True}, {}, False),
+        ]
+        for index,(row,environment,preserved) in enumerate(cases):
+            with self.subTest(index=index):
+                thread=f'child-{index}'
+                row={key:thread if value=='child' else value for key,value in row.items()}
+                self.assertTrue(self.call('create',thread=thread,binding=NORMAL)['result'])
+                if index==0:
+                    self.binding_path(thread).unlink()  # old ledger may lack binding
+                self.write(self.root/'sessions.json',{'chat':{'id':'chat',**row,'future':{'v':2**110}}})
+                process=subprocess.Popen([os.environ['AGENTSDOCK_NATIVE_SERVER_BIN'],'serve','--state-dir',str(self.root),'--port','0'],
+                                         env={'PATH':'/nonexistent','AGENTSDOCK_AGENT_TOKEN':'disposable-ownership-secret',**environment},
+                                         text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                try:
+                    self.assertTrue(select.select([process.stdout],[],[],10)[0])
+                    event=json.loads(process.stdout.readline());self.assertFalse(event['client_api_ready'])
+                    pending=json.loads((self.admin/LEDGER).read_text())['thread_ids']
+                    self.assertEqual(thread not in pending,preserved)
+                    snapshot=json.loads((self.root/'sessions.json').read_text())
+                    self.assertEqual(snapshot['chat']['future'],{'v':2**110})
+                finally:
+                    if process.poll() is None:process.terminate()
+                    process.communicate(timeout=15)
+                self.assertEqual(process.returncode,0)

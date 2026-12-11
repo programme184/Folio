@@ -18,3 +18,4 @@ serde_json = "1"
 agentsdock-sessions = { path = "../sessions" }
 
 agentsdock-providers = { path = "../providers" }
+agentsdock-execution = { path = "../execution" }

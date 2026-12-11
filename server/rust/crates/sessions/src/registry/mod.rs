@@ -4,6 +4,8 @@
 //! filesystem write. Immutable snapshots remain readable during publication;
 //! the single writer prevents an older snapshot landing after a newer one.
 mod claim;
+mod effect;
+pub use effect::{CommittedEffect, EffectFuture};
 mod command;
 mod disk;
 #[cfg(feature = "fixture-tools")]
@@ -139,6 +141,11 @@ pub struct Receipt {
 }
 type Reply = oneshot::Sender<Result<Receipt>>;
 enum Message {
+    Effect {
+        effect: CommittedEffect,
+        baseline_attempted: bool,
+        reply: Reply,
+    },
     Cleanup(Reply),
     Snapshot(oneshot::Sender<Result<Snapshot>>),
     Transaction {
@@ -163,6 +170,7 @@ enum Message {
 #[derive(Clone)]
 pub struct Registry {
     sender: mpsc::Sender<Message>,
+    state: Option<Arc<std::path::PathBuf>>,
 }
 impl Registry {
     /// The caller must retain both process fences before opening application
@@ -177,7 +185,8 @@ impl Registry {
         ownership
             .validate()
             .map_err(|e| Error::ownership(e.to_string()))?;
-        let path = ownership.state_directory().join("sessions.json");
+        let state = Arc::new(ownership.state_directory().to_owned());
+        let path = state.join("sessions.json");
         let claim = claim::Claim::acquire(ownership.state_directory())?;
         let (disk, records) = tokio::task::spawn_blocking(move || {
             let disk = claim::ClaimedDisk {
@@ -189,12 +198,22 @@ impl Registry {
         })
         .await
         .map_err(|e| Error::storage(e.to_string()))??;
-        Ok(Self::start(records, Arc::new(disk), config))
+        let mut registry = Self::start(records, Arc::new(disk), config);
+        registry.state = Some(state);
+        Ok(registry)
     }
     fn start(records: Records, sink: Arc<dyn disk::Sink>, config: Config) -> Self {
         let (sender, receiver) = mpsc::channel(256);
         tokio::spawn(worker::run(records, sink, config, receiver));
-        Self { sender }
+        Self {
+            sender,
+            state: None,
+        }
+    }
+    /// A real owned store's resolved root; fixture sinks have no filesystem
+    /// identity and cannot authorize application effects across stores.
+    pub fn state_directory(&self) -> Option<&std::path::Path> {
+        self.state.as_deref().map(|path| path.as_path())
     }
     pub async fn snapshot(&self) -> Result<Snapshot> {
         let (send, receive) = oneshot::channel();
@@ -234,6 +253,22 @@ impl Registry {
             .send(Message::Transaction {
                 command,
                 expected,
+                baseline_attempted: false,
+                reply,
+            })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    /// Application effects run against an fsynced snapshot while mutations
+    /// queue behind the effect. Reads remain available. After admission, caller
+    /// cancellation does not cancel the effect. The callback must not await a
+    /// mutation/flush/shutdown on this same registry (that would deadlock).
+    pub async fn committed_effect(&self, effect: CommittedEffect) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Effect {
+                effect,
                 baseline_attempted: false,
                 reply,
             })
@@ -285,3 +320,6 @@ impl Registry {
 mod outbox_tests;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod effect_tests;

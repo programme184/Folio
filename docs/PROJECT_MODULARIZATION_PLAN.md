@@ -184,11 +184,23 @@ startup recovers metadata before listening; the maintained Python source refuses
 unresolved native provider transactions without a wheel. Receipt transfer leaves
 the durable fence intact until the application verifies its committed session.
 Real CLI/model-stub checks additionally cover joined cleanup and a pending fence
-across restart, without accepting native application-session adoption.
+across restart; the application layer below now covers the local session
+handoff boundary.
 
-Next migrate the durable session-adoption/startup SDK recovery coordinator and
-remaining provider helpers, connection/credential and permission selection,
-event publication and application admission,
+The `execution` crate now verifies a durable non-staged session and exact scope
+before acknowledging the external fork ledger. Registry committed effects publish
+an fsynced baseline and queue mutations through external effects while keeping
+immutable reads available; caller cancellation does not release an admitted
+effect. Startup reconciliation preserves active/parked committed ownership and
+only consumes the captured startup set. A separate explicitly scoped SDK recovery
+generation retires unowned threads; exact native absence also reconciles an SDK
+delete followed by a local-ack process exit. Real CLI/model-stub tests cover these
+boundaries, not full fork policy, desktop content or credential selection.
+
+Next migrate verified original-credential selection and the remaining provider
+helpers, full inherited-goal/policy admission, event publication and public API
+assembly; replace startup-wide exclusion where live per-thread concurrency needs
+it and complete batching/performance acceptance before cutover,
 then separately accept real Codex content/interrupt behavior and Claude parity.
 The SDK exemption gates and all remaining public API/storage/workspace/job/
 Team Hub/update requirements retain their original scope; overall status remains

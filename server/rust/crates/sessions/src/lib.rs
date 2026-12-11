@@ -7,6 +7,7 @@ pub mod policy;
 pub mod projection;
 pub mod read_state;
 pub mod recovery;
+pub mod references;
 pub mod registry;
 pub mod scalar;
 pub mod title;

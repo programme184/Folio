@@ -1,0 +1,126 @@
+use super::tests::{Root, insert, long_window};
+use super::*;
+use serde_json::json;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[tokio::test]
+async fn effect_fsyncs_a_baseline_and_keeps_reads_available_while_mutations_queue() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(insert("old"), None, SaveMode::Deferred)
+        .await
+        .unwrap();
+    let (entered, entry) = oneshot::channel();
+    let (release, gate) = oneshot::channel();
+    let worker = registry.clone();
+    let effect = tokio::spawn(async move {
+        worker
+            .committed_effect(Box::new(move |snapshot| {
+                Box::pin(async move {
+                    assert_eq!(snapshot.revision, snapshot.durable_revision);
+                    assert!(snapshot.writes > 0);
+                    entered.send(()).unwrap();
+                    gate.await.unwrap();
+                    assert!(!snapshot.records.contains_key("new"));
+                    Ok(json!("finished"))
+                })
+            }))
+            .await
+    });
+    entry.await.unwrap();
+    let writer = registry.clone();
+    let mut mutation =
+        tokio::spawn(async move { writer.apply(insert("new"), None, SaveMode::Durable).await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut mutation)
+            .await
+            .is_err()
+    );
+    assert!(
+        !registry
+            .snapshot()
+            .await
+            .unwrap()
+            .records
+            .contains_key("new")
+    );
+    // After admission, dropping the caller cannot release exclusive ownership.
+    effect.abort();
+    assert!(effect.await.unwrap_err().is_cancelled());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut mutation)
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    mutation.await.unwrap().unwrap();
+    assert!(
+        registry
+            .snapshot()
+            .await
+            .unwrap()
+            .records
+            .contains_key("new")
+    );
+    registry.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn failed_baseline_never_runs_external_effect_and_can_be_retried() {
+    // A real disk namespace replacement rejects publication under the retained
+    // owner, without filling disks or altering an installed service.
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    registry
+        .apply(insert("old"), None, SaveMode::Deferred)
+        .await
+        .unwrap();
+    let file = root.0.join("sessions.json");
+    std::fs::create_dir(&file).unwrap();
+    let called = Arc::new(AtomicBool::new(false));
+    let flag = called.clone();
+    assert!(
+        registry
+            .committed_effect(Box::new(move |_| Box::pin(async move {
+                flag.store(true, Ordering::Release);
+                Ok(json!(null))
+            })))
+            .await
+            .is_err()
+    );
+    assert!(!called.load(Ordering::Acquire));
+    std::fs::remove_dir(&file).unwrap();
+    assert_eq!(
+        registry
+            .committed_effect(Box::new(move |_| Box::pin(async move {
+                called.store(true, Ordering::Release);
+                Ok(json!(true))
+            })))
+            .await
+            .unwrap()
+            .value,
+        true
+    );
+    registry.shutdown().await.unwrap();
+}
+#[tokio::test]
+async fn loaded_revision_zero_crosses_real_fsync_and_failed_effect_does_not_poison_registry() {
+    let root = Root::new();
+    std::fs::write(root.0.join("sessions.json"), b"{}").unwrap();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    assert_eq!(registry.snapshot().await.unwrap().writes, 0);
+    let error = registry
+        .committed_effect(Box::new(|snapshot| {
+            Box::pin(async move {
+                assert!(snapshot.writes > 0);
+                Err(Error::storage("fixture external failure"))
+            })
+        }))
+        .await
+        .unwrap_err();
+    assert!(error.message.contains("external failure"));
+    registry
+        .apply(insert("next"), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    registry.shutdown().await.unwrap();
+}

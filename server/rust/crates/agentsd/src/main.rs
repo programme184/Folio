@@ -23,7 +23,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     // Complete metadata recovery before accepting requests or exposing any
     // provider manager. This does not authorize SDK deletion of old orphans.
     #[cfg(unix)]
-    let _fork_ledger = {
+    let fork_ledger = {
         let owner = ownership.clone();
         tokio::task::spawn_blocking(move || {
             agentsdock_providers::codex::persistence::ForkLedger::open(owner)
@@ -36,6 +36,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
     )
     .await?;
     sessions.drain_cleanup().await?;
+    #[cfg(unix)]
+    let forks = agentsdock_execution::codex::Forks::capture(
+        sessions.clone(),
+        fork_ledger,
+        options.default_backend,
+    )?;
+    #[cfg(unix)]
+    forks.preserve_startup_owned().await?;
     let listener = tokio::net::TcpListener::bind(options.address).await?;
     let address = listener.local_addr()?;
     let app = agentsdock_api::router(Arc::new(ServiceState {

@@ -141,10 +141,13 @@ with either storage flag, without requiring the wheel. Legacy signed installers
 still need the upgrade/rollback bridge; this source guard does not retrofit them.
 
 Receipt adoption alone **does not resolve** a durable orphan. The application
-must prove a committed non-staged session before clearing its fence; that native
-application coordinator, startup SDK retirement with archived credentials,
-inherited-goal reconciliation, busy/subagent-overlap authority and supported
-older SDK/path policies remain pending. Missing legacy orphan bindings cannot
+must prove a committed non-staged session before clearing its fence. The
+`execution` crate now performs that durable session/scope verification under a
+registry effect barrier and prefers committed ownership in startup recovery.
+Its separate recovery SDK generation requires an explicitly supplied original
+scope/configuration; automatic archived-credential selection, full inherited-goal
+admission, busy/subagent-overlap authority and supported older SDK/path policies
+remain pending. Missing legacy orphan bindings cannot
 be guessed as the normal account for deletion. Scope matching is currently
 exact; verified legacy binding aliases and credential selection still belong to
 the pending application cutover. Canonical-path errors fail closed.

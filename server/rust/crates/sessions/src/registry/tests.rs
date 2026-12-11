@@ -36,12 +36,12 @@ impl Drop for Root {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn insert(id: &str) -> Command {
+pub(super) fn insert(id: &str) -> Command {
     Command::InsertPrepared(
         json!({"id":id,"title":"New chat","backend":"codex","latest_agent_event_seq":7,"private":{"$serde_json::private::Number":"123"}}),
     )
 }
-fn long_window() -> Config {
+pub(super) fn long_window() -> Config {
     Config {
         debounce: Duration::from_secs(60),
         max_latency: Duration::from_secs(120),

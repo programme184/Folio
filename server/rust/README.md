@@ -6,7 +6,8 @@
 | --- | --- | --- |
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
-| `providers` | Codex stdio plus native thread/turn/goal ownership; application cutover pending | Rust/Tokio, native Codex CLI |
+| `providers` | Codex stdio, thread/turn/goal ownership and durable fork metadata | Rust/Tokio, native Codex CLI |
+| `execution` | Committed fork handoff and startup recovery orchestration; full admission pending | Rust/Tokio, session and provider ports |
 | `storage` | Snapshots, rollback-capable batches and descriptor-rooted private metadata | Rust/Unix libc |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
@@ -599,6 +600,12 @@ provider scope and writes binding plus the legacy orphan ledger before offering
 a child receipt. Its journal rolls forward after crashes; conflicts preserve
 files and deny destructive cleanup. `agentsd` completes metadata recovery before
 listening, while the maintained Python source rejects unresolved native provider
-transactions. This does not yet implement durable application session adoption,
-startup SDK deletion under archived credentials, or client/provider cutover.
-See the provider package README for explicit remaining gates.
+transactions. The `execution` application layer now verifies a committed
+non-staged session and exact scope before acknowledging a fork handoff. Registry committed effects
+fsync their baseline and queue mutations through the external effect while reads
+remain available; admitted work survives caller cancellation. Native startup
+reconciles captured references against active/parked owned sessions. An explicit
+separate recovery SDK generation can retire unowned startup forks under a bound
+scope. Automatic original-credential selection, complete fork policy/goal
+admission, public APIs and client/provider cutover remain pending. See the
+execution/provider READMEs for the remaining gates.

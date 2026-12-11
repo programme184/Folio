@@ -5,6 +5,7 @@ use std::{
 };
 pub struct Options {
     pub state: PathBuf,
+    pub default_backend: String,
     pub address: SocketAddr,
 }
 impl Options {
@@ -37,7 +38,44 @@ impl Options {
             .ok_or("explicit state directory required")?;
         Ok(Some(Self {
             state,
+            default_backend: default_backend(|name| std::env::var(name).ok()),
             address: SocketAddr::new(bind, port),
         }))
+    }
+}
+
+fn default_backend(get: impl Fn(&str) -> Option<String>) -> String {
+    let value = get("AGENTSDOCK_BACKEND")
+        .or_else(|| get("ZENITHBOT_BACKEND"))
+        .unwrap_or_else(|| "claude".into())
+        .to_lowercase();
+    if ["claude", "codex", "cursor", "opencode", "gemini"].contains(&value.as_str()) {
+        value
+    } else {
+        "claude".into()
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn backend_default_matches_legacy_names_precedence_and_invalid_fallback() {
+        assert_eq!(default_backend(|_| None), "claude");
+        assert_eq!(
+            default_backend(|name| (name == "ZENITHBOT_BACKEND").then(|| "CoDeX".into())),
+            "codex"
+        );
+        assert_eq!(
+            default_backend(|name| Some(
+                if name == "AGENTSDOCK_BACKEND" {
+                    ""
+                } else {
+                    "codex"
+                }
+                .into()
+            )),
+            "claude"
+        );
+        assert_eq!(default_backend(|_| Some(" codex ".into())), "claude");
     }
 }

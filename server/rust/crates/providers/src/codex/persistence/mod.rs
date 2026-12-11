@@ -125,6 +125,9 @@ impl ForkLedger {
         open.insert(path, Arc::downgrade(&store));
         Ok(store)
     }
+    pub fn state_directory(&self) -> &std::path::Path {
+        self.owner.state_directory()
+    }
     fn validate(&self) -> io::Result<()> {
         self.owner.validate().map_err(io::Error::other)?;
         self.admin.validate()?;

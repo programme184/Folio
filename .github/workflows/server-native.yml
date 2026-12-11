@@ -53,6 +53,12 @@ jobs:
           umask 077
           cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server
           AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" AGENTSDOCK_NATIVE_FORK_LEDGER_DRIVER="$CARGO_TARGET_DIR/release/examples/fork_ledger_driver" server/.venv/bin/python -m unittest server.tests.test_rust_service_process server.tests.test_native_fork_ledger
+      - name: Verify native fork application services
+        run: |
+          umask 077
+          cargo test --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution
+          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution --features fixture-tools --example codex_fork_driver --release
+          AGENTSDOCK_NATIVE_EXECUTION_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_fork_driver" AGENTSDOCK_NATIVE_CODEX_FIXTURE="$CARGO_TARGET_DIR/release/native-codex-fixture" server/.venv/bin/python -m unittest server.tests.test_native_fork_application
       - name: Verify native session registry contracts
         run: |
           umask 077
