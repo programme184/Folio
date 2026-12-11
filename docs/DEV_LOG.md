@@ -14632,3 +14632,14 @@ measures parsing only, not app or provider latency; no whole-server speedup is
 claimed. A second 100,000-record run with 64-byte messages (17.0 MiB)
 recorded median times of 0.178, 3.071, 0.125 and 0.037 s in the same
 order. Availability: source experiment only, no deployment or release.
+
+### v1.0.0-dev modularization plan
+
+Created a development branch and recorded a cross-project modularization plan
+covering maintained server source, Team Hub package, Electron
+main/renderer/shared code, CLI, website, IDE extension and release tooling. It
+inventories concentrated files, defines
+feature ownership and layer direction, maps current code into proposed
+packages, and sets compatibility, native-provider, real-app and performance
+gates. Mobile is planned as a separately scoped future phase. This is a plan
+only: no runtime file layout, version, package or deployment changed.
