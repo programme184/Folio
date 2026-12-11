@@ -14612,3 +14612,23 @@ workflow in Codex account, updater metadata, workspace focus, styling, and
 settings tests; it is not an all-green release gate. No provider turn, network
 outage, or server restart was exercised. Availability: local installed
 diagnostic package only; no public release or server deployment.
+
+### Server module boundary and language experiment
+
+Extracted the bounded diagnostic JSONL tail reader from the monolithic server
+module without changing its public function or route. An isolated real
+AgentsServer returned a successful host-diagnostics response after the split.
+Focused emergency, transcript-reader, runtime-diagnostics and new tail-reader
+tests passed. No production native parser was installed.
+
+Added a reproducible synthetic event-journal comparison for Python, Go and
+Rust. On this Linux machine, 100,000 records with 1,024-byte messages (108.6
+MiB) produced identical selected-field totals. Median wall times over three
+runs were 0.246 s for Python full JSON decoding, 3.350 s for the current
+bounded Python projection parser, 0.312 s for Go and 0.055 s for Rust. Peak
+RSS medians were 10.4, 13.6, 9.1 and 2.2 MiB respectively. These parsers do
+not yet provide the same complete journal safety contract. The experiment
+measures parsing only, not app or provider latency; no whole-server speedup is
+claimed. A second 100,000-record run with 64-byte messages (17.0 MiB)
+recorded median times of 0.178, 3.071, 0.125 and 0.037 s in the same
+order. Availability: source experiment only, no deployment or release.

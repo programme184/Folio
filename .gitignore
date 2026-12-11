@@ -33,3 +33,6 @@ tmp/
 *.p8
 *.pfx
 *.mobileprovision
+
+# Native benchmark builds
+benchmarks/history_scan/rust/target/

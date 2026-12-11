@@ -72,6 +72,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.routing import Match
 from starlette.datastructures import Headers
 import uvicorn
+from jsonl_tail import tail_jsonl_file
 import websockets
 import team_mail_grants
 import chat_mailbox
@@ -31399,25 +31400,6 @@ def tail_text_file(path: str, lines: int = 200, max_bytes: int = 512 * 1024) -> 
         "text": text,
         "generated_at": now_iso(),
     }
-
-
-def tail_jsonl_file(path: Path, limit: int = 40, max_bytes: int = 2 * 1024 * 1024) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    line_count = max(1, min(int(limit or 40), 200))
-    size = path.stat().st_size
-    byte_count = max(4096, min(int(max_bytes or 2 * 1024 * 1024), 8 * 1024 * 1024))
-    with path.open("rb") as f:
-        if size > byte_count:
-            f.seek(size - byte_count)
-        data = f.read(byte_count)
-    records: list[dict[str, Any]] = []
-    for line in data.decode("utf-8", "replace").splitlines()[-line_count:]:
-        with suppress(Exception):
-            parsed = json.loads(line)
-            if isinstance(parsed, dict):
-                records.append(parsed)
-    return records
 
 
 def event_output_text(value: Any) -> str:
