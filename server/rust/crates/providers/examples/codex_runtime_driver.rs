@@ -1,0 +1,206 @@
+//! Test-only typed ownership harness. No installed application control API.
+use agentsdock_providers::codex::{
+    Client, Config, Error,
+    runtime::{GoalPatch, Options, Runtime, TurnSnapshot},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap, error::Error as StdError, path::PathBuf, sync::Arc, time::Duration,
+};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+fn snapshot(value: TurnSnapshot) -> Value {
+    json!({"thread_id":value.thread_id,"turn_id":value.turn_id,"initial_turn_id":value.initial_turn_id,"completed":value.completed,"closed":value.closed,"retained":value.retained,"delivery":format!("{:?}",value.delivery)})
+}
+async fn emit(value: Value) -> Result<(), Box<dyn StdError>> {
+    let mut bytes = serde_json::to_vec(&value)?;
+    bytes.push(b'\n');
+    let mut output = tokio::io::stdout();
+    output.write_all(&bytes).await?;
+    output.flush().await?;
+    Ok(())
+}
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn StdError>> {
+    let mut input = BufReader::new(tokio::io::stdin()).lines();
+    let setup = agentsdock_contracts::json::parse(
+        &input.next_line().await?.ok_or("missing configuration")?,
+    )?;
+    let environment = setup["environment"]
+        .as_object()
+        .ok_or("missing complete environment")?
+        .iter()
+        .map(|(key, value)| {
+            Ok((
+                key.into(),
+                value.as_str().ok_or("invalid environment")?.into(),
+            ))
+        })
+        .collect::<Result<_, Box<dyn StdError>>>()?;
+    let mut config = Config::new(
+        PathBuf::from(setup["executable"].as_str().ok_or("missing executable")?),
+        PathBuf::from(setup["cwd"].as_str().ok_or("missing cwd")?),
+        environment,
+    );
+    if let Some(ms) = setup["timeout_ms"].as_u64() {
+        config.request_timeout = Duration::from_millis(ms);
+    }
+    if let Some(args) = setup["args"].as_array() {
+        config.app_server_args = args
+            .iter()
+            .map(|arg| {
+                arg.as_str()
+                    .ok_or("invalid provider argument")
+                    .map(Into::into)
+            })
+            .collect::<Result<_, _>>()?;
+    }
+    let client = Client::start(config).await?;
+    let mut options = Options::default();
+    if let Some(keys) = setup["protected_environment_keys"].as_array() {
+        options.protected_environment_keys = keys
+            .iter()
+            .map(|v| v.as_str().ok_or("invalid protected key").map(str::to_owned))
+            .collect::<Result<_, _>>()?;
+    }
+    let runtime = Runtime::attach(client, options)?;
+    emit(json!({"initialized":runtime.client().initialize_result()})).await?;
+    let mut turns = BTreeMap::new();
+    while let Some(line) = input.next_line().await? {
+        let op = agentsdock_contracts::json::parse(&line)?;
+        let params = op.get("params").cloned().unwrap_or_else(|| json!({}));
+        let thread = op["thread"].as_str().unwrap_or("");
+        let name = op["name"].as_str().unwrap_or("turn");
+        if op["op"] == "close" {
+            break;
+        }
+        let result: Result<Value, Error> = async {
+            Ok(match op["op"].as_str().unwrap_or("raw") {
+                "thread_start" => json!(runtime.start_thread(params).await?),
+                "thread_resume" => json!(runtime.resume_thread(thread, params).await?),
+                "thread_read" => {
+                    runtime
+                        .read_thread(thread, op["include_turns"] == true)
+                        .await?
+                }
+                "thread_unsubscribe" => json!(runtime.unsubscribe_thread(thread).await?),
+                "thread_delete" => {
+                    runtime.delete_thread(thread).await?;
+                    json!({})
+                }
+                "thread_compact" => {
+                    runtime.compact_thread(thread).await?;
+                    json!({})
+                }
+                "thread_rollback" => {
+                    runtime
+                        .rollback_thread(thread, op["num_turns"].as_u64().unwrap_or(0))
+                        .await?
+                }
+                "goal_set" => {
+                    runtime
+                        .set_goal(
+                            thread,
+                            GoalPatch {
+                                objective: params.get("objective").cloned(),
+                                status: params.get("status").cloned(),
+                                token_budget: params.get("tokenBudget").cloned(),
+                            },
+                        )
+                        .await?
+                }
+                "goal_get" => runtime.get_goal(thread).await?.unwrap_or(Value::Null),
+                "goal_clear" => json!(runtime.clear_goal(thread).await?),
+                "begin_turn" => {
+                    let admission = runtime.begin_turn(
+                        thread,
+                        op["input"].as_array().cloned().unwrap_or_default(),
+                        op.get("overrides").cloned().unwrap_or_else(|| json!({})),
+                        op["retained"] == true,
+                        op["timeout_ms"].as_u64().map(Duration::from_millis),
+                    )?;
+                    let state = snapshot(admission.turn().snapshot()?);
+                    turns.insert(name.to_owned(), admission);
+                    state
+                }
+                "accept_turn" => snapshot(
+                    turns
+                        .get_mut(name)
+                        .expect("named turn")
+                        .accept()
+                        .await?
+                        .snapshot()?,
+                ),
+                "turn_snapshot" => {
+                    snapshot(turns.get(name).expect("named turn").turn().snapshot()?)
+                }
+                "turn_next" => {
+                    let event = turns.get(name).expect("named turn").turn().next().await?;
+                    json!({"sequence":event.sequence,"notification":&*event.value})
+                }
+                "turn_steer" => {
+                    let (id, watermark) = turns
+                        .get(name)
+                        .expect("named turn")
+                        .turn()
+                        .steer(
+                            op["input"].as_array().cloned().unwrap_or_default(),
+                            op["message_id"].as_str(),
+                            None,
+                        )
+                        .await?;
+                    json!({"turn_id":id,"watermark":watermark})
+                }
+                "turn_interrupt" => {
+                    turns
+                        .get(name)
+                        .expect("named turn")
+                        .turn()
+                        .interrupt()
+                        .await?;
+                    json!({})
+                }
+                "turn_continue" => json!(
+                    turns
+                        .get(name)
+                        .expect("named turn")
+                        .turn()
+                        .continue_after_subagents(
+                            op["message_id"].as_str(),
+                            op.get("metadata").cloned(),
+                            Arc::new(|| true)
+                        )
+                        .await?
+                ),
+                "turn_close" => {
+                    if let Some(turn) = turns.remove(name) {
+                        turn.turn().close();
+                    }
+                    json!({})
+                }
+                "cached_name" => json!(runtime.cached_thread_name(thread)),
+                "loaded" => json!(runtime.is_thread_loaded(thread)),
+                _ => {
+                    runtime
+                        .client()
+                        .request(op["method"].as_str().unwrap_or(""), params)
+                        .await?
+                        .value
+                }
+            })
+        }
+        .await;
+        let response = match result {
+            Ok(value) => json!({"result":value}),
+            Err(error) => {
+                json!({"error":error.message,"kind":format!("{:?}",error.kind),"request_sent":error.request_sent(),"safe_to_retry":error.safe_to_retry(),"upstream":error.upstream})
+            }
+        };
+        emit(response).await?;
+    }
+    for (_, turn) in turns {
+        turn.turn().close();
+    }
+    runtime.close().await;
+    emit(json!({"closed":true})).await?;
+    Ok(())
+}

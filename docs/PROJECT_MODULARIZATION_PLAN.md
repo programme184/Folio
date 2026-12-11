@@ -154,10 +154,21 @@ Codex 0.177.1 process accepted initialization, ephemeral thread creation and
 unsubscribe; exact configuration receipts match the maintained Python client.
 The small alternating config/read comparison did not establish a speedup.
 
+A native one-generation runtime now adds thread/load/name metadata, verified
+shell-environment exclusion merging, provisional and retained turn ownership,
+guarded steer/interrupt, subagent continuation, unsubscribe fences and persisted
+native goal operations in separate modules. Synchronous receive-order domain
+observation precedes stream dispatch; response watermarks, cancelled starts and
+initial/current identities survive early completion and follow-up turns. Typed
+operations compare against the maintained client across a real Rust peer.
+An isolated native Codex process rejects ephemeral-thread goals as expected,
+then retains a paused goal on a disposable persistent thread through process
+restart, reads/clears it and unsubscribes without starting a model turn.
+
 This is native provider infrastructure, not the completed Codex adapter or its
 desktop cutover. The maintained host still uses its original Python manager.
-Next migrate connection/credential and protected-environment policy selection,
-thread/turn/goal/fork ownership, event publication and application admission,
+Next migrate fork retirement and remaining provider helpers, connection/
+credential and permission selection, event publication and application admission,
 then separately accept real Codex content/interrupt behavior and Claude parity.
 The SDK exemption gates and all remaining public API/storage/workspace/job/
 Team Hub/update requirements retain their original scope; overall status remains

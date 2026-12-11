@@ -1,0 +1,210 @@
+use super::super::{
+    Delivery, Scope, Subscription,
+    handles::Boundary,
+    state::{Observer, State},
+    wire,
+};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::{Arc, Mutex, Weak, atomic::AtomicU8},
+};
+pub struct Entry {
+    pub thread: String,
+    pub current: String,
+    pub initial: String,
+    pub completed: bool,
+    pub closed: bool,
+    pub retained: bool,
+    pub completed_ids: BTreeSet<String>,
+    pub subscription: u64,
+    pub stream: Arc<tokio::sync::Mutex<Subscription>>,
+    pub delivery: Arc<AtomicU8>,
+    pub boundary: Boundary,
+    pub handle: Weak<super::turns::Handle>,
+    pub lease: u64,
+}
+#[derive(Default)]
+pub struct StateData {
+    pub closed: bool,
+    pub loaded: BTreeSet<String>,
+    pub known: BTreeSet<String>,
+    pub names: BTreeMap<String, String>,
+    pub name_order: VecDeque<String>,
+    pub next_owner: u64,
+    pub active: BTreeMap<String, u64>,
+    pub turns: BTreeMap<u64, Entry>,
+}
+impl StateData {
+    pub fn cache_name(&mut self, thread: &Value) {
+        let Some(id) = thread["id"]
+            .as_str()
+            .filter(|s| !s.is_empty() && s.chars().count() <= 512)
+        else {
+            return;
+        };
+        let Some(name) = thread["name"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.chars().count() <= 4096)
+        else {
+            return;
+        };
+        self.name_order.retain(|old| old != id);
+        self.name_order.push_back(id.into());
+        self.names.insert(id.into(), name.into());
+        while self.name_order.len() > 1024 {
+            if let Some(id) = self.name_order.pop_front() {
+                self.names.remove(&id);
+            }
+        }
+    }
+}
+pub struct Owned {
+    pub state: Mutex<StateData>,
+    pub transport: Weak<State>,
+}
+impl Owned {
+    pub fn new(transport: &Arc<State>) -> Self {
+        Self {
+            state: Mutex::new(StateData::default()),
+            transport: Arc::downgrade(transport),
+        }
+    }
+    pub fn scope(&self, id: u64, scope: Scope) {
+        if let Some(transport) = self.transport.upgrade()
+            && let Some(sink) = transport
+                .inner
+                .lock()
+                .expect("native state")
+                .subscriptions
+                .get_mut(&id)
+        {
+            sink.scope = scope;
+        }
+    }
+    pub fn close_subscription(&self, id: u64) {
+        if let Some(transport) = self.transport.upgrade() {
+            transport
+                .inner
+                .lock()
+                .expect("native state")
+                .subscriptions
+                .remove(&id);
+        }
+    }
+    pub fn release(&self, token: u64, only_idle: bool, lease: Option<u64>) {
+        let mut state = self.state.lock().expect("native ownership");
+        let Some(entry) = state.turns.get(&token) else {
+            return;
+        };
+        if lease.is_some_and(|lease| lease != entry.lease) {
+            return;
+        }
+        if only_idle
+            && !entry.closed
+            && (entry.retained || !entry.completed)
+            && Delivery::load(&entry.delivery) != Delivery::Queued
+        {
+            return;
+        }
+        let entry = state.turns.remove(&token).expect("checked owner");
+        if state.active.get(&entry.thread) == Some(&token) {
+            state.active.remove(&entry.thread);
+        }
+        self.close_subscription(entry.subscription);
+    }
+}
+impl Observer for Owned {
+    fn notification(&self, value: &Value) -> bool {
+        let method = value["method"].as_str().unwrap_or("");
+        let scope = wire::scope(value);
+        let thread = scope.thread.as_deref().unwrap_or("");
+        let turn = scope.turn.as_deref().unwrap_or("");
+        let mut state = self.state.lock().expect("native ownership");
+        if state.closed {
+            return false;
+        }
+        match method {
+            "thread/name/updated" => {
+                state.names.remove(thread);
+                state.cache_name(
+                    &serde_json::json!({"id":thread,"name":value["params"]["threadName"]}),
+                );
+            }
+            "thread/started" => {
+                state.cache_name(&value["params"]["thread"]);
+                if !thread.is_empty() {
+                    state.loaded.insert(thread.into());
+                }
+            }
+            "thread/closed" => {
+                state.loaded.remove(thread);
+                if let Some(token) = state.active.remove(thread)
+                    && let Some(entry) = state.turns.get_mut(&token)
+                {
+                    entry.closed = true;
+                }
+            }
+            _ => (),
+        }
+        let mut finished_orphan = None;
+        if let Some(token) = state.active.get(thread).copied()
+            && let Some(entry) = state.turns.get_mut(&token)
+        {
+            if method == "turn/started" && entry.completed_ids.contains(turn) {
+                return false;
+            }
+            if !turn.is_empty() && (entry.current.is_empty() || method == "turn/started") {
+                if entry.initial.is_empty() {
+                    entry.initial = turn.into();
+                }
+                entry.current = turn.into();
+                if method == "turn/started" {
+                    entry.completed = false;
+                }
+                if !entry.retained {
+                    self.scope(
+                        entry.subscription,
+                        Scope {
+                            thread: Some(thread.into()),
+                            turn: Some(turn.into()),
+                        },
+                    );
+                }
+            }
+            if method == "turn/completed"
+                && (turn.is_empty() || entry.current.is_empty() || entry.current == turn)
+            {
+                entry.completed = true;
+                if !turn.is_empty() {
+                    entry.completed_ids.insert(turn.into());
+                }
+                if !entry.retained {
+                    if entry.handle.strong_count() == 0 {
+                        finished_orphan = Some(token);
+                    }
+                    state.active.remove(thread);
+                }
+            }
+        }
+        if let Some(token) = finished_orphan {
+            state.turns.remove(&token);
+        }
+        if method == "thread/started" && !thread.is_empty() {
+            state.known.insert(thread.into());
+        }
+        true
+    }
+    fn disconnected(&self) {
+        let mut state = self.state.lock().expect("native ownership");
+        state.closed = true;
+        state.loaded.clear();
+        state.known.clear();
+        state.names.clear();
+        state.name_order.clear();
+        state.active.clear();
+        for entry in state.turns.values_mut() {
+            entry.closed = true;
+        }
+    }
+}

@@ -1,5 +1,6 @@
 //! Test-only real stdio peer. Not an installed service or provider substitute.
 use serde_json::{Value, json};
+mod runtime;
 use std::{
     io::{BufRead, Write},
     sync::{Arc, Mutex},
@@ -28,10 +29,14 @@ fn main() {
     }
     let output = Arc::new(Mutex::new(std::io::stdout()));
     let mut initialized = false;
+    let mut scenario = runtime::Scenario::default();
     for line in std::io::stdin().lock().lines() {
         let message = agentsdock_contracts::json::parse(&line.unwrap()).unwrap();
         let id = message["id"].clone();
         let params = &message["params"];
+        if scenario.handle(&message, &output) {
+            continue;
+        }
         match message["method"].as_str().unwrap_or("") {
             "initialize" if params["fixture"] == "hang" => (),
             "initialize" if params["fixture"] == "scalar" => {

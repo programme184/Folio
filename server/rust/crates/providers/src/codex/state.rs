@@ -123,8 +123,23 @@ pub(crate) struct State {
     pub pending_limit: usize,
     pub subscription_limit: usize,
     pub notification_limit: usize,
+    pub observer: Mutex<Option<std::sync::Weak<dyn Observer>>>,
+}
+/// Native domain observation runs in stdout receive order, outside the pipe
+/// state lock and before subscriber dispatch/response watermarks. No async,
+/// provider I/O or application callbacks are allowed here.
+pub(crate) trait Observer: Send + Sync {
+    fn notification(&self, value: &Value) -> bool;
+    fn disconnected(&self);
 }
 impl State {
+    fn observer(&self) -> Option<Arc<dyn Observer>> {
+        self.observer
+            .lock()
+            .expect("native observer")
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+    }
     pub fn fail(&self, mut error: Error) {
         let mut state = self.inner.lock().expect("native transport state");
         if state.closed.is_some() {
@@ -146,6 +161,10 @@ impl State {
             inbound.active.store(false, Ordering::Release);
         }
         self.stop.send_replace(true);
+        drop(state);
+        if let Some(observer) = self.observer() {
+            observer.disconnected();
+        }
     }
     pub fn notify(&self, value: Value) {
         // One immutable native event, irrespective of subscriber count.
@@ -153,6 +172,12 @@ impl State {
         let method = value["method"].as_str().unwrap_or("");
         if matches!(method, "account/login/completed" | "account/updated") {
             self.account_epoch.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        if self
+            .observer()
+            .is_some_and(|observer| !observer.notification(&value))
+        {
             return;
         }
         let scope = super::wire::scope(&value);

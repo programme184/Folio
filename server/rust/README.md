@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
-| `providers` | Supervised Codex stdio transport; application/provider cutover pending | Rust/Tokio, native Codex CLI |
+| `providers` | Codex stdio plus native thread/turn/goal ownership; application cutover pending | Rust/Tokio, native Codex CLI |
 | `storage` | Snapshot publication and rollback-capable journal batches | Rust standard library |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
@@ -575,3 +575,13 @@ isolated native CLI check creates and unsubscribes ephemeral threads without
 credentials/model turns; it is not desktop/live-provider output acceptance.
 The config/read timing comparison has not established a native speed advantage.
 Native API readiness and the complete migration remain pending.
+
+The native `codex/runtime` now separates protocol/metadata ownership, thread
+operations, turn admission/streams, steer/interrupt, subagent continuation,
+goals and unsubscribe. It observes notifications before dispatch and preserves
+current/initial IDs, cancelled provisional owners, response watermarks and
+successor-safe retirement. Verified shell-environment exclusion merging is
+native, while connection and permission selection remain application ports.
+Typed real-peer differentials and an isolated native paused-goal restart check
+cover this component. Fork cleanup, the remaining provider helpers, application
+events/API integration and live model-output parity are still pending.

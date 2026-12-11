@@ -15250,3 +15250,56 @@ are unchanged. The final native Codex CLI smoke check repeated the isolated
 handshake/thread lifecycle with the rebuilt driver. All owned provider/fixture
 processes stopped. Availability is development source/local test package only;
 no application/server deployment, signed package or release was performed.
+
+
+### Native Codex thread, turn and goal ownership (development source)
+
+Added a native one-generation runtime above the supervised stdio client.
+Protocol checks, thread metadata/operations, provisional turn admission and
+streams, guarded steer/interrupt, subagent continuation, goals and unsubscribe
+are separate modules. Synchronous receive-order observation precedes stream
+routing and response watermarks, without I/O or application callbacks under
+transport locks. Initial and current turn identities stay distinct; early
+completion/follow-up notifications cannot be overwritten by a late response.
+Retained goal streams remain owned between turns without reporting execution.
+
+Cancelled queued admission removes its RPC before releasing ownership. Delivered
+ambiguous starts remain reclaimable without replay. A waiting stream consumer
+does not block control admission. Exact owner/scope fences preserve successors
+when unsubscribe responses arrive late. Completed unclaimed turns free bounded
+admission, and the last domain owner retires its generation even if a transport
+clone remains. Native thread setup merges verified shell-environment exclusions
+with protected keys. Goal patches preserve omission/null/arbitrary integer
+budgets, validate native counters and retain unknown fields. Object
+acknowledgements accept future fields like the maintained client.
+
+Real Rust subprocess tests exercise those races, concurrency, malformed receipts,
+bounded ownership, cancellation and teardown. Typed operations compare with the
+maintained Python client across the same real Rust protocol peer, including
+retained-turn chronology and continuation. Their synthetic reasoning/text frames
+are transport/ownership evidence, not live provider content parity.
+
+An isolated real Codex 0.177.1 process rejected goal creation on an ephemeral
+thread as expected, then set/read a paused goal on a disposable persistent
+thread, retained it through process restart, cleared it and unsubscribed.
+Its native home/config/environment and credential store were isolated; no model
+turn was sent and no existing app/server was driven. This accepts those native
+protocol boundaries, not desktop/public API integration, live interrupt/content
+retention, Claude parity or the complete provider adapter.
+
+The maintained host still uses its original Python manager. Fork retirement,
+remaining provider helpers, connection/credential and permission selection,
+persisted application bindings, event publication, crash recovery and public API
+cutover remain migration work. The overall goal stays active with native client
+readiness false. No whole-service performance improvement, signed package,
+release or deployment is claimed by this component change.
+
+Verification: all 19 native runtime and 17 transport tests passed; the Rust
+workspace passed, and all-target/all-feature Clippy and formatting are clean.
+The 77 maintained/differential Python 3.12 checks passed, with five focused
+real-peer comparisons passing separately on Python 3.13. The fresh
+source-distribution ABI3 wheel built and its seven session-model smoke checks
+passed. Pinned license texts and the 265-route inventory remain unchanged.
+The final rebuilt driver repeated the real isolated native goal/restart journey.
+All owned fixture/provider processes stopped. Availability is development
+source/local test package only; no signed installer pins or deployed state changed.

@@ -17,6 +17,8 @@ starts once per `Client::start`; it is never silently replaced or replayed.
   default interactive responses.
 - `process`: Unix session/process-group ownership, signal-driven exit
   observation without reaping before group termination, and bounded shutdown.
+- `runtime`: one-generation thread/load/name ownership, provisional/retained
+  turns, guarded control and continuation, unsubscribe fences and native goals.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never
@@ -37,12 +39,32 @@ are declined, and unanswered forwarded callbacks fall back to the maintained
 least-privileged responses. Resolution invalidates a callback at the actual
 write boundary. Duplicate live request IDs fail the connection closed.
 
-This transport is **not the complete Codex provider adapter**. The supported
-host still uses `codex_app_server.py`. Runtime connection/credential selection,
-protected shell-environment policy composition, account-usage callbacks, thread
-load/name/index ownership, fork orphan cleanup, provisional/retained turn
-handles, steering/subagent continuation, goal operations, event publication,
-permissions and recovery still need native application integration. Approval
+`runtime` splits metadata/protocol checks, thread operations, turn admission and
+streams, steer/interrupt control, subagent continuation, goals and unsubscribe
+into separate modules. Domain observation runs synchronously in native stdout
+order before event dispatch, outside the transport's state lock. Late receipts
+cannot resurrect a completed turn or replace a newer native follow-up; initial
+and current turn identities stay distinct. Retained streams own the thread
+between native turns without reporting execution while completed. Control
+watermarks do not wait for a stream consumer's receive lock. Old unsubscribe
+responses retire only their observed owner/subscriptions, preserving successors.
+
+Keep `TurnStart` while awaiting `accept`; a cancelled/ambiguous delivered start
+can be reconciled through `turn()` or `Runtime::owned_turn()` without replay.
+Dropping queued admission cancels its RPC before releasing the owner. Completed
+unclaimed turns release bounded admission; explicit close releases retained
+owners. The last domain owner retires its generation even if a transport clone
+remains. Goal patches distinguish omitted/null/integer fields and validate the
+native receipt without clipping counters or projecting away unknown fields.
+Thread creation/resume merge verified native shell-environment exclusions with
+the application's protected keys; that is not credential/permission selection.
+
+This is **not the complete Codex provider adapter**. The supported host still
+uses `codex_app_server.py`. Runtime connection/credential selection,
+account-usage/application callbacks, persisted session/thread bindings, fork
+orphan cleanup, descendant/profile enumeration, review/background terminals,
+guarded developer notices, event publication, permissions, crash recovery and
+the full provider manager still need native application integration. Approval
 forwarding itself does not establish authorization. No public HTTP API or
 desktop cutover is enabled, and full Codex/Claude output parity is not accepted.
 Application shutdown must await `close` while its Tokio runtime remains alive;
@@ -67,3 +89,13 @@ explicit driver/Codex executable paths, creates an isolated native home and
 never sends a model turn. It compares exact configuration receipts and warmed
 round trips, alternating runtime order. Keep cold startup, transport-only
 measurements and whole-service/provider latency claims distinct.
+
+`codex_runtime_driver` and `test_native_codex_runtime.py` compare the typed native
+operations with the maintained Python client using the same real Rust peer.
+Their synthetic reasoning/turn frames verify wire order and ownership only.
+`manual_native_codex_runtime.py` uses a separate real native home: it verifies
+upstream rejection of goals on ephemeral threads, then paused-goal set/get,
+restart persistence, clear and unsubscribe on a disposable persistent thread.
+It neither sends a model turn nor accepts app/provider content parity. Fork
+cleanup and full application/API cutover remain next; do not mark the complete
+provider or server migration accepted from these component checks.

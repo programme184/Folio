@@ -69,7 +69,18 @@ pub struct Subscription {
     pub(crate) terminal: watch::Receiver<Option<Error>>,
     pub(crate) watch_terminal: bool,
 }
+#[derive(Clone)]
+pub(crate) struct Boundary {
+    pub state: std::sync::Weak<State>,
+    pub sequence: Arc<AtomicU64>,
+}
 impl Subscription {
+    pub(crate) fn boundary(&self) -> Boundary {
+        Boundary {
+            state: Arc::downgrade(&self.state),
+            sequence: self.sequence.clone(),
+        }
+    }
     pub fn watermark(&self) -> u64 {
         self.sequence.load(Ordering::Acquire)
     }

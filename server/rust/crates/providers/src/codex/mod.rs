@@ -5,6 +5,7 @@ mod client;
 mod config;
 mod handles;
 mod io;
+pub mod runtime;
 pub(crate) mod state;
 mod wire;
 pub use client::Client;

@@ -51,6 +51,12 @@ pub(crate) async fn raw(
     let (acknowledged, input) = oneshot::channel();
     {
         let inner = state.inner.lock().expect("native state");
+        if *state.stop.borrow() {
+            return Err(Error::local(
+                ErrorKind::Disconnected,
+                "native generation is closing",
+            ));
+        }
         if let Some(error) = &inner.closed {
             return Err(error.clone());
         }
@@ -128,6 +134,12 @@ pub(crate) async fn writer(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| guard())).unwrap_or(false)
             });
             let mut inner = state.inner.lock().expect("native state");
+            if *state.stop.borrow() {
+                return Err(Error::local(
+                    ErrorKind::Disconnected,
+                    "native generation is closing",
+                ));
+            }
             if let Some(error) = &inner.closed {
                 return Err(error.clone());
             }

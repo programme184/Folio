@@ -7,6 +7,7 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::{
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
@@ -27,6 +28,7 @@ struct Handle {
     frame_limit: usize,
     initialize_result: Mutex<Option<Value>>,
     pid: u32,
+    cwd: PathBuf,
 }
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -63,6 +65,7 @@ impl Client {
             pending_limit: config.pending_limit,
             subscription_limit: config.subscription_limit,
             notification_limit: config.notification_limit,
+            observer: Mutex::new(None),
         });
         let mut command = Command::new(&config.executable);
         command
@@ -122,6 +125,7 @@ impl Client {
                 frame_limit: config.frame_limit,
                 initialize_result: Mutex::new(None),
                 pid,
+                cwd: config.cwd,
             }),
         };
         let initialized = async {
@@ -159,6 +163,33 @@ impl Client {
     pub fn process_id(&self) -> u32 {
         self.handle.pid
     }
+    pub fn cwd(&self) -> &Path {
+        &self.handle.cwd
+    }
+    pub(crate) fn state(&self) -> Arc<State> {
+        self.handle.state.clone()
+    }
+    pub(crate) fn observe(&self, observer: Arc<dyn Observer>) -> Result<(), Error> {
+        let inner = self.handle.state.inner.lock().expect("native state");
+        if *self.handle.state.stop.borrow() {
+            return Err(Error::local(
+                ErrorKind::Disconnected,
+                "native generation is closing",
+            ));
+        }
+        if let Some(error) = &inner.closed {
+            return Err(error.clone());
+        }
+        let mut slot = self.handle.state.observer.lock().expect("native observer");
+        if slot.as_ref().is_some_and(|owner| owner.strong_count() > 0) {
+            return Err(Error::local(
+                ErrorKind::Ownership,
+                "native generation already has a domain owner",
+            ));
+        }
+        *slot = Some(Arc::downgrade(&observer));
+        Ok(())
+    }
     pub fn initialize_result(&self) -> Option<Value> {
         self.handle
             .initialize_result
@@ -167,13 +198,16 @@ impl Client {
             .clone()
     }
     pub fn ready(&self) -> bool {
-        self.handle
-            .state
-            .inner
-            .lock()
-            .expect("native state")
-            .closed
-            .is_none()
+        let stopping = *self.handle.state.stop.borrow();
+        !stopping
+            && self
+                .handle
+                .state
+                .inner
+                .lock()
+                .expect("native state")
+                .closed
+                .is_none()
             && self.initialize_result().is_some()
     }
     pub fn account_epoch(&self) -> u64 {
@@ -208,10 +242,23 @@ impl Client {
         boundary: Option<&Subscription>,
         guard: Option<SendGuard>,
     ) -> Result<PendingRequest, Error> {
+        let boundary = boundary.map(Subscription::boundary);
+        self.begin_bound_request(method, params, timeout, boundary.as_ref(), guard)
+    }
+    pub(crate) fn begin_bound_request(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Option<Duration>,
+        boundary: Option<&Boundary>,
+        guard: Option<SendGuard>,
+    ) -> Result<PendingRequest, Error> {
         if method.is_empty() || !params.is_object() {
             return Err(Error::local(ErrorKind::Protocol, "invalid native request"));
         }
-        if boundary.is_some_and(|s| !Arc::ptr_eq(&s.state, &self.handle.state)) {
+        if boundary.is_some_and(|s| {
+            !std::sync::Weak::ptr_eq(&s.state, &Arc::downgrade(&self.handle.state))
+        }) {
             return Err(Error::local(
                 ErrorKind::Ownership,
                 "notification boundary belongs to another generation",
@@ -221,6 +268,12 @@ impl Client {
         let (result, input) = oneshot::channel();
         let delivery = Arc::new(AtomicU8::new(0));
         let mut inner = self.handle.state.inner.lock().expect("native state");
+        if *self.handle.state.stop.borrow() {
+            return Err(Error::local(
+                ErrorKind::Disconnected,
+                "native generation is closing",
+            ));
+        }
         if let Some(error) = &inner.closed {
             return Err(error.clone());
         }
@@ -319,6 +372,12 @@ impl Client {
     }
     pub fn subscribe(&self, scope: Scope) -> Result<Subscription, Error> {
         let mut inner = self.handle.state.inner.lock().expect("native state");
+        if *self.handle.state.stop.borrow() {
+            return Err(Error::local(
+                ErrorKind::Disconnected,
+                "native generation is closing",
+            ));
+        }
         if let Some(error) = &inner.closed {
             return Err(error.clone());
         }
