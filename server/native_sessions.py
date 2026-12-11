@@ -16,7 +16,7 @@ ORDER_FIELDS = ('id', 'folder', 'pinned', 'archived', 'sort_order', 'created_at'
 
 def install(namespace):
     from _agentsdock_journal_scan import session_model_json, session_model_operations, session_public as native_projection
-    required = {'permission_catalog', 'plan_update', 'mark_read', 'mark_unread', 'mark_backend_started', 'sorted_indices', 'missing_orders', 'reorder', 'adopt_auto_title'}
+    required = {'creation_backend', 'creation_runtime_source', 'creation_identities', 'creation_record', 'permission_catalog', 'plan_update', 'mark_read', 'mark_unread', 'mark_backend_started', 'sorted_indices', 'missing_orders', 'reorder', 'adopt_auto_title'}
     missing = required.difference(session_model_operations())
     if missing:
         raise ImportError('Native session model is incomplete: ' + ', '.join(sorted(missing)))
@@ -29,11 +29,12 @@ def install(namespace):
         return result['ok']
 
     catalog = model('permission_catalog')
-    schema = namespace['UpdateSessionRequest'].model_json_schema()['properties']
-    for field, choices in catalog.items():
-        declared = {choice for variant in schema[field].get('anyOf', [schema[field]]) for choice in variant.get('enum', [])}
-        if set(choices) != declared:
-            raise ImportError('Native permission vocabulary differs from supported API: ' + field)
+    for request_type in ('CreateSessionRequest', 'UpdateSessionRequest'):
+        schema = namespace[request_type].model_json_schema()['properties']
+        for field, choices in catalog.items():
+            declared = {choice for variant in schema[field].get('anyOf', [schema[field]]) for choice in variant.get('enum', [])}
+            if set(choices) != declared:
+                raise ImportError('Native permission vocabulary differs from supported API: ' + field)
 
     def metadata(session):
         result = {key: session[key] for key in ORDER_FIELDS if key in session}
@@ -178,3 +179,5 @@ def install(namespace):
 
     from native_session_updates import install as install_updates
     install_updates(namespace, model=model, apply=apply, metadata=metadata)
+    from native_session_creation import install as install_creation
+    install_creation(namespace, model=model, metadata=metadata)

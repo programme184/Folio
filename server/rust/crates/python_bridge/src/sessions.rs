@@ -79,6 +79,10 @@ fn resolve<'py>(
 #[pyfunction]
 pub fn session_model_operations() -> Vec<&'static str> {
     vec![
+        "creation_backend",
+        "creation_runtime_source",
+        "creation_identities",
+        "creation_record",
         "plan_update",
         "permission_catalog",
         "mark_read",
@@ -194,6 +198,44 @@ pub fn session_model_json(py: Python<'_>, operation: String, payload: String) ->
         };
         let result: sessions::Result<Value> = (|| {
             Ok(match operation.as_str() {
+                "creation_backend" => json!(sessions::creation::backend(
+                    &a["request"],
+                    text("default_backend")
+                )?),
+                "creation_runtime_source" => sessions::creation::runtime_source(
+                    &a["request"],
+                    text("backend"),
+                    &a["defaults"],
+                    &a["parent"],
+                    a["fork"] == true,
+                )?,
+                "creation_identities" => sessions::creation::identities(
+                    &a["request"],
+                    text("backend"),
+                    a["importing"] == true,
+                )?,
+                "creation_record" => sessions::creation::record(
+                    &a["request"],
+                    &a["identities"],
+                    rows()?,
+                    &sessions::creation::Context {
+                        id: text("id"),
+                        now: text("now"),
+                        backend: text("backend"),
+                        cwd: text("cwd"),
+                        runtime: &a["runtime"],
+                        defaults: &a["defaults"],
+                        parent_id: &a["parent_id"],
+                        provider_title: &a["provider_title"],
+                        fork: a["fork"] == true,
+                        importing: a["importing"] == true,
+                        agent_created: a["agent_created"] == true,
+                        max_prompt_chars: a["max_prompt_chars"]
+                            .as_u64()
+                            .ok_or(sessions::Error::Invalid("Missing prompt bound"))?
+                            as usize,
+                    },
+                )?,
                 "permission_catalog" => sessions::policy::catalog(),
                 "plan_update" => sessions::update::plan(
                     &a["session"],

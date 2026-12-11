@@ -50,8 +50,9 @@ Native session domain rules now live in a separate `sessions` crate: public
 projection, ordering/reorder, unread/read, backend fences and auto-title adoption.
 An opt-in adapter preserves host record identities and mutation/save semantics.
 A borrowed native wire serializer prepares the independent HTTP boundary.
-Session registry load/create/update/delete, provider observations, async save
-ownership and session routes still belong to Python and remain migration work.
+The supported host still owns complete load/create/update/delete application
+effects, provider observations and session routes. The independent registry
+and selected native domain transitions are described below.
 The isolated desktop has exercised unread/read and drag reorder over real HTTP,
 including restart persistence. The mixed projection bridge benchmark is slower
 than Python, so this slice remains default-off; standalone Rust performance is
@@ -66,7 +67,7 @@ Startup refuses unreadable state without replacing it. The diagnostic endpoint
 reports counts only and retains `client_api_ready:false`. Cross-process tests
 compare real registry mutations/files with Python, including restart and failures.
 This is implemented persistence ownership inside `agentsd`, not a completed
-legacy-host cutover. Complete creation/update/delete transactions, grant retirement,
+legacy-host cutover. Complete creation/update/delete application transactions, grant retirement,
 owned-file cleanup, startup normalization/provider recovery and public HTTP/WS
 remain next. Strict JSON depth/nonfinite/surrogate policy also needs compatibility
 acceptance. No desktop acceptance of the independent registry is claimed.
@@ -79,7 +80,7 @@ host records remain stable. Startup checks native operations and permission
 vocabulary against the request contract. Differential and maintained provider
 configuration tests cover transitions and rollback. A real isolated desktop
 exercised settings, permissions, a failed expansion with no retained authority,
-retry and restart. Independent native transaction coordination and HTTP/WS
+retry and restart. Independent native application effect coordination and HTTP/WS
 update handlers have not cut over; creation/deletion and provider ownership
 remain part of the full goal. The mixed bridge remains default-off.
 
@@ -97,6 +98,17 @@ session API/provider services and complete create/delete side effects are still
 pending; the full goal remains active and native readiness remains false.
 
 ## 1. What is concentrated today
+
+Creation rules now live in separate native runtime-source, identity/title and
+record-projection modules. The native registry admits creation only as a staged
+transaction and assigns order from its live committed state. The opt-in host
+uses the same rules while retaining provider observations, file/event effects
+and joined failure cleanup. Differential creation/fork/import checks and an
+isolated real desktop failure/retry/repeated-create/restart journey validate
+that slice. Atomic native application effects, public HTTP/WS creation,
+provider imports and full deletion/startup lifecycle remain pending. Optional
+host adapters are now part of source runtime inventories; this does not accept
+the signed upgrade bridge or change the supported entry point/readiness gate.
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
 | --- | --- | ---: | --- |

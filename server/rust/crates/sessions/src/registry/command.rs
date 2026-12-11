@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    Create(Box<crate::creation::Request>),
     Batch(Vec<Command>),
     Settings {
         id: String,
@@ -55,7 +56,7 @@ pub enum Command {
 impl Command {
     pub(super) fn requires_transaction(&self) -> bool {
         match self {
-            Self::Settings { .. } | Self::Batch(_) => true,
+            Self::Create(_) | Self::Settings { .. } | Self::Batch(_) => true,
             Self::Patch { mutation, .. } => mutation
                 .set
                 .keys()
@@ -87,6 +88,14 @@ impl Command {
     // This permits in-place commands when no reader/write snapshot is held.
     pub(super) fn apply(self, records: &mut Records) -> crate::Result<Value> {
         match self {
+            Self::Create(input) => {
+                if records.contains_key(&input.id) {
+                    return Err(crate::Error::Rule(409, "session already exists"));
+                }
+                let record = input.prepare(&order_metadata(records))?;
+                records.insert(input.id.clone(), Arc::new(record.clone()));
+                Ok(record)
+            }
             Self::Batch(commands) => {
                 // Batches are admitted only into isolated staged transactions.
                 let values = commands

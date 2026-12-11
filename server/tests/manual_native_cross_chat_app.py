@@ -11,10 +11,12 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--native-pythonpath',type=Path,required=True)
 parser.add_argument('--session-model',action='store_true',help='Exercise native session list/read metadata too')
 parser.add_argument('--settings-update',action='store_true',help='Exercise native rename, pin/unpin, archive/unarchive and restart')
+parser.add_argument('--creation',action='store_true',help='Exercise native creation rules, failed save/retry and repeated creation; requires --session-model')
 parser.add_argument('--native-registry-binary',type=Path,help='Verify a copy of the app-generated snapshot in independent agentsd; does not cut over the UI')
 parser.add_argument('--registry-recovery-fixture',type=Path,help='Test-only prepared-transaction generator; requires --native-registry-binary')
 options=parser.parse_args()
 if options.registry_recovery_fixture and not options.native_registry_binary:parser.error('--registry-recovery-fixture requires --native-registry-binary')
+if options.creation and not options.session_model:parser.error('--creation requires --session-model')
 repo=Path(__file__).resolve().parents[2]
 root=Path(tempfile.mkdtemp(prefix='agentsdock-native-mail-app-'))
 (root/'.native-acceptance-fixture').touch(mode=0o600)
@@ -237,6 +239,57 @@ try:
   wait(lambda:'Native Final Chat' in cdp.evaluate('document.body.innerText'))
   assert get('/api/sessions/recipient')['session']['provider_jobs_access']=='blocked'
   print('PASS: Native settings handled repeated rename, pin/unpin, archive/unarchive and job permissions; a real write failure kept permissions blocked, retry succeeded, and restart retained state.',flush=True)
+ if options.creation:
+  initial_ids={row['id'] for row in get('/api/sessions')['sessions']}
+  count=len(initial_ids)
+  new_button='Array.from(document.querySelectorAll("button")).find(e=>/^new chat$/i.test(e.getAttribute("aria-label") || e.getAttribute("title") || ""))'
+  wait(lambda:cdp.evaluate('Boolean('+new_button+')'))
+  active_server=settings_server if options.settings_update else restarted
+  active_log=root/('settings-restart.log' if options.settings_update else 'server-restart.log')
+  sessions_path=root/'state/sessions.json';preserved_path=root/'sessions-before-creation-failure.json'
+  sessions_path.rename(preserved_path);sessions_path.mkdir(mode=0o700)
+  try:
+   cdp.click(new_button)
+   wait(lambda:'"POST /api/sessions HTTP/1.1" 500' in active_log.read_text())
+   wait(lambda:cdp.evaluate('Boolean(document.querySelector(".error-toast[role=alert]"))'))
+   assert {row['id'] for row in get('/api/sessions')['sessions']}==initial_ids
+   assert not list((root/'state/sessions').glob('sess_*'))
+  finally:
+   sessions_path.rmdir();preserved_path.replace(sessions_path)
+  cdp.click('document.querySelector(".error-toast button")')
+  created=[]
+  for index,title in enumerate(('Native Created One','Native Created Two'),start=1):
+   cdp.click(new_button)
+   wait(lambda:len(get('/api/sessions')['sessions'])==count+index)
+   wait(lambda:cdp.evaluate('document.querySelector(".session-row.selected")?.textContent.includes("New chat")'))
+   rows=get('/api/sessions')['sessions'];sid=next(row['id'] for row in rows if row['id'] not in initial_ids|set(created))
+   created.append(sid)
+   row=json.loads(sessions_path.read_text())[sid]
+   assert row['_title_source']=='placeholder' and row['_title_auto_value']=='New chat'
+   assert row['provider_cross_chat_routes']==[] and row['provider_cross_chat_route_audit']==[]
+   point=cdp.evaluate('(()=>{const r=document.querySelector(".session-row.selected").getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()')
+   for kind in ('mousePressed','mouseReleased'):cdp.call('Input.dispatchMouseEvent',{'type':kind,'button':'right','clickCount':1,**point})
+   item='Array.from(document.querySelectorAll("[role=menuitem]")).find(e=>e.textContent.trim().toLowerCase()==="rename chat")'
+   wait(lambda:cdp.evaluate('Boolean('+item+')'));cdp.click(item)
+   target='document.querySelector("[role=dialog] .dialog-form input")'
+   wait(lambda:cdp.evaluate('Boolean('+target+')'));cdp.click(target)
+   for kind in ('keyDown','keyUp'):cdp.call('Input.dispatchKeyEvent',{'type':kind,'key':'a','code':'KeyA','windowsVirtualKeyCode':65,'modifiers':2})
+   cdp.call('Input.insertText',{'text':title});cdp.click(cdp.button('Rename'))
+   wait(lambda:any(row['id']==sid and row['title']==title for row in get('/api/sessions')['sessions']))
+   wait(lambda:not cdp.evaluate('Boolean(document.querySelector("[role=dialog]"))'))
+   events=get('/api/sessions/'+sid)['events']
+   assert any(event.get('type')=='session_created' for event in events)
+  assert not cdp.evaluate('Boolean(document.querySelector(".error-toast"))')
+  (root/'creation-acceptance.png').write_bytes(base64.b64decode(cdp.call('Page.captureScreenshot',{'format':'png'})['data']))
+  os.killpg(active_server.pid,signal.SIGTERM);assert active_server.wait(timeout=15) in (0,-signal.SIGTERM)
+  creation_log=(root/'creation-restart.log').open('w');logs.append(creation_log)
+  creation_server=subprocess.Popen([str(repo/'server/.venv/bin/python'),str(repo/'server/agent_server.py'),'serve','--bind','127.0.0.1','--port',str(server_port)],env=env,stdout=creation_log,stderr=creation_log,start_new_session=True);processes.append(creation_server)
+  wait(lambda:get('/api/health'))
+  assert len(get('/api/sessions')['sessions'])==count+2
+  assert [get('/api/sessions/'+sid)['session']['title'] for sid in created]==['Native Created One','Native Created Two']
+  wait(lambda:'WebSocket /api/sessions/'+created[-1]+'/events' in (root/'creation-restart.log').read_text())
+  wait(lambda:'Native Created Two' in cdp.evaluate('document.body.innerText'))
+  print('PASS: Real desktop creation rejected a failed save with no retained record, retried twice through native rules, emitted creation events and retained both chats after restart.',flush=True)
  if options.native_registry_binary:
   native_state=root/'native-registry-state';native_state.mkdir(mode=0o700)
   snapshot=(root/'state/sessions.json').read_bytes()
@@ -249,7 +302,7 @@ try:
   assert event['client_api_ready'] is False
   request=urllib.request.Request('http://'+event['address']+'/internal/native/v1/session-registry',headers={'X-AgentsDock-Token':'synthetic-native-registry-secret'})
   with urllib.request.urlopen(request,timeout=3) as response:status=json.load(response)
-  assert status['record_count']==len(json.loads(snapshot))==2
+  assert status['record_count']==len(json.loads(snapshot))
   assert status['writes']==0 and status['client_api_ready'] is False
   os.killpg(native.pid,signal.SIGTERM);assert native.wait(timeout=15)==0
   assert (native_state/'sessions.json').read_bytes()==snapshot

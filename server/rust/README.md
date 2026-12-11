@@ -358,6 +358,27 @@ bytes. This validates format handoff, not UI use of native session APIs.
 
 ## Native session settings transitions
 
+`sessions/creation` separates runtime-source inheritance, provider identity/
+creation-only title recognition and initial record projection. Its inputs are
+validated request data and explicit provider/workspace/default observations.
+New and forked records always begin with empty cross-chat route authority;
+staged forks and history imports retain their distinct recovery markers.
+The native registry's `Create` command requires a staged durable transaction
+and assigns section order against the live committed registry. This command
+does not imply an atomic event append, provider import, file creation or cleanup.
+
+`native_session_creation.py` installs these rules with the existing session
+opt-in. The host still owns provider/workspace checks, SDK title observation,
+directory lifecycle, the admission lock, event append and cancellation-aware
+rollback. Agent creation metadata stays outside the JSON adapter. All session
+adapters are included in server-only source package inventories; the optional
+extension must still be installed separately, and stale bridges fail startup.
+This is not a signed native server package or independent public create API.
+An isolated source-built offscreen desktop exercised a failed creation save,
+cleanup/retry, repeated creation/rename, creation events and restart persistence.
+The application used its maintained HTTP host, with Rust creation rules enabled.
+No live provider turn or whole-service efficiency gain is claimed.
+
 `update` owns the post-preflight SessionStore settings transition rules, using a
 separate `policy` module for permission vocabularies, profile/prompt bounds and
 subagent validation. The plan separates pre-event backend effects from settings,

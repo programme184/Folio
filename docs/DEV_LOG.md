@@ -15067,3 +15067,33 @@ source-built offscreen desktop repeated the recovery/failure/retry/restart
 journey against the rebuilt wheel and daemon. These checks do not accept a
 complete native public API, live provider behavior, other platforms or the
 signed old-install upgrade bridge.
+
+
+### Native session creation rules (development source)
+
+Split creation into native runtime-source inheritance, provider identities/title
+recognition and initial-record projection. The registry's staged creation command
+assigns ordering from current state and cannot be admitted as a plain patch.
+New/forked chats start without inherited cross-chat routes. The opt-in host
+retains provider/workspace observations, directory/event ownership and joined
+failure cleanup; opaque agent metadata does not enter the JSON adapter. Source
+runtime inventories now include all optional native host adapters. No accepted
+installer hash, public release or service deployment changed.
+
+An isolated source-built offscreen desktop (1.0.12-beta.8) exercised an actual
+creation-save failure with no retained chat/directory, two successful retries,
+renames, creation events and restart persistence through authenticated HTTP.
+The native daemon then loaded an unchanged disposable copy of that app snapshot.
+This validates native creation rules and format handoff, not independent native
+HTTP creation or live provider execution. Complete native application effects,
+public APIs and the remaining server migration stay active. No creation or
+whole-server performance improvement is claimed.
+
+The rebuilt source-distribution wheel completed 307 affected Python 3.12
+checks: 303 passed and four optional real-Gemini-CLI checks were skipped.
+The same ABI3 wheel passed 21 focused creation/settings/projection checks on
+Python 3.13. All 38 native session tests and the Rust workspace passed, along
+with all-feature warning-free Clippy, formatting, licenses, the 265-route
+baseline and 23 isolated source-package inventory/reproducibility checks.
+Electron type checking and the production compilation passed; these are local
+development builds, with no release packaging, publishing or deployment.

@@ -49,6 +49,43 @@ fn long_window() -> Config {
 }
 
 #[tokio::test]
+async fn creation_transactions_assign_live_order_and_persist_without_inheriting_grants() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let input = crate::creation::tests::prepared("a");
+    let rejected = registry
+        .apply(Command::Create(Box::new(input)), None, SaveMode::Durable)
+        .await;
+    assert_eq!(rejected.unwrap_err().status, 400);
+    for (id, order) in [("a", 1000.0), ("b", 0.0)] {
+        let input = crate::creation::tests::prepared(id);
+        registry
+            .transact(Command::Create(Box::new(input)), None)
+            .await
+            .unwrap();
+        let snapshot = registry.snapshot().await.unwrap();
+        assert_eq!(snapshot.records[id]["sort_order"], order);
+        assert_eq!(snapshot.records[id]["provider_jobs_access"], "blocked");
+        assert_eq!(snapshot.persisted_revision, snapshot.revision);
+        assert_eq!(snapshot.durable_revision, snapshot.revision);
+    }
+    let duplicate = registry
+        .transact(
+            Command::Create(Box::new(crate::creation::tests::prepared("a"))),
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(duplicate.status, 409);
+    registry.shutdown().await.unwrap();
+    let reopened = Registry::open(root.owner(), long_window()).await.unwrap();
+    let snapshot = reopened.snapshot().await.unwrap();
+    assert_eq!(snapshot.records.len(), 2);
+    assert_eq!(snapshot.records["b"]["sort_order"], 0.0);
+    reopened.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn coalesces_and_flushes_shared_snapshots_without_copying_other_payloads() {
     let root = Root::new();
     let registry = Registry::open(root.owner(), long_window()).await.unwrap();
