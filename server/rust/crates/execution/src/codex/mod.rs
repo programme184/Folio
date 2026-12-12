@@ -1,6 +1,8 @@
 //! Durable native fork adoption and startup recovery. No credential discovery.
 mod adoption;
 mod handoff;
+mod writers;
+pub use writers::{WriterContext, WriterOperation, WriterStage, Writers};
 mod recovery;
 mod resolver;
 mod retirement;

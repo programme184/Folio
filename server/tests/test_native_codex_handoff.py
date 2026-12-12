@@ -212,6 +212,11 @@ class NativeHandoffTests(unittest.IsolatedAsyncioTestCase):
             records['chat']['_codex_provider_unarchive_pending'] = ['native-child']; path.write_text(json.dumps(records))
             self.assertEqual(self.call(root)['error']['status'], 409)
             self.assertFalse((root / 'admin' / MARKER).exists())
+            records['chat'].pop('_codex_provider_unarchive_pending')
+            records['chat']['_codex_provider_restore_tree'] = {'version': 1}
+            path.write_text(json.dumps(records))
+            self.assertEqual(self.call(root)['error']['status'], 409)
+            self.assertFalse((root / 'admin' / MARKER).exists())
 
     async def test_same_binding_model_change_uses_the_durable_decision(self):
         for stage in ('Intent', 'Decision'):

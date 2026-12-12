@@ -57,7 +57,9 @@ idle admission, restore descendants or change credential bindings. Its local
 loading update is tied to the observed load identity and current turn, so a late
 archive receipt cannot erase a later resume/owner. The application must verify
 borrowers, goals and terminals and persist restoration before releasing a writer.
-That application transaction, recovery and API/UI assembly remain pending.
+The execution package now provides durable writer-tree restoration; complete
+idle/alias/goal admission and API/UI assembly remain pending. Archived descendant
+queries are explicit; the original unarchived helper keeps its wire contract.
 
 `test_native_codex_inspection.py` compares these helpers with the maintained
 client over a real stdio peer. `manual_native_codex_inspection.py` additionally

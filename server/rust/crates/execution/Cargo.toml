@@ -29,5 +29,9 @@ required-features = ["fixture-tools"]
 name = "codex_handoff_driver"
 required-features = ["fixture-tools"]
 
+[[example]]
+name = "codex_writers_driver"
+required-features = ["fixture-tools"]
+
 [dev-dependencies.sha2]
 version = "0.10.9"

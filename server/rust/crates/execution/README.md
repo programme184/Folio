@@ -66,7 +66,7 @@ conflicts, legacy root permissions and real authenticated startup recovery.
 release to native session/binding commit, then configures the replacement SDK
 from Rust store resolution rather than projecting keys through Python. The old
 SDK's unrelated busy turn continues on its original endpoint. Models are stubs.
-Automatic borrower/alias/goal admission, durable native descendant restoration,
+Automatic borrower/alias/goal admission,
 public events/API/UI, live content parity and update/performance gates remain.
 
 Startup ownership reconciliation scans session rows once and shares one durable
@@ -118,6 +118,38 @@ An isolated actual SDK journey verifies writer retention after unsubscribe,
 explicit release/restoration retaining history bytes and a paused goal, and a
 second SDK generation continuing that thread through another loopback endpoint
 while an observed busy turn keeps the first generation/endpoint alive.
-This does not complete this package's pending idle handoff transaction: durable
-descendant recovery, live borrower/goal admission and credential/session binding
-publication still need coordinated ownership before public API/UI cutover.
+The writer service below now supplies durable descendant recovery; live
+borrower/goal admission and the joined lifecycle still require coordinated
+ownership before public API/UI cutover.
+
+`codex/writers` separates bounded operation ownership, state/CAS publication,
+SDK proofs, ordered tree replay and workflow coordination. Caller admission must
+hold the chat lifecycle, verify idleness/native credential scope, and retire any
+old SDK generation before replacement recovery. RPCs do not hold the registry
+mutation barrier. Per-chat admission excludes duplicate jobs; admitted restoration
+survives caller cancellation/loss and is joined before registry shutdown.
+
+Positive-only legacy markers support per-thread recovery and strict native
+rejection fallback: exact relationship/identity, terminal turn and existing
+canonical unarchived rollout. Transport failure never establishes restoration.
+A failed parent response retains all affected markers even when a child succeeds.
+Native 0.177.1 unarchive recursively restores the subtree, including descendants
+archived before the handoff. When negative selections exist, the service captures
+both native lists and proven ancestry, then durably publishes the exact original
+states before archive. Whole-tree replay applies ancestors before descendants,
+including mixed archived-parent/unarchived-grandchild states. It clears both
+markers atomically only after every step succeeds. Archive rejection fallback
+requires an exact archived rollout and no loaded native writer. Corrupt ancestry,
+identity/CAS conflicts and incomplete proofs keep recovery evidence. The maintained
+Python host refuses these newer tree checkpoints rather than consuming only their
+positive subset; signed old-install compatibility remains unaccepted.
+
+`test_native_codex_writers.py` crosses real stdio, registry and process boundaries,
+including caller loss, interrupted replay, concurrent edits and negative proof
+failures. `manual_native_codex_writers.py` uses actual Codex 0.177.1 native children
+and deterministic model endpoints: parent/child file bytes and a paused goal
+survive, an originally archived child stays archived, and a second use succeeds.
+Forced host exits at prepare/archive/restore retain the tree for a replacement
+SDK. The harness explicitly verifies/retires its old isolated SDK; this does not
+accept automatic host-crash generation supervision, public app/UI or live content
+parity. No installed application is operated by these harnesses.

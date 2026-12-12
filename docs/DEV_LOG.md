@@ -15903,3 +15903,48 @@ public event/API/UI assembly, remaining features/providers, full native content
 parity, whole-service performance and signed upgrade/rollback remain migration
 work. The full goal stays active and native client readiness remains false.
 No release, upload, deployment or working user application was changed.
+
+## Native Codex writer-tree restoration
+
+Added a Rust application service with separate tracked ownership, durable
+session/CAS, native proof, tree replay and workflow modules. Per-chat admission
+prevents duplicate release jobs; caller cancellation/loss joins required
+restoration. SDK waits do not hold the registry mutation barrier. Concurrent
+user title and pending-selection edits survive; changed native identity or
+recovery metadata retains evidence instead of clearing it.
+
+Actual Codex 0.177.1 testing exposed recursive parent unarchive also restoring
+previously archived descendants. The native service now snapshots both archive
+states and proven ancestry before releasing the parent, then replays original
+states in ancestor order, including archived-parent/unarchived-grandchild trees.
+A whole-tree checkpoint survives partial acknowledgements and clears atomically
+only after every step succeeds. Positive-only legacy markers remain supported.
+Only explicit native rejection allows strict file/identity/state fallback;
+transport failures keep the markers. The maintained Python host and native
+binding publisher refuse an outstanding newer tree. Existing handoff checkpoint
+schema remains decodable across this change.
+
+An isolated actual SDK journey creates completed native children, releases and
+restores through the Rust service, preserves rollout bytes and a paused goal,
+leaves a previously archived child archived and repeats the workflow. Forced
+host exits at prepare/archive/restore recover through a replacement SDK after
+the harness explicitly verifies/retires the old generation. Deterministic peers
+exercise partial errors, malformed ancestry, rejected archive/unarchive proofs,
+caller loss, duplicate admission and concurrent edits over real stdio/storage.
+
+Validation: 53 focused writer/handoff/inspection/settings/legacy-guard checks
+passed with fresh extracted-source executables and the installed wheel. The
+installed model checks (7) and extracted native registry checks (5) also passed;
+all 17 new writer checks passed on Python 3.13. Workspace tests, the final 68
+session tests, Clippy, formatting and affected production builds passed. The
+fresh source archive matched all 226 applicable source/license files, and its
+extracted writer service repeated the actual SDK crash/recovery journey. The
+265-route inventory, dependency notices and signed update pins are unchanged.
+
+This is internal execution-service acceptance with synthetic loopback models,
+not public app/UI or live-provider content acceptance. Automatic native
+borrower/alias/goal admission, host-crash SDK supervision, the joined handoff
+lifecycle, event/API assembly, other providers/features, whole-service
+performance and signed upgrade/rollback remain active migration work. The
+complete objective remains active and native client readiness stays false.
+No release, deployment, artifact upload or working user application was operated.

@@ -6,4 +6,9 @@ pub mod command;
 pub mod endpoint;
 #[cfg(unix)]
 mod owned;
+/// Bounded cancellation-owned jobs shared by SDK/application maintenance ports.
+#[cfg(unix)]
+pub mod operations {
+    pub use crate::owned::{Task, Tracker};
+}
 mod process;

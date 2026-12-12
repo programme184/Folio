@@ -17,6 +17,33 @@ const CONTROL: &[&str] = &[
 pub struct HandoffPlan {
     checkpoint: Value,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn existing_checkpoint_schema_recovers_and_new_tree_fences_replay() {
+        let row = json!({"id":"chat","backend":"codex","session_id":"parent","model":"old","_codex_provider_pending":{"model":"next"}});
+        let plan = HandoffPlan::prepare(&row, "codex", "2030-01-01T00:00:00Z")
+            .unwrap()
+            .unwrap();
+        assert!(
+            plan.checkpoint()["before"]
+                .get(super::super::TREE_FIELD)
+                .is_none()
+        );
+        let restored = HandoffPlan::decode(plan.checkpoint()).unwrap();
+        assert_eq!(restored.state(&row).unwrap(), HandoffState::Before);
+        let mut changed = row.clone();
+        changed[super::super::TREE_FIELD] = json!({"version":1});
+        assert!(restored.state(&changed).is_err());
+        assert!(restored.apply(&mut changed).is_err());
+        assert_eq!(changed["model"], "old");
+        let mut injected = row;
+        injected["_codex_provider_pending"][super::super::TREE_FIELD] = json!({"version":1});
+        assert!(HandoffPlan::prepare(&injected, "codex", "2030-01-01T00:00:00Z").is_err());
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HandoffState {
     Before,
@@ -63,7 +90,9 @@ impl HandoffPlan {
         let Some(pending) = row["_codex_provider_pending"].as_object() else {
             return Ok(None);
         };
-        if scalar::truth(&row["_codex_provider_unarchive_pending"]) {
+        if scalar::truth(&row["_codex_provider_unarchive_pending"])
+            || !row["_codex_provider_restore_tree"].is_null()
+        {
             return Err(bad());
         }
         let mut keys = std::collections::BTreeSet::new();
@@ -99,6 +128,7 @@ impl HandoffPlan {
             "codex_thread_id",
             "codex_goal",
             "_codex_provider_unarchive_pending",
+            "_codex_provider_restore_tree",
         ] {
             if after.get(key) != row.get(key) {
                 return Err(bad());
@@ -152,6 +182,11 @@ impl HandoffPlan {
         &self.checkpoint["to"]
     }
     pub fn state(&self, row: &Value) -> Result<HandoffState> {
+        // Keep the existing checkpoint schema decodable after this service
+        // upgrade, while fencing a newer writer tree at every replay step.
+        if !row[super::TREE_FIELD].is_null() {
+            return Err(bad());
+        }
         let keys = self.checkpoint["before"]
             .as_object()
             .expect("validated handoff")

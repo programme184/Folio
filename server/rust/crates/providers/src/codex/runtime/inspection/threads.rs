@@ -29,11 +29,29 @@ impl Runtime {
         thread: &str,
         page_size: u64,
     ) -> Result<Vec<Value>, Error> {
+        self.descendant_threads(thread, page_size, false).await
+    }
+    pub async fn list_archived_descendant_threads(
+        &self,
+        thread: &str,
+        page_size: u64,
+    ) -> Result<Vec<Value>, Error> {
+        self.descendant_threads(thread, page_size, true).await
+    }
+    async fn descendant_threads(
+        &self,
+        thread: &str,
+        page_size: u64,
+        archived: bool,
+    ) -> Result<Vec<Value>, Error> {
         protocol::nonempty(thread)?;
         limit(Some(page_size))?;
         self.claim_thread(thread)?;
-        let params = json!({"ancestorThreadId":thread,"limit":page_size,"useStateDbOnly":true,
+        let mut params = json!({"ancestorThreadId":thread,"limit":page_size,"useStateDbOnly":true,
             "sourceKinds":["subAgent","subAgentReview","subAgentCompact","subAgentThreadSpawn","subAgentOther"]});
+        if archived {
+            params["archived"] = json!(true);
+        }
         let rows = self
             .inspect_pages("thread/list", params, false, |row| {
                 let valid = match &row["id"] {

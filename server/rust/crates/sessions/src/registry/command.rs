@@ -8,6 +8,12 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    RestoreCodexWriters {
+        id: String,
+        anchor: Value,
+        expected: Value,
+        next: Value,
+    },
     FinishCodexHandoff {
         id: String,
         checkpoint: Value,
@@ -122,6 +128,7 @@ impl Command {
             | Self::PinCodexProvider { .. }
             | Self::StageCodexProvider { .. }
             | Self::FinishCodexHandoff { .. }
+            | Self::RestoreCodexWriters { .. }
             | Self::Batch(_) => true,
             Self::Patch { mutation, .. } => mutation
                 .set
@@ -174,6 +181,20 @@ impl Command {
                     }
                 }
                 Ok(json!(pins))
+            }
+            Self::RestoreCodexWriters {
+                id,
+                anchor,
+                expected,
+                next,
+            } => {
+                let row = records.get_mut(&id).ok_or(crate::Error::Rule(
+                    409,
+                    "native writer restoration session disappeared",
+                ))?;
+                crate::provider_settings::restoration_change(row, &anchor, &expected, &next)?
+                    .apply(Arc::make_mut(row))?;
+                Ok(json!(true))
             }
             Self::FinishCodexHandoff { id, checkpoint } => {
                 let plan = crate::provider_settings::HandoffPlan::decode(&checkpoint)?;

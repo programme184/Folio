@@ -6,7 +6,7 @@ use std::{
 };
 use tokio::sync::{Semaphore, oneshot, watch};
 #[derive(Clone)]
-pub(crate) struct Tracker {
+pub struct Tracker {
     permits: Arc<Semaphore>,
     jobs: Arc<Mutex<Jobs>>,
 }
@@ -29,7 +29,7 @@ impl Tracker {
             jobs: Arc::new(Mutex::new(Jobs::default())),
         })
     }
-    pub(crate) fn start<T, F, Fut>(&self, work: F) -> Result<Task<T>, Error>
+    pub fn start<T, F, Fut>(&self, work: F) -> Result<Task<T>, Error>
     where
         T: Send + 'static,
         F: FnOnce(watch::Receiver<bool>) -> Fut + Send + 'static,
@@ -106,7 +106,7 @@ impl Tracker {
     }
 }
 
-pub(crate) struct Task<T> {
+pub struct Task<T> {
     stop: watch::Sender<bool>,
     completion: watch::Receiver<bool>,
     result: oneshot::Receiver<Result<T, Error>>,

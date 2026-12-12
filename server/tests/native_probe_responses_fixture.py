@@ -17,7 +17,9 @@ def frames(number, items):
         added = dict(item)
         if 'status' in added:
             added['status'] = 'in_progress'
-        added[{'function_call': 'arguments', 'message': 'content', 'reasoning': 'summary'}[item['type']]] = '' if item['type'] == 'function_call' else []
+        field, initial = {'function_call': ('arguments', ''), 'tool_search_call': ('arguments', {}),
+                          'message': ('content', []), 'reasoning': ('summary', [])}[item['type']]
+        added[field] = initial
         result.append({'type': 'response.output_item.added', 'output_index': index,
                        'item': added})
         if item['type'] == 'function_call':

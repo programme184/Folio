@@ -86916,6 +86916,10 @@ async def release_codex_provider_writers(manager: CodexAppServerManager, session
     session = STORE.sessions.get(session_id)
     if session is None:
         return
+    # The native service owns recursive archive-state replay. A legacy host
+    # must not consume only its positive (unarchive) subset after a crash.
+    if session.get("_codex_provider_restore_tree") is not None:
+        raise RuntimeError("Native writer tree restoration is required before provider handoff.")
     parent_id = session_codex_thread_id(session)
     recovery = list(dict.fromkeys(session.get("_codex_provider_unarchive_pending") or []))
 
@@ -87002,6 +87006,8 @@ async def apply_codex_provider_when_idle(session_id: str, *, ignore_task=None) -
     session = STORE.sessions.get(session_id)
     if not session:
         return False
+    if session.get("_codex_provider_restore_tree") is not None:
+        raise RuntimeError("Native writer tree restoration is required before provider handoff.")
     if session.get("_codex_provider_unarchive_pending") and not isinstance(session.get("_codex_provider_pending"), dict):
         async with STORE._lock:
             session["_codex_provider_pending"] = codex_provider.runtime_selection(session)

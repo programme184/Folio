@@ -322,6 +322,28 @@ maintained Python reader validation passed with credential bytes preserved.
 This does not complete the discovery network layer, picker/public API or idle
 SDK handoff; real app and full migration acceptance remain pending.
 
+Native writer release/restoration now has separate execution ownership, state,
+proof, tree and workflow modules. Per-chat tracked jobs survive caller loss;
+SDK I/O stays outside the registry mutation barrier and short durable CAS steps
+preserve concurrent title/pending-choice edits. Legacy positive markers recover
+individually, with strict relationship/terminal/file proofs only after an explicit
+native rejection. A failed parent barrier retains every affected marker.
+
+Actual Codex 0.177.1 exposed recursive unarchive restoring previously archived
+children. The service now snapshots both archive states with proven ancestry and
+stores a versioned whole-tree checkpoint before parent archive. Ancestor-first
+replay restores both positive and negative selections, including mixed-state
+subtrees; every step must succeed before the two markers clear atomically. The
+maintained legacy host and native binding publisher refuse pending native trees.
+An actual isolated SDK journey exercises completed native children, retained
+history/paused goal, preserved pre-archived child, repeated use and forced host
+exit/replay after explicit old-generation retirement. Deterministic peers cover
+partial failures, cancellation, ownership/marker CAS and invalid file evidence.
+This is an internal application service, not public app acceptance: automatic
+borrower/alias/goal admission, crash-time SDK generation supervision, joined
+handoff/event/API/UI assembly, other providers/features, same-contract whole-server
+performance and signed upgrade/rollback remain active migration work.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
