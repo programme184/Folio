@@ -37,6 +37,14 @@ async fn run() -> Result<(), Box<dyn Error>> {
     .await?;
     sessions.drain_cleanup().await?;
     #[cfg(unix)]
+    agentsdock_execution::codex::Settings::new(
+        sessions.clone(),
+        agentsdock_providers::codex::credentials::Store::new(fork_ledger.clone()),
+        options.default_backend.clone(),
+    )?
+    .recover()
+    .await?;
+    #[cfg(unix)]
     let forks = agentsdock_execution::codex::Forks::capture(
         sessions.clone(),
         fork_ledger,

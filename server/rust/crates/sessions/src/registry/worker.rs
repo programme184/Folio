@@ -1,6 +1,6 @@
 use super::{
-    Command, Config, Error, Message, Receipt, Records, Reply, Result, SaveMode, Snapshot,
-    disk::Sink, journal::Outcome,
+    Command, CommittedStep, CommittedWorkflow, Config, Error, Message, Receipt, Records, Reply,
+    Result, SaveMode, Snapshot, disk::Sink, journal::Outcome,
 };
 use serde_json::Value;
 use std::{collections::VecDeque, sync::Arc};
@@ -45,7 +45,7 @@ impl Pending {
     }
 }
 enum Work {
-    Effect(Result<Value>),
+    Effect(Result<CommittedStep>),
     Cleanup(Result<Value>),
     Snapshot(Result<()>),
     Transaction(Outcome),
@@ -67,6 +67,7 @@ enum Kind {
         candidate: Arc<Records>,
         receipt: Receipt,
         reply: Reply,
+        next: Option<CommittedWorkflow>,
     },
     Recovery {
         reply: Reply,
@@ -267,6 +268,7 @@ pub(super) async fn run(
                         candidate,
                         receipt,
                         reply,
+                        next,
                     } => {
                         let result = match outcome {
                             Ok(Work::Transaction(Outcome::Committed { cleanup_pending })) => {
@@ -310,11 +312,32 @@ pub(super) async fn run(
                                 Err(error)
                             }
                         };
-                        let _ = reply.send(result);
+                        match (result, next) {
+                            (Ok(_), Some(effect)) if recovery.is_none() => {
+                                let snapshot=Snapshot {records:records.clone(),revision,persisted_revision:persisted,durable_revision,writes,last_write_failed:false,recovery_required:false,pending_cleanup:sink.reserved().len()};
+                                flight=Some(Flight {task:tokio::spawn(async move {Work::Effect(effect(snapshot).await)}),kind:Kind::Effect {reply}});
+                            }
+                            (Ok(_), Some(_)) => {let _=reply.send(Err(recovery_error()));}
+                            (result, _) => {let _=reply.send(result);}
+                        }
                     }
                     Kind::Effect {reply} => {
                         let result=match outcome {Ok(Work::Effect(result))=>result,Err(_)=>Err(Error::storage("committed application effect stopped; external recovery may be required")),_=>Err(Error::storage("invalid committed effect result"))};
-                        let _=reply.send(result.map(|value|Receipt {revision,value}));
+                        match result {
+                            Ok(CommittedStep::Done(value)) => {let _=reply.send(Ok(Receipt {revision,value}));}
+                            Err(error) => {let _=reply.send(Err(error));}
+                            Ok(CommittedStep::Commit {command,next:effect}) => {
+                                let retirements=command.retirement_ids();
+                                let mut candidate=records.clone();let mut next=revision;
+                                match sink.validate().and_then(|()|execute(&mut candidate,&mut next,command,Some(revision),&sink.reserved())) {
+                                    Err(error)=>{let _=reply.send(Err(error));}
+                                    Ok(receipt)=>{
+                                        let before=records.clone();let after=candidate.clone();let sink=sink.clone();
+                                        flight=Some(Flight {task:tokio::task::spawn_blocking(move ||Work::Transaction(sink.transact_cleanup(&before,&after,&retirements))),kind:Kind::Transaction {candidate,receipt,reply,next:Some(effect)}});
+                                    }
+                                }
+                            }
+                        }
                     }
                     Kind::Cleanup {reply} => {
                         let result=match outcome {Ok(Work::Cleanup(result))=>result,Err(error)=>Err(Error::storage(format!("session cleanup failed: {error}"))),_=>Err(Error::storage("invalid cleanup result"))};
@@ -515,6 +538,7 @@ pub(super) async fn run(
                                         candidate,
                                         receipt,
                                         reply,
+                                        next: None,
                                     },
                                 });
                             }

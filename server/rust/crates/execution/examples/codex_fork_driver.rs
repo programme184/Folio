@@ -1,7 +1,7 @@
 //! Fixture-only real SDK/registry/fork application boundary.
 #[cfg(unix)]
 mod fixture {
-    use agentsdock_execution::codex::{Forks, NativeRetirement};
+    use agentsdock_execution::codex::{Forks, NativeRetirement, Settings};
     use agentsdock_lifecycle::ProcessOwnership;
     use agentsdock_providers::codex::{
         Client, Config,
@@ -56,6 +56,8 @@ mod fixture {
             .transpose()?
             .unwrap_or_else(Binding::normal);
         let credentials = agentsdock_providers::codex::credentials::Store::new(ledger.clone());
+        let settings = Settings::new(registry.clone(), credentials.clone(), "codex".into())?;
+        settings.recover().await?;
         let client_config = if setup["credentials"] == true {
             credentials.for_binding(&scope)?.configure(config(&setup)?)
         } else {
@@ -81,6 +83,7 @@ mod fixture {
             },
         )?;
         emit(json!({"initialized":runtime.client().initialize_result()})).await?;
+        let mut live_turns = BTreeMap::new();
         while let Some(line) = input.next_line().await? {
             let op: Value = serde_json::from_str(&line)?;
             let thread = op["thread"].as_str().unwrap_or("");
@@ -89,6 +92,64 @@ mod fixture {
             }
             let result: std::result::Result<Value, Error> = async {
                 Ok(match op["op"].as_str().unwrap_or("") {
+                    "settings_change" => {
+                        let input = if op["selection"].is_null() {
+                            None
+                        } else {
+                            Some(
+                                agentsdock_providers::codex::credentials::NewSelection::parse(
+                                    &op["selection"],
+                                )
+                                .map_err(|failure| Error {
+                                    status: failure.status,
+                                    message: failure.message.into(),
+                                })?,
+                            )
+                        };
+                        settings.change(input, false).await?
+                    }
+                    "sessions" => json!(registry.snapshot().await?.records),
+                    "turn_start" => {
+                        if live_turns.contains_key(thread) {
+                            return Err(Error {
+                                status: 409,
+                                message: "fixture turn already owned".into(),
+                            });
+                        }
+                        let turn = runtime
+                            .begin_turn(
+                                thread,
+                                op["input"].as_array().cloned().unwrap_or_default(),
+                                json!({}),
+                                false,
+                                None,
+                            )
+                            .map_err(sdk)?
+                            .accept()
+                            .await
+                            .map_err(sdk)?;
+                        let id = turn.snapshot().map_err(sdk)?.initial_turn_id;
+                        live_turns.insert(thread.to_owned(), turn);
+                        json!({"turn":id})
+                    }
+                    "turn_finish" => {
+                        let turn = live_turns.remove(thread).ok_or_else(|| Error {
+                            status: 404,
+                            message: "fixture turn not owned".into(),
+                        })?;
+                        let mut events = vec![];
+                        loop {
+                            let event = turn.next().await.map_err(sdk)?;
+                            let done = event.value["method"] == "turn/completed";
+                            events.push((*event.value).clone());
+                            if done {
+                                break;
+                            }
+                        }
+                        let id = turn.snapshot().map_err(sdk)?.initial_turn_id;
+                        turn.close();
+                        json!({"turn":id,"events":events})
+                    }
                     "start" => {
                         let id = runtime
                             .start_thread(op["params"].clone())

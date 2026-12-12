@@ -2,6 +2,167 @@ use super::tests::{Root, insert, long_window};
 use super::*;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[tokio::test]
+async fn workflow_publishes_each_durable_step_without_releasing_admitted_ownership() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let (entered, entry) = oneshot::channel();
+    let (release, gate) = oneshot::channel();
+    let worker = registry.clone();
+    let effect = tokio::spawn(async move {
+        worker
+            .committed_workflow(Box::new(move |_| {
+                Box::pin(async move {
+                    Ok(CommittedStep::Commit {
+                        command: insert("pinned"),
+                        next: Box::new(move |snapshot| {
+                            Box::pin(async move {
+                                assert_eq!(snapshot.durable_revision, snapshot.revision);
+                                assert!(snapshot.records.contains_key("pinned"));
+                                entered.send(()).unwrap();
+                                gate.await.unwrap();
+                                Ok(CommittedStep::Commit {
+                                    command: insert("pending"),
+                                    next: Box::new(move |snapshot| {
+                                        Box::pin(async move {
+                                            assert_eq!(
+                                                snapshot.durable_revision,
+                                                snapshot.revision
+                                            );
+                                            assert!(snapshot.records.contains_key("pending"));
+                                            assert!(!snapshot.records.contains_key("later"));
+                                            Ok(CommittedStep::Done(json!("done")))
+                                        })
+                                    }),
+                                })
+                            })
+                        }),
+                    })
+                })
+            }))
+            .await
+    });
+    entry.await.unwrap();
+    let snapshot = registry.snapshot().await.unwrap();
+    assert!(snapshot.records.contains_key("pinned"));
+    assert!(!snapshot.records.contains_key("pending"));
+    let disk: Value =
+        serde_json::from_slice(&std::fs::read(root.0.join("sessions.json")).unwrap()).unwrap();
+    assert!(disk.get("pinned").is_some());
+    effect.abort();
+    assert!(effect.await.unwrap_err().is_cancelled());
+    let writer = registry.clone();
+    let mut later =
+        tokio::spawn(async move { writer.apply(insert("later"), None, SaveMode::Durable).await });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(20), &mut later)
+            .await
+            .is_err()
+    );
+    release.send(()).unwrap();
+    later.await.unwrap().unwrap();
+    registry.shutdown().await.unwrap();
+    let reopened = Registry::open(root.owner(), long_window()).await.unwrap();
+    let rows = reopened.snapshot().await.unwrap().records;
+    assert!(
+        rows.contains_key("pinned") && rows.contains_key("pending") && rows.contains_key("later")
+    );
+    reopened.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn workflow_failed_command_never_runs_continuation_and_preserves_prior_commit() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let called = Arc::new(AtomicBool::new(false));
+    let flag = called.clone();
+    let error = registry
+        .committed_workflow(Box::new(move |_| {
+            Box::pin(async move {
+                Ok(CommittedStep::Commit {
+                    command: insert("pinned"),
+                    next: Box::new(move |_| {
+                        Box::pin(async move {
+                            Ok(CommittedStep::Commit {
+                                command: insert("pinned"),
+                                next: Box::new(move |_| {
+                                    Box::pin(async move {
+                                        flag.store(true, Ordering::Release);
+                                        Ok(CommittedStep::Done(Value::Null))
+                                    })
+                                }),
+                            })
+                        })
+                    }),
+                })
+            })
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, 409);
+    assert!(!called.load(Ordering::Acquire));
+    assert!(
+        registry
+            .snapshot()
+            .await
+            .unwrap()
+            .records
+            .contains_key("pinned")
+    );
+    registry
+        .apply(insert("retry"), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn workflow_failed_publication_preserves_disk_and_never_runs_next_external_effect() {
+    let root = Root::new();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    let called = Arc::new(AtomicBool::new(false));
+    let flag = called.clone();
+    let path = root.0.join("sessions.json");
+    let held = root.0.join("held-sessions.json");
+    let moved = path.clone();
+    let saved = held.clone();
+    let error = registry
+        .committed_workflow(Box::new(move |_| {
+            Box::pin(async move {
+                std::fs::rename(&moved, &saved).unwrap();
+                std::fs::create_dir(&moved).unwrap();
+                Ok(CommittedStep::Commit {
+                    command: insert("unsafe"),
+                    next: Box::new(move |_| {
+                        Box::pin(async move {
+                            flag.store(true, Ordering::Release);
+                            Ok(CommittedStep::Done(Value::Null))
+                        })
+                    }),
+                })
+            })
+        }))
+        .await
+        .unwrap_err();
+    assert_eq!(error.status, 500);
+    assert!(!called.load(Ordering::Acquire));
+    assert!(
+        !registry
+            .snapshot()
+            .await
+            .unwrap()
+            .records
+            .contains_key("unsafe")
+    );
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(&held, &path).unwrap();
+    registry
+        .apply(insert("retry"), None, SaveMode::Durable)
+        .await
+        .unwrap();
+    registry.shutdown().await.unwrap();
+}
 #[tokio::test]
 async fn effect_fsyncs_a_baseline_and_keeps_reads_available_while_mutations_queue() {
     let root = Root::new();

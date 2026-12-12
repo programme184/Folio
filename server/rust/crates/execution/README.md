@@ -21,8 +21,16 @@ to one provider identity, with no credential discovery or implicit substitution.
 The lazy store-backed resolver now selects verified current/archived credentials
 and canonical/legacy hashes under the same owned root, after committed ownership
 checks. Its admitted effect owns the configured SDK through retirement and close.
-The store now provides recoverable settings mutation. Coordinating old live
-session pinning, probe evidence and SDK reconfiguration, shared-manager alias
+The store now provides recoverable settings mutation. Native application settings
+coordination pins old session/thread revisions before pointer replacement and
+stages requested runtime fields afterward. Its private application journal spans
+the two stores: before pointer commit recovery abandons, afterward it finishes
+pending selections. Registry committed workflows preserve one mutation barrier
+through durable steps and external effects, remain snapshot-readable, and own
+admitted work after caller disappearance. Raw settings writes refuse outstanding
+application intent; exact before/after and credential conflicts retain evidence.
+Native startup reconciles before request admission without rewriting clean state.
+Probe evidence and SDK idle reconfiguration, shared-manager alias
 admission and full provider/API assembly remain migration gates.
 
 Startup ownership reconciliation scans session rows once and shares one durable
@@ -56,5 +64,14 @@ remain unchanged; this is not live account, settings UI or provider parity.
 
 The credential manual harness now routes save/replacement/Forget through the
 native private-store writer before reopening its owned application instance.
-That verifies write/read/SDK boundaries under isolation; it does not accept live
-settings changes while turns/goals run or the application's settings UI.
+That earlier journey verifies write/read/SDK boundaries under isolation; by
+itself it does not accept settings changes during turns/goals or settings UI.
+
+`codex_settings_driver` exercises owned application commits and forced process
+exits; it refuses unmarked state. `manual_native_codex_settings_application.py`
+additionally holds an actual native Codex turn at a gated loopback model response,
+then performs native application replacement/Forget. Both admitted turns complete
+on the original endpoint/key with active session identity preserved and pending
+selections durable. This accepts the busy-owner/persistence boundary only; SDK
+idle release/rebind, goal/descendant authority, live model content and the
+desktop's settings journey remain separate acceptance gates.

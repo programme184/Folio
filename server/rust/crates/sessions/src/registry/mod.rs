@@ -5,7 +5,7 @@
 //! the single writer prevents an older snapshot landing after a newer one.
 mod claim;
 mod effect;
-pub use effect::{CommittedEffect, EffectFuture};
+pub use effect::{CommittedEffect, CommittedStep, CommittedWorkflow, EffectFuture, WorkflowFuture};
 mod command;
 mod disk;
 #[cfg(feature = "fixture-tools")]
@@ -142,7 +142,7 @@ pub struct Receipt {
 type Reply = oneshot::Sender<Result<Receipt>>;
 enum Message {
     Effect {
-        effect: CommittedEffect,
+        effect: CommittedWorkflow,
         baseline_attempted: bool,
         reply: Reply,
     },
@@ -265,6 +265,17 @@ impl Registry {
     /// cancellation does not cancel the effect. The callback must not await a
     /// mutation/flush/shutdown on this same registry (that would deadlock).
     pub async fn committed_effect(&self, effect: CommittedEffect) -> Result<Receipt> {
+        self.committed_workflow(Box::new(move |snapshot| {
+            Box::pin(async move { effect(snapshot).await.map(CommittedStep::Done) })
+        }))
+        .await
+    }
+    /// Commits returned commands before invoking their continuation. The whole
+    /// admitted chain owns the exclusive mutation barrier, including after its
+    /// caller disappears. External effects need their own durable recovery
+    /// evidence: this is not a distributed rollback transaction. Callbacks must
+    /// not await writes, shutdown or another workflow on this registry.
+    pub async fn committed_workflow(&self, effect: CommittedWorkflow) -> Result<Receipt> {
         let (reply, receive) = oneshot::channel();
         self.sender
             .send(Message::Effect {

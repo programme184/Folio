@@ -138,79 +138,82 @@ impl Store {
     /// accepted by NewSelection or a caller's unvalidated HTTP body.
     pub fn save(&self, input: NewSelection, verified: bool) -> Result<String> {
         self.ledger.provider_settings(|admin, root, hook, guard| {
-            let (_, mut changes) = retention(root)?;
-            let before = root.read("settings.json", LIMIT)?;
-            let metadata = read(root, "settings.json")?.unwrap_or_else(|| json!({}));
-            let epoch = epoch(&metadata, true)?;
-            let mut identifier = None;
-            for _ in 0..8 {
-                let id = nonce()?;
-                if metadata["credential_id"] != id
-                    && root
-                        .read(&format!("credential-{id}.json"), LIMIT)?
-                        .is_none()
-                {
-                    identifier = Some(id);
-                    break;
-                }
-            }
-            let id = identifier.ok_or_else(unavailable)?;
-            let mut record = input.record();
-            let mut pointer = record.clone();
-            pointer
-                .as_object_mut()
-                .expect("new selection schema")
-                .remove("api_key");
-            record["binding"] = json!(input.fingerprint());
-            record["connection_epoch"] = json!(epoch);
-            changes.push(Change {
-                name: format!("credential-{id}.json"),
-                before: None,
-                after: encoded(&record)?,
-            });
-            pointer["credential_id"] = json!(id);
-            pointer["connection_epoch"] = json!(epoch);
-            if verified {
-                pointer["connection_verified"] = json!(true);
-            }
-            super::transaction::run(
-                admin,
-                root,
-                Intent {
-                    action: "save".into(),
-                    committed: false,
-                    before,
-                    after: Some(encoded(&pointer)?),
-                    changes,
-                },
-                hook,
-                guard,
-            )?;
+            let intent = save_plan(root, input, verified)?;
+            let pointer: Value =
+                serde_json::from_slice(intent.after.as_ref().ok_or_else(unavailable)?)
+                    .map_err(|_| unavailable())?;
+            let id = pointer["credential_id"]
+                .as_str()
+                .ok_or_else(unavailable)?
+                .to_owned();
+            super::transaction::run(admin, root, intent, hook, guard)?;
             Ok(id)
         })
     }
     pub fn reset(&self) -> Result<()> {
         self.ledger.provider_settings(|admin, root, hook, guard| {
-            let (_, changes) = retention(root)?;
-            let before = root.read("settings.json", LIMIT)?;
-            let metadata = read(root, "settings.json")?.unwrap_or_else(|| json!({}));
-            let next = epoch(&metadata, true)?
-                .checked_add(1)
-                .ok_or_else(unavailable)?;
-            super::transaction::run(
-                admin,
-                root,
-                Intent {
-                    action: "reset".into(),
-                    committed: false,
-                    before,
-                    after: Some(encoded(&json!({"connection_epoch":next}))?),
-                    changes,
-                },
-                hook,
-                guard,
-            )?;
+            super::transaction::run(admin, root, reset_plan(root)?, hook, guard)?;
             Ok(())
         })
     }
+}
+
+pub(super) fn save_plan(root: &Directory, input: NewSelection, verified: bool) -> Result<Intent> {
+    let (_, mut changes) = retention(root)?;
+    let before = root.read("settings.json", LIMIT)?;
+    let metadata = read(root, "settings.json")?.unwrap_or_else(|| json!({}));
+    let epoch = epoch(&metadata, true)?;
+    let mut identifier = None;
+    for _ in 0..8 {
+        let id = nonce()?;
+        if metadata["credential_id"] != id
+            && root
+                .read(&format!("credential-{id}.json"), LIMIT)?
+                .is_none()
+        {
+            identifier = Some(id);
+            break;
+        }
+    }
+    let id = identifier.ok_or_else(unavailable)?;
+    let mut record = input.record();
+    let mut pointer = record.clone();
+    pointer
+        .as_object_mut()
+        .expect("new selection schema")
+        .remove("api_key");
+    record["binding"] = json!(input.fingerprint());
+    record["connection_epoch"] = json!(epoch);
+    changes.push(Change {
+        name: format!("credential-{id}.json"),
+        before: None,
+        after: encoded(&record)?,
+    });
+    pointer["credential_id"] = json!(id);
+    pointer["connection_epoch"] = json!(epoch);
+    if verified {
+        pointer["connection_verified"] = json!(true);
+    }
+    Ok(Intent {
+        action: "save".into(),
+        committed: false,
+        before,
+        after: Some(encoded(&pointer)?),
+        changes,
+    })
+}
+pub(super) fn reset_plan(root: &Directory) -> Result<Intent> {
+    let (_, changes) = retention(root)?;
+    let before = root.read("settings.json", LIMIT)?;
+    let metadata = read(root, "settings.json")?.unwrap_or_else(|| json!({}));
+    let next = epoch(&metadata, true)?
+        .checked_add(1)
+        .ok_or_else(unavailable)?;
+    Ok(Intent {
+        action: "reset".into(),
+        committed: false,
+        before,
+        after: Some(encoded(&json!({"connection_epoch":next}))?),
+        changes,
+    })
 }

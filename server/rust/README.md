@@ -7,7 +7,7 @@
 | `contracts` | Registered API inventory and feature ownership | Rust/Serde |
 | `identity` | Token comparison, Bearer parsing, strict native-header realm | Rust/Subtle |
 | `providers` | Codex stdio, thread/turn/goal ownership and durable fork metadata | Rust/Tokio, native Codex CLI |
-| `execution` | Committed fork handoff and startup recovery orchestration; full admission pending | Rust/Tokio, session and provider ports |
+| `execution` | Committed fork handoff, provider settings coordination and startup recovery; full admission pending | Rust/Tokio, session and provider ports |
 | `storage` | Snapshots, rollback-capable batches and descriptor-rooted private metadata | Rust/Unix libc |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |

@@ -8,6 +8,14 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    PinCodexProvider {
+        previous: crate::provider_settings::Selection,
+        default_backend: String,
+    },
+    StageCodexProvider {
+        previous: Option<crate::provider_settings::Selection>,
+        current: Option<crate::provider_settings::Selection>,
+    },
     Delete {
         id: String,
         input: Box<crate::deletion::pairs::Request>,
@@ -107,6 +115,8 @@ impl Command {
             | Self::RestartProjection { .. }
             | Self::Create(_)
             | Self::Settings { .. }
+            | Self::PinCodexProvider { .. }
+            | Self::StageCodexProvider { .. }
             | Self::Batch(_) => true,
             Self::Patch { mutation, .. } => mutation
                 .set
@@ -125,6 +135,10 @@ impl Command {
                             "opencode_session_id",
                             "gemini_session_id",
                             "codex_provider",
+                            "codex_provider_revision",
+                            "codex_provider_binding",
+                            "_codex_provider_pending",
+                            "_codex_provider_removed",
                             "provider_connection",
                             "codex_permission_profile",
                             "system_prompt",
@@ -141,6 +155,33 @@ impl Command {
     // This permits in-place commands when no reader/write snapshot is held.
     pub(super) fn apply(self, records: &mut Records) -> crate::Result<Value> {
         match self {
+            Self::PinCodexProvider {
+                previous,
+                default_backend,
+            } => {
+                let mut pins = Vec::new();
+                for (id, record) in records.iter_mut() {
+                    if let Some(pin) =
+                        crate::provider_settings::pin(record, Some(&previous), &default_backend)
+                    {
+                        pin.mutation.apply(Arc::make_mut(record))?;
+                        pins.push(json!({"id":id,"thread":pin.thread}));
+                    }
+                }
+                Ok(json!(pins))
+            }
+            Self::StageCodexProvider { previous, current } => {
+                let mut changed = Vec::new();
+                for (id, record) in records.iter_mut() {
+                    if let Some(patch) =
+                        crate::provider_settings::stage(record, previous.as_ref(), current.as_ref())
+                    {
+                        patch.apply(Arc::make_mut(record))?;
+                        changed.push(id.clone());
+                    }
+                }
+                Ok(json!(changed))
+            }
             Self::Delete { id, input } => {
                 let Some(record) = records.get(&id) else {
                     return Ok(json!({"deleted":false,"cleanup":false}));

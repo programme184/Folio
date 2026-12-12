@@ -5,6 +5,7 @@ pub mod identity;
 pub mod ordering;
 pub mod policy;
 pub mod projection;
+pub mod provider_settings;
 pub mod read_state;
 pub mod recovery;
 pub mod references;

@@ -148,8 +148,30 @@ impl ForkLedger {
             &dyn Fn() -> io::Result<()>,
         ) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.provider_change(None, effect)
+    }
+    pub(crate) fn provider_change<T, E: From<io::Error>>(
+        &self,
+        expected: Option<&[u8]>,
+        effect: impl FnOnce(
+            &Directory,
+            &Directory,
+            &dyn Fn(super::credentials::WriteStage),
+            &dyn Fn() -> io::Result<()>,
+        ) -> Result<T, E>,
+    ) -> Result<T, E> {
         let _writer = self.writer.lock().expect("native provider writer");
         self.healthy()?;
+        if self
+            .admin
+            .read(super::credentials::CHANGE_NAME, 16 * 1024 * 1024)?
+            .as_deref()
+            != expected
+        {
+            return Err(
+                io::Error::other("native provider application change recovery required").into(),
+            );
+        }
         self.quarantined.store(true, Ordering::Release);
         let hook = |stage| {
             #[cfg(feature = "fixture-tools")]
@@ -179,6 +201,16 @@ impl ForkLedger {
             self.quarantined.store(false, Ordering::Release);
         }
         result
+    }
+    pub(crate) fn provider_change_read<T, E: From<io::Error>>(
+        &self,
+        effect: impl FnOnce(&Directory, &Directory) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _writer = self.writer.lock().expect("native provider writer");
+        self.healthy()?;
+        let value = effect(&self.admin, &self.bindings)?;
+        self.validate()?;
+        Ok(value)
     }
     #[cfg(feature = "fixture-tools")]
     pub fn fixture_settings_hook(&self, hook: Option<SettingsHook>) {

@@ -22,6 +22,16 @@ fn optional(value: &Value, key: &str) -> Option<String> {
 async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
     let operation = value["op"].as_str().ok_or_else(invalid)?;
     match operation {
+        "codex_pending_reason" => {
+            let activity =
+                serde_json::from_value(value["activity"].clone()).map_err(|_| invalid())?;
+            return Ok(json!(
+                agentsdock_sessions::provider_settings::pending_reason(
+                    &value["session"],
+                    &activity
+                )
+            ));
+        }
         "snapshot" => {
             let snapshot = registry.snapshot().await?;
             return Ok(
@@ -44,6 +54,14 @@ async fn execute(registry: &Registry, value: Value) -> Result<Value, Error> {
         _ => (),
     }
     let command = match operation {
+        "pin_codex_provider" => Command::PinCodexProvider {
+            previous: serde_json::from_value(value["previous"].clone()).map_err(|_| invalid())?,
+            default_backend: value["default_backend"].as_str().unwrap_or("codex").into(),
+        },
+        "stage_codex_provider" => Command::StageCodexProvider {
+            previous: serde_json::from_value(value["previous"].clone()).map_err(|_| invalid())?,
+            current: serde_json::from_value(value["current"].clone()).map_err(|_| invalid())?,
+        },
         "delete_session" => {
             let audits = value["audits"]
                 .as_object()

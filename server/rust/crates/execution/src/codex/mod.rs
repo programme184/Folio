@@ -3,10 +3,12 @@ mod adoption;
 mod recovery;
 mod resolver;
 mod retirement;
+mod settings;
 use agentsdock_providers::codex::persistence::{Binding, ForkLedger};
 use agentsdock_sessions::registry::{Error, Registry, Result};
 pub use recovery::Outcome;
 pub use retirement::{NativeRetirement, Retirement, RetirementFuture};
+pub use settings::{Settings, SettingsStage};
 use std::{collections::BTreeSet, sync::Arc};
 #[derive(Clone)]
 pub struct Forks {

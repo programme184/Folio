@@ -212,11 +212,29 @@ finishes pointer publication afterward; conflicts/lost ownership refuse mutation
 Current standalone startup recovers before listening, and the maintained Python
 entry refuses outstanding settings journals. Real CLI/model-stub validation now
 uses native writes as well as reads, preserving original endpoint/key routing
-and revoked-reference behavior. Session pinning, probe and live SDK coordination
-are still pending before settings API/UI cutover.
+and revoked-reference behavior. Session provider transitions now live in separate
+pin/pending/handoff modules. Native committed workflows interleave fsynced registry
+steps and external effects while retaining mutation ownership after caller
+cancellation; snapshot readers see each committed step. An opaque private
+application intent coordinates old credential/thread/session pins, settings
+publication and pending selections. Standalone startup recovers both journals
+before listening; the maintained Python entry refuses outstanding application
+intents. Before settings commit, recovery abandons the change with safe old pins;
+afterward it finishes pending selections. Exact source/pointer conflicts retain
+evidence instead of substituting a different configuration.
 
-Next migrate application session pinning and provider settings/probe/SDK handoff
-coordination, plus remaining helpers, full
+Local checks cover 1,280 session cases against the actual maintained application
+function, all 64 busy-reason combinations, replacement/Forget crashes at nine
+application/core checkpoints each, real authenticated native HTTP admission after
+recovery, foreign scope/pointer/credential conflicts and cancellation-owned
+registry continuation. Actual isolated Codex 0.177.1 turns remained on their
+original endpoint/key while native application settings were replaced/forgotten
+with the model response deliberately held. Two loopback model stubs distinguish
+routing; this is not live model, native content parity or settings UI acceptance.
+Probe evidence and live SDK idle handoff are still required before API/UI cutover.
+
+Next migrate provider probe and idle SDK handoff coordination (including goal,
+side-question and descendant writer authority), plus remaining helpers, full
 inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,
 then separately accept real Codex content/interrupt behavior and Claude parity.

@@ -1,6 +1,9 @@
 //! Native legacy-compatible credential selection. No network or SDK effects.
 //! Files share the fork store's process ownership and serialization boundary.
+mod change;
 mod configuration;
+pub(crate) use change::NAME as CHANGE_NAME;
+pub use change::{ChangeState, PendingChange};
 mod endpoint;
 mod input;
 pub(crate) mod transaction;

@@ -13,8 +13,10 @@ KEY = "native-protocol-fixture"
 
 
 class ResponsesFixture:
-    def __init__(self, *, key=KEY):
+    def __init__(self, *, key=KEY, gate=None):
         self.requests = []
+        self.entered = threading.Event()
+        self.gate = gate
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -31,6 +33,10 @@ class ResponsesFixture:
                     return
                 request = json.loads(self.rfile.read(length))
                 owner.requests.append(request)
+                owner.entered.set()
+                if owner.gate is not None and not owner.gate.wait(timeout=15):
+                    self.send_error(504)
+                    return
                 number = len(owner.requests)
                 message_id, response_id = f"msg_fixture_{number}", f"resp_fixture_{number}"
                 part = {"type": "output_text", "text": REPLY, "annotations": [], "logprobs": []}
@@ -66,6 +72,8 @@ class ResponsesFixture:
         return f"http://127.0.0.1:{self.server.server_port}/v1"
 
     def __exit__(self, *_args):
+        if self.gate is not None:
+            self.gate.set()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)

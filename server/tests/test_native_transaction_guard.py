@@ -11,6 +11,21 @@ from native_transaction_guard import require_recovered_sessions
 
 
 class NativeTransactionGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_application_settings_intent_blocks_legacy_load_and_writes_in_both_modes(self):
+        with tempfile.TemporaryDirectory(prefix='native-application-guard-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700)
+            path=root/'sessions.json';path.write_bytes(b'{}')
+            marker=root/'admin/provider-change-transaction.json';marker.write_bytes(b'private application intent')
+            store=server.SessionStore()
+            with patch.object(server,'SESSIONS_FILE',path),patch.object(server,'ensure_dirs') as directories:
+                with self.assertRaisesRegex(RuntimeError,'Native provider application change recovery'):await store.load()
+                directories.assert_not_called()
+            for enabled in ('0','1'):
+                with patch.dict(os.environ,{'AGENTSDOCK_RUST_STORAGE':enabled}):
+                    with self.assertRaisesRegex(RuntimeError,'Native provider application change recovery'):
+                        server._write_sessions_json_text_locked(path,'{"changed":{}}',durable=True)
+            self.assertEqual(path.read_bytes(),b'{}')
+            self.assertEqual(marker.read_bytes(),b'private application intent')
     async def test_pending_owned_cleanup_blocks_startup_and_writes_without_a_native_module(self):
         with tempfile.TemporaryDirectory(prefix='native-cleanup-guard-') as directory:
             root=Path(directory);(root/'admin').mkdir(mode=0o700);path=root/'sessions.json';path.write_bytes(b'{}')

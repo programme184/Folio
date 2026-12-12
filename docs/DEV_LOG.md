@@ -15579,3 +15579,50 @@ The maintained host still uses its Python provider manager, native client readin
 remains false and the full migration goal stays active. Availability is development
 source/local test packages only; no release, installation, signing pins or
 deployment changed.
+
+## Native provider settings and durable session coordination
+
+Codex provider reconfiguration now has separate Rust session pin, requested
+runtime and idle-reason policies above the private credential store. Global
+replacement/Forget pins legacy active owners and thread bindings before changing
+the settings pointer, then saves pending selections while preserving active
+history, goals, model and SDK identity. Requested-runtime planning copies only
+its six managed fields. Busy-reason precedence and pending dictionary overlays
+retain the maintained application's behavior.
+
+A registry committed workflow interleaves durable commands and external effects
+without releasing mutation ownership after caller cancellation; immutable reads
+observe committed steps. The application keeps a private bounded settings-change
+intent until both stores are durable. Pre-commit recovery abandons with safe old
+pins; post-commit recovery completes pending selections. Foreign thread scope,
+pointer or credential edits retain recovery evidence. Raw native settings writes
+and maintained Python startup/snapshot writes refuse unfinished application
+changes. Standalone startup reconciles before authenticated HTTP admission and
+does not rewrite clean legacy state merely to check for recovery.
+
+Local cross-process checks compared 1,280 session cases against the actual Python
+application function and all 64 busy-reason combinations. Replacement and Forget
+were each killed at nine application/core transaction checkpoints; restart,
+repeated recovery, scope conflicts, private file mode, caller cancellation and
+real authenticated native HTTP admission were checked. The 66 focused Python
+registry/settings/reader/guard/fork/process checks passed; Python 3.13 focused
+checks also passed. Rust workspace tests, formatting and Clippy passed. The
+265-route inventory and pinned dependency license texts remain unchanged.
+
+The complete current Rust source archive was checked file by file, built into
+an ABI3 wheel with a fresh target directory, and installed into an isolated
+environment; all 14 session-model/legacy-guard checks passed. CI includes the
+new crash/contract suites; remote and macOS CI results are not claimed here.
+
+An actual isolated Codex 0.177.1 turn was held at a deterministic loopback model
+response while application settings were replaced, then again during Forget.
+Both turns completed with original endpoint/key ownership; the replacement
+endpoint received no model requests, pending selections were durable and the
+synthetic normal login file retained its bytes. This validates busy SDK owner
+and persistence boundaries, not idle SDK release/rebind, live model output,
+Codex/Claude content parity or the desktop settings journey.
+
+Native probe evidence, goal/descendant-aware idle handoff, public API/UI assembly,
+other providers/features, performance comparison and signed upgrade/rollback
+remain required migration work. Client readiness stays false and the full goal
+stays active. No public release, deployment or installed user application changed.
