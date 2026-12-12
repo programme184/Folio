@@ -3,8 +3,8 @@
 This adapter understands the maintained `codex-provider/settings.json`,
 `credential-<revision>.json` and hashed thread-binding records. It shares the
 fork ledger's private descriptor-rooted directory, dual process ownership,
-quarantine and writer serialization. It never discovers credentials, makes a
-network request or starts an SDK. The synchronous store methods must run on a
+quarantine and writer serialization. The synchronous store never discovers native credentials, makes a
+network request or starts an SDK. Its methods must run on a
 blocking/application worker when called from an async server.
 
 `store` selects current/archived generations, validates connection epochs and
@@ -77,3 +77,16 @@ full permission/goal admission, UI and supported-install upgrades remain pending
 Existing Python host behavior remains the supported path. These components and
 two loopback-model CLI checks do not accept full Codex/Claude content parity or
 claim whole-service performance improvement.
+
+`routing` is a separate async native generation bridge: `normal` captures SDK
+saved/default provider identity; `configuration` produces explicit safe native
+overrides; `startup` verifies native config/account and joins failed candidates.
+A custom saved-`openai` route logs its key into native ephemeral memory after
+checking isolated native auth. A normal saved-app-ID route uses pinned native
+OpenAI configurable defaults and the normal auth store. Neither writes native
+login/config/history. Existing foreign definitions and unverified SDK/routes
+are refused. Native runtime-only internal metadata is not configurable; live
+content/native parity remains pending. Opaque evidence binds exact target,
+thread, model and credentials; publication checks it under the private writer,
+and later adoption separately checks the committed thread binding. No new
+transaction schema or compatibility-marker bypass is introduced.

@@ -2,6 +2,7 @@
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, sync::Arc, time::Duration};
 pub type SendGuard = Arc<dyn Fn() -> bool + Send + Sync>;
+#[derive(Clone)]
 pub struct Config {
     pub executable: PathBuf,
     pub cwd: PathBuf,

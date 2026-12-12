@@ -2,6 +2,7 @@
 //! turn, callback, side chat, control and goal mutation before exposing routes.
 mod admission;
 mod ownership;
+mod targets;
 mod workflow;
 use super::{Handoff, WriterContext, Writers, error};
 pub use admission::{Admission, BorrowKind, Borrower};
@@ -38,6 +39,11 @@ pub struct Idle {
     tasks: Tracker,
     rollout_root: PathBuf,
     archived_root: PathBuf,
+    provider: Option<String>,
+    targets: Arc<std::sync::Mutex<BTreeMap<String, targets::StagedRoute>>>,
+    target_slots: Arc<tokio::sync::Semaphore>,
+    #[cfg(feature = "fixture-tools")]
+    candidate_hook: Option<CandidateHook>,
 }
 pub struct IdleOperation {
     task: Task<Result<Value>>,
@@ -49,7 +55,16 @@ pub struct RolloutRoots {
 fn defer(reason: &str) -> Value {
     json!({"applied":false,"reason":reason})
 }
+#[cfg(feature = "fixture-tools")]
+type CandidateHook =
+    Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 impl Idle {
+    #[cfg(feature = "fixture-tools")]
+    pub fn with_fixture_candidate_hook(mut self, hook: CandidateHook) -> Self {
+        self.candidate_hook = Some(hook);
+        self
+    }
+
     /// Resolves and freezes the exact authenticated generation before SDK spawn.
     /// No current-login/provider substitution is performed for archived scopes.
     pub async fn start(
@@ -151,6 +166,11 @@ impl Idle {
             tasks: Tracker::new(limit).map_err(|_| error(400, "invalid native handoff limit"))?,
             rollout_root: roots.sessions,
             archived_root: roots.archived,
+            provider: None,
+            targets: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
+            target_slots: Arc::new(tokio::sync::Semaphore::new(limit)),
+            #[cfg(feature = "fixture-tools")]
+            candidate_hook: None,
         })
     }
     #[cfg(feature = "fixture-tools")]
@@ -194,6 +214,27 @@ impl Idle {
         now: &str,
         caller: Option<&Borrower>,
     ) -> Result<IdleOperation> {
+        self.start_handoff_config(id, now, caller, None)
+    }
+    pub fn preserved_provider(&self) -> Option<&str> {
+        self.provider.as_deref()
+    }
+    pub fn start_reconfigured_handoff(
+        &self,
+        id: &str,
+        now: &str,
+        caller: Option<&Borrower>,
+        config: Config,
+    ) -> Result<IdleOperation> {
+        self.start_handoff_config(id, now, caller, Some(config))
+    }
+    fn start_handoff_config(
+        &self,
+        id: &str,
+        now: &str,
+        caller: Option<&Borrower>,
+        config: Option<Config>,
+    ) -> Result<IdleOperation> {
         if id.is_empty() || id.len() > 512 {
             return Err(error(400, "invalid native handoff session"));
         }
@@ -207,7 +248,18 @@ impl Idle {
         let task = self
             .tasks
             .start(move |_cancel| async move {
-                let result = this.run(&id, &now).await;
+                let mut candidate = None;
+                let result = this.run(&id, &now, config, &mut candidate).await;
+                if let Some(candidate) = candidate {
+                    if result.as_ref().is_ok_and(|value| value["applied"] == true) {
+                        this.targets
+                            .lock()
+                            .expect("prepared native targets")
+                            .insert(id.clone(), candidate);
+                    } else {
+                        candidate.started.close().await;
+                    }
+                }
                 if result.as_ref().is_ok_and(|value| value["applied"] == true) {
                     reserved.detach();
                 }
@@ -224,6 +276,10 @@ impl Idle {
             .shutdown()
             .await
             .map_err(|_| error(503, "native handoff workers stopped"))?;
+        let targets = std::mem::take(&mut *self.targets.lock().expect("prepared native targets"));
+        for (_, target) in targets {
+            target.started.close().await;
+        }
         self.writers.shutdown().await
     }
 }

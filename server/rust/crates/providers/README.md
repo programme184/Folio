@@ -30,6 +30,8 @@ starts once per `Client::start`; it is never silently replaced or replayed.
 - `credentials`: private current/archived selection, connection-epoch revocation,
   legacy binding verification, secret-isolated SDK configuration and recoverable
   settings retention/save/reset transactions.
+- `credentials/routing`: native saved-ID snapshot, secret-isolated route configuration,
+  joined candidate startup/account verification and opaque publication/adoption proof.
 - `catalog`: key-free isolation overrides, native schema gates and offline model
   metadata preparation, separate from endpoint discovery/compatibility checks.
 

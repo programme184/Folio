@@ -1,5 +1,23 @@
 use super::*;
 use tokio::time::{Instant, timeout_at};
+fn desired_scope(row: &Value) -> Result<Binding> {
+    let target = &row["_codex_provider_pending"];
+    let custom = target
+        .get("codex_provider")
+        .unwrap_or(&row["codex_provider"])
+        == "custom"
+        && !agentsdock_sessions::scalar::truth(
+            target
+                .get("_codex_provider_removed")
+                .unwrap_or(&row["_codex_provider_removed"]),
+        );
+    if custom {
+        Binding::parse(&json!({"binding":target.get("codex_provider_binding").unwrap_or(&row["codex_provider_binding"]),"credential_id":target.get("codex_provider_revision").unwrap_or(&row["codex_provider_revision"])}))
+        .map_err(|_|error(409,"native desired target scope is invalid"))
+    } else {
+        Ok(Binding::normal())
+    }
+}
 impl Idle {
     async fn eligible(&self, id: &str, anchor: Option<&Value>) -> Result<Option<Value>> {
         let snapshot = self.registry.snapshot().await?;
@@ -16,7 +34,13 @@ impl Idle {
         }
         Ok(pending_reason(row, &Activity::default()).map(defer))
     }
-    pub(super) async fn run(&self, id: &str, now: &str) -> Result<Value> {
+    pub(super) async fn run(
+        &self,
+        id: &str,
+        now: &str,
+        config: Option<Config>,
+        candidate: &mut Option<targets::StagedRoute>,
+    ) -> Result<Value> {
         if let Some(result) = self.eligible(id, None).await? {
             return Ok(result);
         }
@@ -59,10 +83,23 @@ impl Idle {
                     .get("_codex_provider_removed")
                     .unwrap_or(&row["_codex_provider_removed"]),
             );
+        if config.is_some()
+            && target
+                .get("codex_provider")
+                .unwrap_or(&row["codex_provider"])
+                == "custom"
+            && agentsdock_sessions::scalar::truth(
+                target
+                    .get("_codex_provider_removed")
+                    .unwrap_or(&row["_codex_provider_removed"]),
+            )
+        {
+            return Ok(defer("custom_provider_removed"));
+        }
         // Native 0.177.1 load_for_resume rejects changing a saved provider ID,
         // even with an explicit modelProvider override. A verified bridge is
         // still required; never publish an unusable cross-kind binding here.
-        if parent.is_some() && custom != target_custom {
+        if parent.is_some() && custom != target_custom && config.is_none() {
             return Ok(defer("native_provider_change_unsupported"));
         }
         if let Some(parent) = &parent {
@@ -141,6 +178,35 @@ impl Idle {
             if let Some(result) = self.eligible(id, Some(&anchor)).await? {
                 return Ok(result);
             }
+        }
+        if let Some(config) = config
+            && let Some(parent) = &parent
+        {
+            let desired = desired_scope(row)?;
+            *candidate = Some(self.candidate(parent, desired, config).await?);
+            #[cfg(feature = "fixture-tools")]
+            if let Some(hook) = &self.candidate_hook {
+                hook().await;
+            }
+        }
+        if let Some(candidate) = candidate.as_ref() {
+            if let Some(result) = self.eligible(id, Some(&anchor)).await? {
+                return Ok(result);
+            }
+            let current = self.registry.snapshot().await?;
+            let Some(row) = current.records.get(id) else {
+                return Ok(json!({"applied":false}));
+            };
+            if desired_scope(row)? != *candidate.started.evidence().authority() {
+                return Ok(defer("native_target_changed"));
+            }
+            self.validate_candidate(candidate.started.evidence().clone())
+                .await?;
+        }
+        for thread in &threads {
+            if let Some(reason) = ownership.blocker(&self.runtime, id) {
+                return Ok(defer(reason));
+            }
             if self.runtime.is_thread_loaded(thread)
                 && (!matches!(
                     timeout_at(deadline, self.runtime.unsubscribe_thread(thread)).await,
@@ -171,8 +237,19 @@ impl Idle {
         if let Some(result) = self.eligible(id, Some(&anchor)).await? {
             return Ok(result);
         }
-        self.handoff
-            .commit_released(id, now, Activity::default())
-            .await
+        if let Some(candidate) = candidate.as_ref() {
+            self.handoff
+                .commit_released_route(
+                    id,
+                    now,
+                    Activity::default(),
+                    candidate.started.evidence().clone(),
+                )
+                .await
+        } else {
+            self.handoff
+                .commit_released(id, now, Activity::default())
+                .await
+        }
     }
 }

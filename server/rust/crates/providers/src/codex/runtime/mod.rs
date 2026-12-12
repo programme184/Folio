@@ -24,6 +24,7 @@ pub use turns::{Turn, TurnSnapshot, TurnStart};
 
 pub struct Options {
     pub lifecycle_timeout: Duration,
+    pub preserved_provider_id: Option<String>,
     pub protected_environment_keys: Vec<String>,
     pub turn_owner_limit: usize,
     pub fork_operation_limit: usize,
@@ -35,6 +36,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             lifecycle_timeout: Duration::from_secs(300),
+            preserved_provider_id: None,
             protected_environment_keys: vec![],
             turn_owner_limit: 1024,
             fork_operation_limit: 128,
@@ -131,6 +133,21 @@ impl Runtime {
                 ErrorKind::Protocol,
                 "native request must be an object",
             ));
+        }
+        if matches!(method, "thread/start" | "thread/resume" | "thread/fork")
+            && let Some(provider) = &self.inner.options.preserved_provider_id
+        {
+            if params
+                .get("modelProvider")
+                .filter(|value| !value.is_null())
+                .is_some_and(|value| value != provider)
+            {
+                return Err(Error::local(
+                    ErrorKind::Ownership,
+                    "native provider identity differs from the preserved route",
+                ));
+            }
+            params["modelProvider"] = json!(provider);
         }
         if !self.inner.options.protected_environment_keys.is_empty()
             && matches!(method, "thread/start" | "thread/resume" | "thread/fork")

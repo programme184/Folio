@@ -2,6 +2,7 @@
 //! Files share the fork store's process ownership and serialization boundary.
 pub mod capabilities;
 mod handoff;
+pub mod routing;
 pub(crate) use handoff::NAME as HANDOFF_NAME;
 pub use handoff::PendingHandoff;
 mod change;

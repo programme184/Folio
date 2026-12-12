@@ -62,6 +62,24 @@ impl Handoff {
     /// This admitted workflow outlives its caller; no SDK/network work belongs
     /// inside a private-directory lock or a session-store command.
     pub async fn commit_released(&self, id: &str, now: &str, activity: Activity) -> Result<Value> {
+        self.commit_route(id, now, activity, None).await
+    }
+    pub(super) async fn commit_released_route(
+        &self,
+        id: &str,
+        now: &str,
+        activity: Activity,
+        evidence: agentsdock_providers::codex::credentials::routing::RouteEvidence,
+    ) -> Result<Value> {
+        self.commit_route(id, now, activity, Some(evidence)).await
+    }
+    async fn commit_route(
+        &self,
+        id: &str,
+        now: &str,
+        activity: Activity,
+        evidence: Option<agentsdock_providers::codex::credentials::routing::RouteEvidence>,
+    ) -> Result<Value> {
         let this = self.clone();
         let id = id.to_owned();
         let now = now.to_owned();
@@ -69,6 +87,7 @@ impl Handoff {
         let check_now = now.clone();
         let backend = self.default_backend.clone();
         let observed = activity.clone();
+        let observed_route = evidence.clone();
         let check = Box::new(move |snapshot: &agentsdock_sessions::registry::Snapshot| {
             let Some(row) = snapshot.records.get(&check_id) else {
                 return Ok(Some(json!({"applied":false})));
@@ -79,6 +98,14 @@ impl Handoff {
             let Some(plan) = HandoffPlan::prepare(row, &backend, &check_now)? else {
                 return Ok(Some(json!({"applied":false})));
             };
+            if observed_route.as_ref().is_some_and(|route| {
+                plan.thread() != route.thread() || plan.to() != &route.authority().record()
+            }) {
+                return Err(error(
+                    409,
+                    "native prepared target or session identity changed",
+                ));
+            }
             if plan.id() != check_id {
                 return Err(error(409, "handoff session identity changed"));
             }
@@ -105,6 +132,15 @@ impl Handoff {
                         if plan.id() != id {
                             return Err(error(409, "handoff session identity changed"));
                         }
+                        if evidence.as_ref().is_some_and(|route| {
+                            plan.thread() != route.thread()
+                                || plan.to() != &route.authority().record()
+                        }) {
+                            return Err(error(
+                                409,
+                                "native prepared target or session identity changed",
+                            ));
+                        }
                         let old = Binding::parse(plan.from()).map_err(super::storage)?;
                         let target = Binding::parse(plan.to()).map_err(super::storage)?;
                         let store = this.store.clone();
@@ -112,7 +148,22 @@ impl Handoff {
                         let thread = plan.thread().map(str::to_owned);
                         let intent = Arc::new(
                             settings::disk(move || {
-                                store.begin_handoff(thread.as_deref(), &old, &target, checkpoint)
+                                if let Some(evidence) = evidence {
+                                    store.begin_handoff_for_route(
+                                        thread.as_deref(),
+                                        &old,
+                                        &target,
+                                        checkpoint,
+                                        &evidence,
+                                    )
+                                } else {
+                                    store.begin_handoff(
+                                        thread.as_deref(),
+                                        &old,
+                                        &target,
+                                        checkpoint,
+                                    )
+                                }
                             })
                             .await?,
                         );

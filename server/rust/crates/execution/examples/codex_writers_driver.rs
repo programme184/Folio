@@ -98,6 +98,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             8,
         )?
     };
+    let (candidate_ready, mut candidate_state) = tokio::sync::watch::channel(false);
+    let candidate_release = Arc::new(tokio::sync::Notify::new());
+    if setup["hold_candidate"] == true {
+        let ready = candidate_ready.clone();
+        let release = candidate_release.clone();
+        idle = idle.with_fixture_candidate_hook(Arc::new(move || {
+            let ready = ready.clone();
+            let release = release.clone();
+            Box::pin(async move {
+                ready.send_replace(true);
+                release.notified().await;
+            })
+        }));
+    }
     let mut runtime = idle.fixture_runtime();
     let mut previous = None;
     let mut previous_events = None;
@@ -122,6 +136,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     io::stdout().flush()?;
     let mut borrowers = BTreeMap::new();
     let mut handoff: Option<IdleOperation> = None;
+    let mut cancelled_handoff = None;
     let mut raw_pending = BTreeMap::new();
     let mut server_requests = runtime.client().take_server_requests();
     let mut work_changes = runtime.client().activity_changes();
@@ -184,16 +199,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .authority()
                         .clone()
                 };
-                let next = Idle::start(
-                    registry.clone(),
-                    store.clone(),
-                    scope,
-                    sdk_config(&setup)?,
-                    setup["default_backend"].as_str().unwrap_or("codex").into(),
-                    rollout_roots(&setup)?,
-                    8,
-                )
-                .await?;
+                let next = if let Some(target) =
+                    idle.take_prepared_target(op["id"].as_str().unwrap_or("chat"))
+                {
+                    Idle::adopt_target(
+                        registry.clone(),
+                        store.clone(),
+                        target,
+                        setup["default_backend"].as_str().unwrap_or("codex").into(),
+                        rollout_roots(&setup)?,
+                        8,
+                    )
+                    .await?
+                } else if op["preserve"] == true {
+                    Idle::start_for_thread(
+                        registry.clone(),
+                        store.clone(),
+                        op["thread"].as_str().ok_or("thread")?,
+                        sdk_config(&setup)?,
+                        setup["default_backend"].as_str().unwrap_or("codex").into(),
+                        rollout_roots(&setup)?,
+                        8,
+                    )
+                    .await?
+                } else {
+                    Idle::start(
+                        registry.clone(),
+                        store.clone(),
+                        scope,
+                        sdk_config(&setup)?,
+                        setup["default_backend"].as_str().unwrap_or("codex").into(),
+                        rollout_roots(&setup)?,
+                        8,
+                    )
+                    .await?
+                };
                 previous = Some(std::mem::replace(&mut idle, next));
                 runtime = idle.fixture_runtime();
                 previous_events = Some(std::mem::replace(
@@ -202,6 +242,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ));
                 json!({"result":{}})
             }
+            "discard_prepared_target" => {
+                let target = idle
+                    .take_prepared_target(op["id"].as_str().unwrap_or("chat"))
+                    .ok_or("no prepared target")?;
+                target.close().await;
+                json!({"result":{}})
+            }
+            "candidate_ready" => {
+                candidate_state.wait_for(|ready| *ready).await?;
+                json!({"result":true})
+            }
+            "release_candidate" => {
+                candidate_release.notify_one();
+                json!({"result":{}})
+            }
+            "preserved_provider" => json!({"result":idle.preserved_provider()}),
+            "resume_preserved" => match runtime
+                .resume_thread(
+                    op["thread"].as_str().ok_or("thread")?,
+                    op.get("params").cloned().unwrap_or(json!({})),
+                )
+                .await
+            {
+                Ok(id) => json!({"result":id}),
+                Err(e) => json!({"error":{"kind":format!("{:?}",e.kind)}}),
+            },
             "probe_provider_change" => {
                 let saved = op["saved"].as_str().ok_or("saved provider")?;
                 let target = op["params"]["modelProvider"]
@@ -260,11 +326,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             "handoff" | "begin_handoff" | "cancel_handoff" => {
                 let caller = op["caller"].as_str().and_then(|name| borrowers.get(name));
-                match idle.start_handoff(
-                    op["id"].as_str().unwrap_or("chat"),
-                    "2030-01-01T00:00:00Z",
-                    caller,
-                ) {
+                let operation = if op["reconfigure"] == true {
+                    idle.start_reconfigured_handoff(
+                        op["id"].as_str().unwrap_or("chat"),
+                        "2030-01-01T00:00:00Z",
+                        caller,
+                        sdk_config(&setup)?,
+                    )
+                } else {
+                    idle.start_handoff(
+                        op["id"].as_str().unwrap_or("chat"),
+                        "2030-01-01T00:00:00Z",
+                        caller,
+                    )
+                };
+                match operation {
                     Ok(job) if op["op"] == "begin_handoff" => {
                         assert!(handoff.is_none());
                         handoff = Some(job);
@@ -281,7 +357,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Err(e) => json!({"error":{"status":e.status,"message":e.message}}),
                 }
             }
-            "wait_handoff" => match handoff.take().ok_or("no handoff")?.wait().await {
+            "cancel_begun_handoff" => {
+                let operation = handoff.take().ok_or("no handoff")?;
+                assert!(cancelled_handoff.is_none());
+                cancelled_handoff = Some(tokio::spawn(operation.cancel_and_wait()));
+                json!({"result":{}})
+            }
+            "wait_handoff" => match if let Some(cancelled) = cancelled_handoff.take() {
+                cancelled.await?
+            } else {
+                handoff.take().ok_or("no handoff")?.wait().await
+            } {
                 Ok(v) => json!({"result":v}),
                 Err(e) => json!({"error":{"status":e.status,"message":e.message}}),
             },
@@ -436,6 +522,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{result}");
         io::stdout().flush()?;
     }
+    candidate_release.notify_one();
     idle.close().await?;
     if let Some(previous) = previous {
         previous.close().await?;

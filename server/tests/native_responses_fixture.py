@@ -15,6 +15,7 @@ KEY = "native-protocol-fixture"
 class ResponsesFixture:
     def __init__(self, *, key=KEY, gate=None, responder=None, catalog=None):
         self.requests = []
+        self.request_headers = []
         self.entered = threading.Event()
         self.gate = gate
         self.catalog_requests = []
@@ -50,6 +51,7 @@ class ResponsesFixture:
                     return
                 request = json.loads(self.rfile.read(length))
                 owner.requests.append(request)
+                owner.request_headers.append({name:self.headers.get(name) for name in ('version','OpenAI-Organization','OpenAI-Project')})
                 owner.entered.set()
                 if owner.gate is not None and not owner.gate.wait(timeout=15):
                     self.send_error(504)

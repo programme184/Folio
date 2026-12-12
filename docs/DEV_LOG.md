@@ -15994,3 +15994,51 @@ host-crash supervision, public app acceptance, remaining features/providers,
 whole-service performance and signed upgrade/rollback remain active work.
 The complete goal stays active and native client readiness remains false.
 No release, upload, deployment or working user application was operated.
+
+
+## Native Codex saved-provider route bridge
+
+Configured native handoff now prepares an authenticated, unloaded SDK candidate
+before releasing the original writer. Saved native provider IDs are retained
+across custom/normal routing: saved OpenAI uses the native base URL override and
+ephemeral in-memory custom-key login; saved app-owned custom IDs can explicitly
+return to normal OpenAI using pinned configurable native metadata and the normal
+authentication store. Native rollout/SQLite records are never rewritten, and no
+transcript or replacement thread is created. Removal-only custom selection stays
+disconnected; Forget alone does not choose normal authentication.
+
+Routing separates native snapshot/defaults, safe configuration, startup/account
+verification and opaque evidence. The application separately owns bounded
+candidate capacity, cancellation, writer release, durable publication, transfer
+and cold reconstruction. Changed pending/native identity or credentials cannot
+publish the prepared route. Adoption verifies the committed thread binding,
+while typed runtime start/resume/fork reject explicit different provider IDs.
+Unadopted or failed candidate processes are closed and joined.
+
+Validation uses isolated actual Codex 0.177.1 and deterministic loopback model
+peers, disposable credentials and native state. Both route directions retain the
+same native thread/provider ID, successful native tool-result context, messages,
+paused goal and original history bytes. Normal auth/config bytes remain unchanged;
+an unrelated busy turn finishes on its original generation and endpoint. Scenarios
+cover cancellation after candidate startup, changed pending/credential, conflicting
+saved definitions and cold reconstruction after explicit candidate retirement.
+The extracted candidate repeats these checks; this is not a host-crash acceptance.
+
+The fresh source archive matches 236 applicable source/license files. An installed
+wheel plus freshly extracted executables pass 86 focused transport/runtime,
+inspection, writer, idle, handoff, settings, legacy guard and session-model checks.
+All 21 idle checks also pass on Python 3.13. The 199 workspace tests, formatting,
+Clippy, affected production build, the 265-route
+inventory and dependency-license verification pass. No signed package metadata
+or public route inventory changed.
+
+Availability is source/local candidate only. The initial bridge requires verified
+0.177.1/default OpenAI and unconflicted saved app IDs; foreign definitions and
+unsupported routes refuse before release. Runtime-only builtin internal metadata
+cannot be projected into a configurable alias. Live-model/native-client content
+parity, broader account/provider/profile compatibility and desktop settings
+acceptance remain pending. Full manager/event-driven drain and task/API adapters,
+host-crash supervision, other providers/features, whole-service performance and
+signed upgrade/rollback remain active migration work. Native client readiness
+stays false; the full migration goal remains active. No release, artifact upload,
+deployment or user's working application/service was operated.

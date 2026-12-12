@@ -191,15 +191,43 @@ revoked-old-key custom endpoint changes retain the same native history/paused go
 an unrelated busy turn completes on its original SDK and endpoint. Model peers,
 credentials and prompts are synthetic, not live-model/native-client parity.
 
-A required compatibility gate remains: native 0.177.1
+Native 0.177.1
 [`load_for_resume`](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/config_manager.rs)
-validates the saved provider route and rejects changing its ID even with an
-explicit resume override. The harness independently reproduces that refusal with
-an inert historical definition. Existing-thread custom↔normal transitions defer
-as `native_provider_change_unsupported` before unsubscribe/archive/publication;
-Forget retains pending, original identity/history/goal and unrelated work. This
-is a temporary migration fence, not completed normal-provider compatibility.
-A verified native-provider-ID bridge across supported configurations remains
-required; copying transcripts or silently creating a replacement thread is not
-an accepted exit. Public app/UI, full manager supervision, signed upgrades and
-whole-service performance also remain unaccepted.
+rejects changing a saved provider ID. `start_reconfigured_handoff` now uses a
+native-ID-preserving candidate: SDK metadata establishes the saved ID and normal
+configuration; a separate authenticated SDK starts with that same ID but no
+loaded thread. Native config/account proof precedes writer release. The bounded
+candidate stays owned through durable commit and caller cancellation, then
+transfers explicitly through `take_prepared_target`/`adopt_target`. Adoption
+checks the committed thread binding, and runtime thread start/resume/fork refuse
+an explicit different provider ID. Shutdown joins all retained candidates.
+`start_for_thread` reconstructs a route from native metadata and the committed
+binding when no candidate survives. Automatic host-crash supervision is separate.
+
+The initial route supports pinned 0.177.1, saved `openai` or unconflicted
+`agentsdock_custom`, and the normal default OpenAI route. Custom destinations
+retain saved `openai` via native base URL and ephemeral in-memory API-key login;
+returning to normal OpenAI under the saved app-owned ID projects native
+configurable provider metadata while preserving normal authentication. It never
+rewrites native history/SQLite, copies transcripts, creates a replacement thread,
+or persists a custom login. Existing saved-ID definitions are refused instead
+of deep-merging foreign auth/headers. Runtime-only builtin metadata options
+cannot be expressed in a configurable alias; complete live-content/native-client
+parity and other account/provider/profile configurations remain unaccepted.
+
+Candidate credentials/scope are rechecked before unsubscribe and atomically under
+the binding publication guard. Changed pending/native identity cannot commit a
+stale route. Forget alone remains a removed custom selection; an explicit normal
+selection is required. The unconfigured `start_handoff` port retains its earlier
+cross-kind compatibility refusal.
+
+`manual_native_codex_routes.py` runs both directions through actual SDK 0.177.1
+with synthetic loopback model peers. Successful native `update_plan` results,
+original messages, paused goal and unchanged history survive; normal auth/config
+bytes stay unchanged while an old-generation unrelated turn completes. Scenarios
+exercise cancellation after candidate startup, changed pending/credential,
+foreign definitions, rejected explicit-ID overrides and cold reconstruction
+following explicit joined candidate retirement. These are SDK/application-service
+checks, not public app/UI or live-model acceptance. Full manager routing,
+event-driven drain, route/task adapters, other providers/features, signed upgrades
+and whole-service performance remain active migration work.

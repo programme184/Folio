@@ -355,15 +355,35 @@ keys. Transport scopes now retain delivered-but-abandoned requests until actual
 response/closure, within bounded capacity, and expose lifecycle wakeups.
 
 Actual isolated SDK journeys cover ordinary/legacy/revoked-key custom endpoint
-changes with retained history/paused goals and unrelated busy work. A separate
-native-contract finding remains mandatory: Codex 0.177.1 refuses saved provider-ID
-changes on resume. Custom↔normal transitions currently retain pending and defer
-before native release. The harness independently reproduces the refusal; this
-fence does not satisfy the normal-provider compatibility requirement. Implement
-and verify a native-ID-preserving bridge across supported configurations without
-copying history or replacing native thread identity. Full manager registry and
-event-driven retry/drain, task/route adapters, host-crash supervision, public app
-acceptance, remaining features/providers, signed upgrades and complete same-contract
+changes with retained history/paused goals and unrelated busy work. Native
+0.177.1 refuses changing a saved provider ID on resume. The configured handoff
+now preserves that ID and prepares/verifies an unloaded authenticated candidate
+before unsubscribe or writer release. Saved `openai` threads use native
+`openai_base_url` with ephemeral in-memory API-key login for custom routing;
+saved `agentsdock_custom` threads can return to normal OpenAI through an explicit
+native configurable alias using the normal account. It never rewrites native
+rollouts/SQLite or copies transcripts. A removal-only custom selection remains
+disconnected; Forget does not itself select the normal account.
+
+This initial bridge is bounded to verified native 0.177.1/default OpenAI and
+unconflicted app-owned IDs. Existing foreign provider definitions and unsupported
+routes refuse before release. Native runtime-only internal-metadata flags cannot
+be projected into a configurable alias; full live/native content parity and
+broader account/provider/profile compatibility are still acceptance gates.
+Candidate scope/credential identity is rechecked before release and atomically
+at durable publication. Adoption also verifies the committed thread binding.
+Capacity and process ownership cover waiting/completed candidates; cancellation
+cannot abandon an admitted handoff. Cold reconstruction uses native metadata and
+the committed private binding, without an in-memory candidate. Explicit-ID
+changes through the preserved runtime are rejected.
+
+The isolated SDK harness covers both directions, successful native tool-result
+context, unchanged auth/config/history, paused goal, concurrent other-chat work,
+cancellation, changed target/credential, conflicting definitions and cold
+reconstruction. Model peers and credentials are synthetic. The unconfigured
+handoff port retains its cross-kind refusal. Full manager registry/event-driven
+retry/drain, task/route adapters, host-crash supervision, public app acceptance,
+remaining features/providers, signed upgrades and complete same-contract
 performance remain active work. Native client readiness remains false.
 
 ## 1. What is concentrated today

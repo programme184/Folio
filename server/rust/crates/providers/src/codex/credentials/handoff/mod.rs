@@ -74,6 +74,26 @@ impl Store {
         target: &Binding,
         checkpoint: Value,
     ) -> Result<PendingHandoff> {
+        self.begin_handoff_route(thread, expected, target, checkpoint, None)
+    }
+    pub fn begin_handoff_for_route(
+        &self,
+        thread: Option<&str>,
+        expected: &Binding,
+        target: &Binding,
+        checkpoint: Value,
+        evidence: &super::routing::RouteEvidence,
+    ) -> Result<PendingHandoff> {
+        self.begin_handoff_route(thread, expected, target, checkpoint, Some(evidence))
+    }
+    fn begin_handoff_route(
+        &self,
+        thread: Option<&str>,
+        expected: &Binding,
+        target: &Binding,
+        checkpoint: Value,
+        evidence: Option<&super::routing::RouteEvidence>,
+    ) -> Result<PendingHandoff> {
         self.ledger.provider_handoff(|admin, root, guard| {
             if admin.read(NAME, LIMIT)?.is_some()
                 || admin.read(super::CHANGE_NAME, LIMIT)?.is_some()
@@ -81,6 +101,12 @@ impl Store {
                 return Err(unavailable());
             }
             let resolved = super::store::resolve(root, target.clone())?;
+            if evidence.is_some_and(|proof| proof.thread() != thread || !proof.matches(&resolved)) {
+                return Err(Error {
+                    status: 409,
+                    message: "The prepared native route no longer matches the handoff target.",
+                });
+            }
             let settings = root.read("settings.json", super::store::LIMIT)?;
             let credential = resolved
                 .selection()
