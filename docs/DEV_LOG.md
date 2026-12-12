@@ -15806,3 +15806,47 @@ adapters, remaining providers/features, full application/native parity,
 whole-service performance and signed upgrade/rollback remain migration work.
 The full goal remains active and native client readiness remains false. No
 release, upload, deployment or working user application was changed.
+
+## Native Codex ownership inspection and writer-transfer primitives
+
+Added separate Rust inspection modules for native paging, loaded/descendant
+threads, turn history, permission profiles and background terminal lifecycle.
+Queries retain page/entry order, unknown fields and maintained validation/filter
+rules. Ancestor queries use native relationship/state filters, rather than
+reconstructing descendants from visible history. Observed identities remain
+negative fork evidence even if a later page fails. Parsed page/history entries
+move into results without additional nested deep copies.
+
+Archive/unarchive remain distinct from unsubscribe and do not imply idle
+admission. Local archive loading updates retain the observed load identity and
+current turn, so a late acknowledgement cannot clear a subsequent resume/owner.
+Explicit archive callbacks in the fixture driver are joined at shutdown.
+
+Validation: all 18 focused native stdio transport/runtime/fork/inspection checks
+passed, including nine inspection contracts and a delayed archive/resume race.
+The nine inspection checks also passed on Python 3.13. Rust workspace tests,
+Clippy, formatting and affected provider/execution/server release builds passed.
+The unchanged 265-route baseline and pinned dependency license checks passed.
+A fresh source package matched all 212 applicable source/license files. Its
+extracted runtime executable repeated the actual SDK journey below, and its
+installed wheel passed 14 session/ownership checks. Signed update metadata and
+dependency versions did not change.
+
+Actual isolated Codex 0.177.1 created a bounded native background command, listed,
+terminated and cleaned it. Linux PID/start-identity observations confirmed it
+stopped independently of the RPC acknowledgement. The fixture explicitly used a
+disposable unsandboxed thread; this does not accept sandbox-policy parity.
+Native ownership listing confirmed that unsubscribe retained the original writer.
+Archive/unarchive retained exact native history bytes and a paused goal. A second
+SDK generation resumed the same thread and completed a turn through a replacement
+loopback endpoint while another observed busy turn kept its original SDK and
+endpoint, then completed normally. The old SDK was not closed to enable transfer.
+Both model peers were deterministic stubs, with isolated state and synthetic keys.
+
+These are SDK/ownership primitives, not an accepted automatic application
+handoff. Durable descendant restoration, borrower/goal admission, session and
+credential-binding publication, public API/UI, full provider content parity,
+whole-service performance and signed upgrade/rollback remain migration work.
+No nonempty native descendant tree or working desktop was exercised here.
+The full goal remains active and client readiness remains false. Availability is
+source/local test builds only; no release, upload or deployment was performed.

@@ -90,6 +90,7 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     let mut turns = BTreeMap::new();
     let mut forks = BTreeMap::new();
     let mut subscriptions = BTreeMap::new();
+    let mut archives = BTreeMap::new();
     while let Some(line) = input.next_line().await? {
         let op = agentsdock_contracts::json::parse(&line)?;
         let params = op.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -118,6 +119,17 @@ async fn main() -> Result<(), Box<dyn StdError>> {
                         .await?
                 }
                 "thread_unsubscribe" => json!(runtime.unsubscribe_thread(thread).await?),
+                "loaded_list"=>json!(runtime.list_loaded_threads().await?),
+                "descendants"=>json!(runtime.list_descendant_threads(thread,op["page_size"].as_u64().unwrap_or(100)).await?),
+                "turns_list"=>json!(runtime.list_turns(thread,op["limit"].as_u64().unwrap_or(4),op["items_view"].as_str().unwrap_or("full"),op["sort_direction"].as_str().unwrap_or("desc")).await?),
+                "permission_profiles"=>json!(runtime.list_permission_profiles(op["cwd"].as_str(),op["page_size"].as_u64()).await?),
+                "background_terminals"=>json!(runtime.list_background_terminals(thread,op["page_size"].as_u64()).await?),
+                "terminal_terminate"=>json!(runtime.terminate_background_terminal(thread,op["process_id"].as_str().unwrap_or("")).await?),
+                "terminal_clean"=>{runtime.clean_background_terminals(thread).await?;json!(null)},
+                "thread_archive"=>{runtime.archive_thread(thread).await?;json!(null)},
+                "archive_begin"=>{let runtime=runtime.clone();let thread=thread.to_owned();archives.insert(name.to_owned(),tokio::spawn(async move {runtime.archive_thread(&thread).await}));json!(null)},
+                "archive_finish"=>{archives.remove(name).expect("named archive").await.expect("archive task")?;json!(null)},
+                "thread_unarchive"=>{runtime.unarchive_thread(thread).await?;json!(null)},
                 "thread_delete" => {
                     runtime.delete_thread(thread).await?;
                     json!({})
@@ -237,6 +249,9 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     }
     drop(forks);
     runtime.close().await;
+    for (_, archive) in archives {
+        let _ = archive.await;
+    }
     emit(json!({"closed":true})).await?;
     Ok(())
 }

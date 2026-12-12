@@ -52,6 +52,7 @@ impl Known {
 pub struct StateData {
     pub closed: bool,
     pub loaded: BTreeSet<String>,
+    pub load_epochs: BTreeMap<String, Arc<()>>,
     pub known: Known,
     pub claims: BTreeSet<String>,
     pub fork_watches: BTreeMap<String, Arc<super::forks::Observation>>,
@@ -166,6 +167,7 @@ impl Observer for Owned {
                 state.cache_name(&value["params"]["thread"]);
                 if !thread.is_empty() {
                     state.loaded.insert(thread.into());
+                    state.load_epochs.insert(thread.into(), Arc::new(()));
                 }
             }
             "thread/closed" => {
@@ -230,6 +232,7 @@ impl Observer for Owned {
         let mut state = self.state.lock().expect("native ownership");
         state.closed = true;
         state.loaded.clear();
+        state.load_epochs.clear();
         // Negative identity/claim evidence must outlive a disconnected process
         // while its fork workers decide which history they may retire.
         for watch in state.fork_watches.values() {

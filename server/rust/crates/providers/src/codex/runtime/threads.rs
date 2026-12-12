@@ -44,6 +44,9 @@ impl Runtime {
         }
         state.cache_name(&thread);
         state.loaded.insert(id.clone());
+        state
+            .load_epochs
+            .insert(id.clone(), std::sync::Arc::new(()));
         state.known.insert(id.clone());
         state.claims.insert(id.clone());
         Ok(id)
@@ -83,6 +86,7 @@ impl Runtime {
         }
         state.cache_name(&thread);
         state.loaded.insert(id.into());
+        state.load_epochs.insert(id.into(), std::sync::Arc::new(()));
         Ok(id.into())
     }
     pub async fn start_or_resume(
@@ -140,6 +144,7 @@ impl Runtime {
         )?;
         let mut state = self.inner.owned.state.lock().expect("native ownership");
         state.loaded.remove(id);
+        state.load_epochs.remove(id);
         // Keep the observed identity as negative fork evidence for this generation.
         state.claims.remove(id);
         drop(state);

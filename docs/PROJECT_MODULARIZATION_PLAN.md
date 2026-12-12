@@ -251,6 +251,19 @@ The SDK exemption gates and all remaining public API/storage/workspace/job/
 Team Hub/update requirements retain their original scope; overall status remains
 active and `client_api_ready:false`.
 
+Native SDK inspection now separates paging, thread/descendant ownership and
+history, permission profiles and background terminals. Archive loading updates
+retain the observed load/current-turn identity, so late acknowledgements cannot
+clear successors. Actual isolated Codex retained a writer after unsubscribe;
+native archive/unarchive preserved history bytes and a paused goal, followed by
+the same thread continuing through a replacement loopback endpoint while an
+observed unrelated busy turn kept its old SDK/endpoint. The bounded
+terminal creation/list/termination/clean workflow also ran through the actual SDK.
+This supplies real handoff primitives, not an accepted application handoff:
+durable descendant recovery, borrower admission and session/binding publication
+still require one coordinated transaction. Sandbox-policy, live content and
+desktop acceptance remain separate gates.
+
 Probe prerequisites now have independent native modules: `providers/command`
 owns bounded one-shot CLI process groups and clone-wide shutdown;
 `providers/codex/catalog` separates isolation configuration, schema/model policies

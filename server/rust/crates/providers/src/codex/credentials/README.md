@@ -58,8 +58,9 @@ publication when budgets are exceeded. Enumeration uses a fresh stream rooted
 at the retained directory descriptor; it does not reuse a consumed offset or
 follow a replaced path. Each journal retirement is directory-synced.
 
-Catalog/model capability observations, application session-revision pinning,
-shared runtime legacy-alias admission, live reconfiguration/revocation barriers,
+Native `capabilities` now owns scoped optional display records, while execution
+owns durable application session-revision pinning and settings barriers.
+Shared runtime legacy-alias admission, complete live idle/revocation handoff,
 full permission/goal admission, UI and supported-install upgrades remain pending.
 Existing Python host behavior remains the supported path. These components and
 two loopback-model CLI checks do not accept full Codex/Claude content parity or

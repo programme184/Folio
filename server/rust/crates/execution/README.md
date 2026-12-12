@@ -81,3 +81,13 @@ on the original endpoint/key with active session identity preserved and pending
 selections durable. This accepts the busy-owner/persistence boundary only; SDK
 idle release/rebind, goal/descendant authority, live model content and the
 desktop's settings journey remain separate acceptance gates.
+
+The provider now supplies native paged ownership/descendant metadata, permission
+profiles, turn history, terminal lifecycle and archive/unarchive primitives.
+An isolated actual SDK journey verifies writer retention after unsubscribe,
+explicit release/restoration retaining history bytes and a paused goal, and a
+second SDK generation continuing that thread through another loopback endpoint
+while an observed busy turn keeps the first generation/endpoint alive.
+This does not complete this package's pending idle handoff transaction: durable
+descendant recovery, live borrower/goal admission and credential/session binding
+publication still need coordinated ownership before public API/UI cutover.

@@ -22,6 +22,9 @@ starts once per `Client::start`; it is never silently replaced or replayed.
 - `runtime/forks`: bounded per-source operations, receive-order observations,
   cancellation/adoption receipts and joined cleanup workers; async persistence
   port keeps filesystem effects off the pipe reader and Tokio workers.
+- `runtime/inspection`: native loaded/descendant ownership, turn history,
+  permission profiles and background terminals, with separate paging, thread,
+  permissions and terminal modules; explicit archive/unarchive primitives.
 - `persistence`: exact provider-generation binding, descriptor-rooted legacy
   orphan ledger, ordered journal effects and roll-forward recovery.
 - `credentials`: private current/archived selection, connection-epoch revocation,
@@ -39,6 +42,35 @@ bounded independently; raw output is absent from errors and Debug. Native
 transport and one-shot commands share the same signal-before-reap cleanup, so an
 unreaped leader reserves the PID/PGID through TERM/KILL. Probe/catalog jobs may
 request private generated files without changing ordinary SDK tool permissions.
+
+Inspection keeps native page/entry order and unknown fields. The ancestor query
+uses the native relationship/state database and explicit subagent source kinds;
+it does not reconstruct descendants from visible transcripts. Repeated or invalid
+cursors fail closed. Loaded ownership forbids an empty next cursor, while other
+metadata helpers retain the maintained empty-cursor behavior. Observations become
+negative fork evidence immediately, even if a later page fails. Permission flags,
+terminal metrics/receipts and turn-list filtering match the maintained client.
+Parsed page/turn arrays move into results without deep-copying nested entries.
+
+Archive is distinct from unsubscribe. The low-level primitive does not establish
+idle admission, restore descendants or change credential bindings. Its local
+loading update is tied to the observed load identity and current turn, so a late
+archive receipt cannot erase a later resume/owner. The application must verify
+borrowers, goals and terminals and persist restoration before releasing a writer.
+That application transaction, recovery and API/UI assembly remain pending.
+
+`test_native_codex_inspection.py` compares these helpers with the maintained
+client over a real stdio peer. `manual_native_codex_inspection.py` additionally
+uses actual isolated Codex, a bounded native background command and two
+deterministic loopback model endpoints. It checks terminal lifecycle, metadata,
+unsubscribe retaining a native writer, archive/unarchive retaining native history
+bytes and a paused goal, then continuing the same thread at the replacement
+endpoint while another observed busy turn keeps the old SDK and endpoint.
+Linux checks also observe the generated command's PID/start identity and its
+termination, independently of the native acknowledgement. The terminal fixture
+explicitly uses a disposable unsandboxed thread;
+it does not accept sandbox-policy parity, descendant restoration, application
+handoff transactions, live model content or the desktop workflow.
 
 `catalog::Workspace` requires an explicit absolute, empty private directory owned
 by the caller. Keep it until tracked command cleanup finishes; do not substitute

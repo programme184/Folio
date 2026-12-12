@@ -4,6 +4,7 @@
 mod continuation;
 mod forks;
 mod goals;
+mod inspection;
 mod ownership;
 mod protocol;
 mod threads;
