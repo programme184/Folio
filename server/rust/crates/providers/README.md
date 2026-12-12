@@ -55,8 +55,40 @@ credentials, supported reasoning parameters or a selected default model.
 `manual_native_codex_catalog.py` compares the actual isolated CLI schema gates and
 complete corrected catalog with the maintained Python helpers. This does not
 send a model request or accept the full connection probe/settings UI. Native
-probe orchestration, its dynamic-tool/continuation and optional summary evidence,
-and the SDK idle handoff remain separate migration work.
+probe public API integration and the SDK idle handoff remain separate migration work.
+
+`probe` now owns the native single-attempt compatibility check in separate
+configuration/resource, tool-callback, turn, policy, report and fixed-prompt
+modules. It verifies the native schema/catalog, effective isolated credentials
+and ephemeral thread before testing update_plan, one exact empty ping and a
+follow-up token response. The optional summary check records supported,
+unsupported or inconclusive evidence without invalidating completed basic checks.
+The total deadline is 45 seconds, with a 10-second optional summary window;
+native HTTP/stream retries are disabled for this explicit check.
+
+Probe and command admission share `owned` cancellation/shutdown tracking. Probe
+resources retain catalog/opening task handles before awaiting them, so cancellation
+joins in-progress metadata work and SDK initialization before releasing ownership.
+Use cancel-and-wait or service shutdown and retain the caller-owned empty private
+workspace until operation completion. SDK CODEX_HOME, temporary files, SQLite and
+logs stay isolated. Ordinary HOME/TLS configuration is preserved like the
+maintained path; chat/run/terminal authority, unrelated Codex/OpenAI credentials and
+proxies are removed. Callback routing accepts only one ping for its exact owned
+thread and declines unknown interactive requests using the native default.
+
+Public reports contain fixed status messages and observed check flags, never raw
+upstream errors or callback tokens. An opaque non-serializable report can verify
+only its exact endpoint/key/model. The execution settings coordinator can consume
+that evidence for a verified write; changing the tuple or supplying incomplete
+evidence cannot mutate settings. This does not replace the pending credentials-only
+check, endpoint model discovery or durable model/summary capability-cache ports.
+
+`manual_native_codex_probe.py` compares complete public reports and request counts
+with the maintained Python implementation using the actual isolated CLI and
+deterministic loopback model peers. `manual_native_codex_probe_lifecycle.py`
+additionally checks observed model-phase cancellation/caller loss, summary/overall
+deadlines and native verified settings writes. These do not accept live provider
+content, the application's public transport/settings UI, or idle SDK handoff.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never

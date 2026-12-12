@@ -4,14 +4,8 @@
 mod tests;
 mod worker;
 use crate::codex::{Delivery, Error, ErrorKind};
-use std::{
-    collections::BTreeMap,
-    ffi::OsString,
-    path::PathBuf,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
-use tokio::sync::{Semaphore, oneshot, watch};
+use std::{collections::BTreeMap, ffi::OsString, path::PathBuf, time::Duration};
+use tokio::sync::watch;
 
 pub struct Spec {
     pub executable: PathBuf,
@@ -39,30 +33,14 @@ impl std::fmt::Debug for Output {
 
 #[derive(Clone)]
 pub struct Runner {
-    permits: Arc<Semaphore>,
-    jobs: Arc<Mutex<Jobs>>,
-}
-#[derive(Default)]
-struct Jobs {
-    closed: bool,
-    next: u64,
-    active: BTreeMap<u64, (watch::Sender<bool>, watch::Receiver<bool>)>,
+    tasks: crate::owned::Tracker,
 }
 impl Runner {
     pub fn new(limit: usize) -> Result<Self, Error> {
-        if limit == 0 || limit > 1024 {
-            return Err(Error::local(
-                ErrorKind::Capacity,
-                "invalid native command admission limit",
-            ));
-        }
         Ok(Self {
-            permits: Arc::new(Semaphore::new(limit)),
-            jobs: Arc::new(Mutex::new(Jobs::default())),
+            tasks: crate::owned::Tracker::new(limit)?,
         })
     }
-    /// Admission is synchronous. Once admitted, an owned worker retains the
-    /// permit/process through cleanup even when its caller future disappears.
     pub fn start(&self, spec: Spec) -> Result<Operation, Error> {
         if spec.stream_limit == 0
             || spec.stream_limit > 64 * 1024 * 1024
@@ -78,95 +56,26 @@ impl Runner {
                 "invalid native command limits",
             ));
         }
-        let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
-            Error::local(
-                ErrorKind::Closed,
-                "native command requires an active Tokio runtime",
-            )
-        })?;
-        let mut jobs = self.jobs.lock().expect("native command jobs");
-        if jobs.closed {
-            return Err(Error::local(
-                ErrorKind::Closed,
-                "native command admission is closed",
-            ));
-        }
-        let id = jobs.next.checked_add(1).ok_or_else(|| {
-            Error::local(ErrorKind::Capacity, "native command identity exhausted")
-        })?;
-        let permit =
-            self.permits.clone().try_acquire_owned().map_err(|_| {
-                Error::local(ErrorKind::Capacity, "native command admission is busy")
-            })?;
-        let (stop, cancel) = watch::channel(false);
-        let (done, completion) = watch::channel(false);
-        let (send, result) = oneshot::channel();
-        jobs.next = id;
-        jobs.active.insert(id, (stop.clone(), completion.clone()));
-        let jobs = self.jobs.clone();
-        runtime.spawn(async move {
-            let output = worker::run(spec, cancel).await;
-            drop(permit);
-            jobs.lock().expect("native command jobs").active.remove(&id);
-            done.send_replace(true);
-            let _ = send.send(output);
-        });
         Ok(Operation {
-            stop,
-            completion,
-            result,
+            task: self.tasks.start(move |cancel| worker::run(spec, cancel))?,
         })
     }
-    /// Fence new admission and join every admitted worker, including jobs
-    /// whose original caller disappeared. Call while the Tokio runtime lives.
+    /// Fence new admission and join cleanup even after a caller disappears.
     pub async fn shutdown(&self) -> Result<(), Error> {
-        let jobs = {
-            let mut jobs = self.jobs.lock().expect("native command jobs");
-            jobs.closed = true;
-            self.permits.close();
-            jobs.active.values().cloned().collect::<Vec<_>>()
-        };
-        for (stop, _) in &jobs {
-            stop.send_replace(true);
-        }
-        let mut failed = false;
-        for (_, mut completion) in jobs {
-            if completion.wait_for(|done| *done).await.is_err() {
-                failed = true;
-            }
-        }
-        if failed {
-            Err(Error::local(
-                ErrorKind::Disconnected,
-                "native command cleanup worker stopped",
-            ))
-        } else {
-            Ok(())
-        }
+        self.tasks.shutdown().await
     }
 }
-
 pub struct Operation {
-    stop: watch::Sender<bool>,
-    completion: watch::Receiver<bool>,
-    result: oneshot::Receiver<Result<Output, Error>>,
-}
-impl Drop for Operation {
-    fn drop(&mut self) {
-        self.stop.send_replace(true);
-    }
+    task: crate::owned::Task<Output>,
 }
 impl Operation {
     pub fn completion(&self) -> watch::Receiver<bool> {
-        self.completion.clone()
+        self.task.completion()
     }
-    pub async fn wait(mut self) -> Result<Output, Error> {
-        (&mut self.result)
-            .await
-            .map_err(|_| Error::local(ErrorKind::Disconnected, "native command worker stopped"))?
+    pub async fn wait(self) -> Result<Output, Error> {
+        self.task.wait().await
     }
     pub async fn cancel_and_wait(self) -> Result<Output, Error> {
-        self.stop.send_replace(true);
-        self.wait().await
+        self.task.cancel_and_wait().await
     }
 }

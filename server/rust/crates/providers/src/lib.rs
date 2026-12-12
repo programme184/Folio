@@ -2,4 +2,6 @@
 pub mod codex;
 #[cfg(unix)]
 pub mod command;
+#[cfg(unix)]
+mod owned;
 mod process;

@@ -30,7 +30,9 @@ through durable steps and external effects, remain snapshot-readable, and own
 admitted work after caller disappearance. Raw settings writes refuse outstanding
 application intent; exact before/after and credential conflicts retain evidence.
 Native startup reconciles before request admission without rewriting clean state.
-Probe evidence and SDK idle reconfiguration, shared-manager alias
+Opaque native compatibility-probe evidence is now bound to exact endpoint/key/model;
+`verified_change` rejects altered or incomplete evidence before any store mutation.
+Credentials-only checks, capability persistence and SDK idle reconfiguration, shared-manager alias
 admission and full provider/API assembly remain migration gates.
 
 Startup ownership reconciliation scans session rows once and shares one durable

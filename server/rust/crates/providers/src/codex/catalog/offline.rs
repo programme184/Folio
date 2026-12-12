@@ -20,7 +20,7 @@ pub struct Workspace {
     path: PathBuf,
 }
 impl Workspace {
-    async fn validate(&self) -> Result<(), Error> {
+    pub(crate) async fn validate(&self) -> Result<(), Error> {
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || root.validate().map_err(|_| unavailable()))
             .await

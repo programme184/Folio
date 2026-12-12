@@ -13,7 +13,7 @@ KEY = "native-protocol-fixture"
 
 
 class ResponsesFixture:
-    def __init__(self, *, key=KEY, gate=None):
+    def __init__(self, *, key=KEY, gate=None, responder=None):
         self.requests = []
         self.entered = threading.Event()
         self.gate = gate
@@ -53,12 +53,29 @@ class ResponsesFixture:
                     {"type": "response.output_item.done", "output_index": 0, "item": message},
                     {"type": "response.completed", "response": response},
                 ]
+                if responder is not None:
+                    frames = responder(request, number)
+                    if isinstance(frames, tuple):
+                        status, payload = frames
+                        body = json.dumps(payload).encode()
+                        self.send_response(status)
+                        self.send_header("Content-Type", "application/json")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        try:
+                            self.wfile.write(body)
+                        except (BrokenPipeError, ConnectionResetError):
+                            pass
+                        return
                 body = b"".join(("event: " + frame["type"] + "\ndata: " + json.dumps({**frame, "sequence_number": index}) + "\n\n").encode() for index, frame in enumerate(frames, 1))
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

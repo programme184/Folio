@@ -19,3 +19,5 @@ pub use state::{Delivery, Error, ErrorKind, Notification, Reply, Scope};
 
 #[cfg(unix)]
 pub mod credentials;
+#[cfg(unix)]
+pub mod probe;

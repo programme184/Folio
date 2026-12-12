@@ -12,6 +12,26 @@ impl std::fmt::Debug for NewSelection {
     }
 }
 impl NewSelection {
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+    pub fn native_config(&self) -> Value {
+        super::configuration::native_config(&self.base_url, self.model.as_deref())
+    }
+    pub fn configure(&self, config: crate::codex::Config) -> crate::codex::Config {
+        super::configuration::configure(config, &self.base_url, self.model.as_deref(), &self.key)
+    }
+    pub(crate) fn probe_identity(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(
+            serde_json::to_vec(&json!([self.base_url, self.key, self.model]))
+                .expect("validated provider identity"),
+        )
+        .into()
+    }
     pub fn parse(value: &Value) -> Result<Self> {
         let invalid = || Error {
             status: 400,

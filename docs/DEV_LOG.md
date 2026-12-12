@@ -15668,3 +15668,55 @@ reasoning-summary orchestration. Idle SDK handoff, the other providers/features,
 public APIs, full application parity, performance comparison and signed upgrade/
 rollback gates remain migration work. The full goal stays active and native
 client readiness stays false. No release or deployment was performed.
+
+## Native Codex compatibility probe and scoped verification evidence
+
+The native compatibility probe now separates resource/configuration, callback,
+turn, policy, report and fixed-prompt responsibilities. It validates the native
+schema/catalog, effective isolated provider configuration and ephemeral history,
+then checks plan/ping/tool output and a follow-up response. Optional summary
+support remains separate from the completed basic checks. The maintained
+45-second overall and 10-second summary deadlines and single-attempt native
+HTTP/stream settings are preserved. Public results use fixed messages and
+observed flags; raw upstream errors, credentials and callback tokens stay private.
+
+Commands and probes share bounded cancellation/shutdown ownership. Catalog and
+SDK initialization task handles remain owned through cancellation and cleanup;
+caller-owned private workspaces must remain until operation completion. Native
+CODEX_HOME, temporary files, SQLite and logs are isolated, ordinary HOME/TLS
+configuration is preserved, and chat/run/terminal authority and unrelated
+Codex/OpenAI credentials/proxies are removed. The callback accepts only one empty
+ping for its exact owned thread and uses native denial for unknown requests.
+
+An opaque non-serializable report verifies only its exact endpoint/key/model.
+The execution settings coordinator can consume that proof for a verified write;
+changed or incomplete evidence fails before any settings mutation. This does not
+replace credentials-only verification or capability-cache/API integration.
+
+Local Rust workspace tests, formatting, Clippy and affected release builds passed.
+All 56 focused Python probe/catalog/credential/settings/transport/runtime/fork/
+application/process checks passed, plus seven probe/catalog checks on Python
+3.13. Lifecycle tests observed owned catalog/startup processes before cancellation
+and verified they were reaped, including caller loss. The complete current Rust
+source archive was checked file by file. The 265-route inventory and pinned
+dependency license texts remain unchanged; no dependency/signing pins changed.
+
+Actual isolated Codex 0.177.1 and deterministic Responses peers produced identical
+complete Python/Rust public reports and request counts in eight scenarios:
+summary supported/unsupported/absent/unrelated failure, missing plan, duplicate
+ping and authentication/protocol failures. Failed model attempts were not retried;
+synthetic normal credentials/run authority stayed out of model context and a
+synthetic normal login file retained its bytes. Separate actual SDK checks covered
+observed model-phase cancellation/caller loss, summary timeout retaining basic
+verification, overall timeout withholding proof, and verified native settings
+publication with old owners pinned. Changed-key/inconclusive proof left the
+store unchanged. The existing busy-owner replacement/Forget journey also passed.
+Fixture SSE shapes follow the [official streaming event reference](https://developers.openai.com/api/reference/resources/responses/streaming-events).
+
+These are isolated native component/SDK checks with model stubs. Live model
+content, public application transport/settings UI, full Codex/Claude parity and
+idle SDK handoff are not accepted. Capability persistence, endpoint discovery,
+credentials-only checks, remaining providers/features, performance comparison and
+signed upgrade/rollback remain migration work. The full goal remains active;
+native client readiness remains false. No release, deployment or working user
+application was changed.

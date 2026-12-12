@@ -42,3 +42,7 @@ required-features = ["fixture-tools"]
 [[example]]
 name = "catalog_driver"
 required-features = ["fixture-tools"]
+
+[[example]]
+name = "probe_driver"
+required-features = ["fixture-tools"]

@@ -233,7 +233,7 @@ with the model response deliberately held. Two loopback model stubs distinguish
 routing; this is not live model, native content parity or settings UI acceptance.
 Probe evidence and live SDK idle handoff are still required before API/UI cutover.
 
-Next migrate provider probe and idle SDK handoff coordination (including goal,
+Next migrate probe capability persistence/credentials-only checks and idle SDK handoff coordination (including goal,
 side-question and descendant writer authority), plus remaining helpers, full
 inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,
@@ -251,8 +251,26 @@ are bounded; model instructions/tools/unknown fields remain intact and reasoning
 defaults are disabled without asserting endpoint support. Actual isolated Codex
 0.177.1 schema gates and its complete 14-model corrected catalog matched the
 maintained Python path. Native command cancellation/timeout/overflow, observed
-live leader/descendant cleanup and shutdown were exercised. Full endpoint probe,
-live settings API/UI and idle SDK release/rebind are still pending.
+live leader/descendant cleanup and shutdown were exercised. Live settings API/UI
+and idle SDK release/rebind are still pending.
+
+Native compatibility checks now live in `providers/codex/probe`, with separate
+resource, callback, turn, policy, report and fixed-prompt modules. Probe and command
+tasks share cancellation/shutdown ownership. The native flow validates effective
+isolated credentials and ephemeral history, then verifies native plan/ping/tool
+output and follow-up context, with separate optional summary evidence. Its opaque
+proof is scoped to exact endpoint/key/model and can authorize a verified settings
+write without accepting client-provided verification flags.
+
+Actual isolated Codex 0.177.1 checks against deterministic Responses peers matched
+the Python probe's complete public reports and request counts in eight normal/
+failure/summary scenarios. Cancellation/caller loss after observed model requests,
+summary and overall deadlines, original credentials/history isolation and native
+verified writes with rejected changed-key/incomplete proofs were exercised. This
+is not live-model content, public API/settings UI or idle manager acceptance.
+Persisted model/summary capability evidence, endpoint discovery, credentials-only
+checks and the remaining provider/application/lifecycle gates still require
+migration; the complete objective remains active.
 
 ## 1. What is concentrated today
 

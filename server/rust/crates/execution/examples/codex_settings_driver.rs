@@ -66,6 +66,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(NewSelection::parse(&input["selection"])?)
         };
         settings.change(selected, input["verified"] == true).await
+    } else if input["op"] == "probe_change" {
+        settings.recover().await?;
+        let service = agentsdock_providers::codex::probe::Service::new(1)?;
+        let environment = input["environment"]
+            .as_object()
+            .ok_or("environment")?
+            .iter()
+            .map(|(key, value)| {
+                Ok((
+                    key.into(),
+                    value.as_str().ok_or("environment value")?.into(),
+                ))
+            })
+            .collect::<Result<std::collections::BTreeMap<_, _>, Box<dyn std::error::Error>>>()?;
+        let report = service
+            .start(
+                agentsdock_providers::codex::probe::Spec {
+                    executable: input["executable"].as_str().ok_or("executable")?.into(),
+                    workspace: input["workspace"].as_str().ok_or("workspace")?.into(),
+                    environment,
+                },
+                NewSelection::parse(&input["selection"])?,
+            )?
+            .wait()
+            .await?;
+        service.shutdown().await?;
+        settings
+            .verified_change(
+                NewSelection::parse(
+                    input
+                        .get("persist_selection")
+                        .unwrap_or(&input["selection"]),
+                )?,
+                &report,
+            )
+            .await
     } else {
         settings.recover().await
     };

@@ -54,6 +54,21 @@ async fn disk<T: Send + 'static>(
 }
 
 impl Settings {
+    /// Successful native evidence belongs to the exact endpoint/key/model,
+    /// never to a caller-provided `connection_verified` JSON flag.
+    pub async fn verified_change(
+        &self,
+        input: NewSelection,
+        evidence: &agentsdock_providers::codex::probe::Report,
+    ) -> Result<Value> {
+        if !evidence.verifies(&input) {
+            return Err(error(
+                409,
+                "The connection check did not verify these exact provider settings.",
+            ));
+        }
+        self.change(Some(input), true).await
+    }
     pub fn new(registry: Registry, store: Store, default_backend: String) -> Result<Self> {
         if registry.state_directory() != Some(store.state_directory())
             || !["claude", "codex", "cursor", "opencode", "gemini"]
