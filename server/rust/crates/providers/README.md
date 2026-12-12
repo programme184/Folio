@@ -25,7 +25,8 @@ starts once per `Client::start`; it is never silently replaced or replayed.
 - `persistence`: exact provider-generation binding, descriptor-rooted legacy
   orphan ledger, ordered journal effects and roll-forward recovery.
 - `credentials`: private current/archived selection, connection-epoch revocation,
-  legacy binding verification and explicit secret-isolated SDK configuration.
+  legacy binding verification, secret-isolated SDK configuration and recoverable
+  settings retention/save/reset transactions.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never
@@ -149,7 +150,8 @@ registry effect barrier and prefers committed ownership in startup recovery.
 Its separate recovery SDK generation requires an explicitly supplied original
 scope/configuration. Its lazy store resolver now verifies archived credentials
 and canonical/legacy hashes after the ownership check, then owns a separate
-configured SDK through retirement. Settings writes/live reconfiguration, full
+configured SDK through retirement. The native store now owns recoverable
+retention/save/reset; application session pinning/live reconfiguration, full
 inherited-goal admission, shared-runtime legacy-alias handling, busy/subagent
 authority and supported older SDK/path policies remain pending. Missing legacy orphan bindings cannot
 be guessed as the normal account for deletion. Scope matching is currently
@@ -185,3 +187,14 @@ and after replacing settings, while the replacement receives no model requests.
 Store-backed recovery from the current profile retires an old orphan; Forget
 rejects a later cleanup and retains its ledger reference. See the credentials
 README for the pending settings, manager and application gates.
+
+Native settings writes have a private two-phase journal with a strict state
+contract and exact byte rollback before commit. After the durable decision,
+recovery completes the pointer publication and never deletes a selected key.
+SIGKILL, lost ownership, namespace conflicts and read-only-directory checks cover
+failure boundaries. Current standalone startup recovers these transactions before
+listening; the maintained Python guard rejects unresolved settings without a wheel.
+The native credential manual harness now performs save/replacement/Forget through
+`credentials_driver` (pass `--credentials-driver` explicitly), with Python acting
+only as the compatibility reader/oracle. Full settings UI, native probe evidence,
+session pinning and live SDK handoff remain pending.

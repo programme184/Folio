@@ -22,6 +22,9 @@ fn hash(value: Value) -> String {
         Sha256::digest(serde_json::to_vec(&value).expect("ASCII provider identity"))
     )
 }
+pub(super) fn endpoint_fingerprint(url: &str) -> String {
+    hash(json!([url]))
+}
 impl Selection {
     pub(super) fn decode(source: &Value, record: &Value, credential: String) -> Result<Self> {
         let base_url = endpoint::normalize(source["base_url"].as_str().ok_or_else(unavailable)?)?;
@@ -62,7 +65,7 @@ impl Selection {
         Ok(selected)
     }
     pub fn fingerprint(&self) -> String {
-        hash(json!([self.base_url]))
+        endpoint_fingerprint(&self.base_url)
     }
     pub fn legacy_fingerprint(&self) -> Option<String> {
         self.legacy_model

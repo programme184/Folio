@@ -1,10 +1,11 @@
 # Native credential selection
 
-This read-only adapter understands the maintained `codex-provider/settings.json`,
+This adapter understands the maintained `codex-provider/settings.json`,
 `credential-<revision>.json` and hashed thread-binding records. It shares the
 fork ledger's private descriptor-rooted directory, dual process ownership,
 quarantine and writer serialization. It never discovers credentials, makes a
-network request, alters settings, or starts an SDK.
+network request or starts an SDK. The synchronous store methods must run on a
+blocking/application worker when called from an async server.
 
 `store` selects current/archived generations, validates connection epochs and
 requires verified exact endpoint/key identity when restoring a revoked revision.
@@ -19,7 +20,7 @@ login storage, case-insensitive secret/proxy isolation and registered secret
 redaction. Key-bearing selections are not serializable; Debug is redacted.
 
 Pinned bindings never switch to the current revision. An old binding without a
-revision can only use current verified selection for its matching historical
+revision can only use validated current selection for its matching historical
 endpoint/hash, following the maintained legacy contract; it cannot prove an
 unrecorded original key. Missing explicit recovery bindings and conflicting
 binding/revision records fail closed. Normal-account selection does not consume
@@ -31,7 +32,33 @@ cancellation does not abandon an admitted effect. The standalone diagnostic
 server does not silently discover/start Codex: full SDK configuration and public
 API/lifecycle assembly still need migration.
 
-Provider settings writes/retention/reset, catalog/model capability observations,
+`input` validates only client endpoint/key/model fields; successful-probe
+verification is a separate trusted caller observation, never accepted from that
+input. `writing` retains the current credential snapshot, pins legacy thread
+bindings, generates a fresh cryptographic revision and stages save/reset plans.
+Removed managed model fields are removed from snapshots while unknown credential
+and binding fields survive. The current pointer remains key-free. Missing or
+damaged optional current credentials can be repaired with a fresh selection;
+unsafe/inconsistent managed files are not silently overwritten.
+
+`transaction` separates the strict intent codec/state contract from filesystem
+effects. Its private `provider-settings-transaction.json` preserves exact before
+bytes. Preparation stages credential/binding records; a durable commit decision
+precedes pointer publication. Prepared recovery rolls back; committed recovery
+finishes publication. A prepared marker cannot roll back an already-new pointer.
+Conflicts retain both marker and foreign bytes. Process ownership is checked
+through the effects; reads/fork writes refuse unrecovered settings. The daemon
+recovers before opening sessions/listening, and the maintained Python guard
+refuses this marker even without a wheel. This does not retrofit old signed
+installers or complete update/rollback acceptance.
+
+Budgets are explicit: 16 KiB per record, 16 MiB per journal, at most 65,536
+changes and one million scanned directory entries. Planning rejects before
+publication when budgets are exceeded. Enumeration uses a fresh stream rooted
+at the retained directory descriptor; it does not reuse a consumed offset or
+follow a replaced path. Each journal retirement is directory-synced.
+
+Catalog/model capability observations, application session-revision pinning,
 shared runtime legacy-alias admission, live reconfiguration/revocation barriers,
 full permission/goal admission, UI and supported-install upgrades remain pending.
 Existing Python host behavior remains the supported path. These components and

@@ -205,9 +205,18 @@ from normal credentials/proxies. The execution resolver selects lazily after the
 committed ownership check and owns the recovery SDK through completion. Actual
 CLI turns with two loopback stubs retain original endpoint/key routing after
 settings replacement; store-backed orphan cleanup and revoked-reference retention
-also passed. Native settings mutation and live reconfiguration are still pending.
+also passed. Native settings retention/save/reset now use separate input,
+planning, intent codec/contract and descriptor-rooted effect modules. A private
+two-phase journal restores exact before bytes before its commit decision and
+finishes pointer publication afterward; conflicts/lost ownership refuse mutation.
+Current standalone startup recovers before listening, and the maintained Python
+entry refuses outstanding settings journals. Real CLI/model-stub validation now
+uses native writes as well as reads, preserving original endpoint/key routing
+and revoked-reference behavior. Session pinning, probe and live SDK coordination
+are still pending before settings API/UI cutover.
 
-Next migrate provider settings retention/save/reset and remaining helpers, full
+Next migrate application session pinning and provider settings/probe/SDK handoff
+coordination, plus remaining helpers, full
 inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,
 then separately accept real Codex content/interrupt behavior and Claude parity.

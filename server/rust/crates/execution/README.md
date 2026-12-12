@@ -21,8 +21,9 @@ to one provider identity, with no credential discovery or implicit substitution.
 The lazy store-backed resolver now selects verified current/archived credentials
 and canonical/legacy hashes under the same owned root, after committed ownership
 checks. Its admitted effect owns the configured SDK through retirement and close.
-Settings mutation/live reconfiguration, shared-manager alias admission and full
-provider/API assembly remain migration gates.
+The store now provides recoverable settings mutation. Coordinating old live
+session pinning, probe evidence and SDK reconfiguration, shared-manager alias
+admission and full provider/API assembly remain migration gates.
 
 Startup ownership reconciliation scans session rows once and shares one durable
 registry baseline. Each metadata acknowledgement retains its own recoverable
@@ -52,3 +53,8 @@ two local stubs before/after replacing saved settings. It verifies original
 endpoint/key routing, recovery from a different current profile and rejected
 cleanup after Forget. The synthetic normal login file and parent history bytes
 remain unchanged; this is not live account, settings UI or provider parity.
+
+The credential manual harness now routes save/replacement/Forget through the
+native private-store writer before reopening its owned application instance.
+That verifies write/read/SDK boundaries under isolation; it does not accept live
+settings changes while turns/goals run or the application's settings UI.

@@ -1,0 +1,69 @@
+//! Validated user fields, separate from trusted connectivity observations.
+use super::*;
+use serde_json::{Value, json};
+pub struct NewSelection {
+    base_url: String,
+    model: Option<String>,
+    key: String,
+}
+impl std::fmt::Debug for NewSelection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("NewCodexSelection(<redacted>)")
+    }
+}
+impl NewSelection {
+    pub fn parse(value: &Value) -> Result<Self> {
+        let invalid = || Error {
+            status: 400,
+            message: "Provide only the endpoint, API key and optional model.",
+        };
+        let object = value.as_object().ok_or_else(invalid)?;
+        if !object.contains_key("base_url")
+            || !object.contains_key("api_key")
+            || object
+                .keys()
+                .any(|key| !["base_url", "api_key", "model"].contains(&key.as_str()))
+        {
+            return Err(invalid());
+        }
+        let base_url = endpoint::normalize(value["base_url"].as_str().ok_or_else(invalid)?)
+            .map_err(|_| Error {
+                status: 400,
+                message: "Enter a valid HTTPS or loopback HTTP provider base URL.",
+            })?;
+        let model = value
+            .get("model")
+            .filter(|value| !value.is_null())
+            .map(endpoint::model)
+            .transpose()
+            .map_err(|_| Error {
+                status: 400,
+                message: "Enter a model ID without whitespace or control characters.",
+            })?;
+        let key = value["api_key"]
+            .as_str()
+            .filter(|key| {
+                !key.is_empty() && key.len() <= 4096 && key.bytes().all(|c| (33..=126).contains(&c))
+            })
+            .ok_or(Error {
+                status: 400,
+                message: "API key must contain 1 to 4096 printable characters without whitespace.",
+            })?
+            .into();
+        Ok(Self {
+            base_url,
+            model,
+            key,
+        })
+    }
+    pub(super) fn fingerprint(&self) -> String {
+        super::selection::endpoint_fingerprint(&self.base_url)
+    }
+    pub(super) fn record(&self) -> Value {
+        let mut value = json!({"base_url":self.base_url,"api_key":self.key});
+        if let Some(model) = &self.model {
+            value["model"] = json!(model);
+        }
+        value
+    }
+}

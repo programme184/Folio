@@ -86,6 +86,8 @@ pub struct CreationFailure {
     pub allow_retire: bool,
 }
 #[cfg(feature = "fixture-tools")]
+type SettingsHook = Arc<dyn Fn(super::credentials::WriteStage) + Send + Sync>;
+#[cfg(feature = "fixture-tools")]
 type FixtureHook = Arc<dyn Fn(Stage) + Send + Sync>;
 pub struct ForkLedger {
     owner: Arc<ProcessOwnership>,
@@ -96,6 +98,8 @@ pub struct ForkLedger {
     quarantined: AtomicBool,
     #[cfg(feature = "fixture-tools")]
     hook: Mutex<Option<FixtureHook>>,
+    #[cfg(feature = "fixture-tools")]
+    settings_hook: Mutex<Option<SettingsHook>>,
 }
 impl ForkLedger {
     pub fn open(owner: Arc<ProcessOwnership>) -> io::Result<Arc<Self>> {
@@ -120,6 +124,8 @@ impl ForkLedger {
             quarantined: AtomicBool::new(true),
             #[cfg(feature = "fixture-tools")]
             hook: Mutex::new(None),
+            #[cfg(feature = "fixture-tools")]
+            settings_hook: Mutex::new(None),
         });
         store.recover()?;
         open.insert(path, Arc::downgrade(&store));
@@ -132,6 +138,54 @@ impl ForkLedger {
         let _writer = self.writer.lock().expect("native provider writer");
         self.healthy()?;
         effect(&self.bindings)
+    }
+    pub(crate) fn provider_settings<T, E: From<io::Error>>(
+        &self,
+        effect: impl FnOnce(
+            &Directory,
+            &Directory,
+            &dyn Fn(super::credentials::WriteStage),
+            &dyn Fn() -> io::Result<()>,
+        ) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _writer = self.writer.lock().expect("native provider writer");
+        self.healthy()?;
+        self.quarantined.store(true, Ordering::Release);
+        let hook = |stage| {
+            #[cfg(feature = "fixture-tools")]
+            {
+                let hook = self
+                    .settings_hook
+                    .lock()
+                    .expect("native settings fixture hook")
+                    .clone();
+                if let Some(hook) = hook {
+                    hook(stage);
+                }
+            }
+            #[cfg(not(feature = "fixture-tools"))]
+            let _ = stage;
+        };
+        let result = effect(&self.admin, &self.bindings, &hook, &|| self.validate())
+            .and_then(|value| self.validate().map(|()| value).map_err(E::from));
+        if self.validate().is_ok()
+            && (result.is_ok()
+                || (self
+                    .admin
+                    .read(super::credentials::transaction::NAME, 16 * 1024 * 1024)
+                    .is_ok_and(|value| value.is_none())
+                    && self.admin.sync().is_ok()))
+        {
+            self.quarantined.store(false, Ordering::Release);
+        }
+        result
+    }
+    #[cfg(feature = "fixture-tools")]
+    pub fn fixture_settings_hook(&self, hook: Option<SettingsHook>) {
+        *self
+            .settings_hook
+            .lock()
+            .expect("native settings fixture hook") = hook;
     }
     pub fn state_directory(&self) -> &std::path::Path {
         self.owner.state_directory()
@@ -211,6 +265,8 @@ impl ForkLedger {
     pub fn recover(&self) -> io::Result<()> {
         let _writer = self.writer.lock().expect("native provider writer");
         self.quarantined.store(true, Ordering::Release);
+        self.validate()?;
+        super::credentials::transaction::recover(&self.admin, &self.bindings, &|| self.validate())?;
         if let Some(bytes) = self.admin.read(journal::NAME, JOURNAL_LIMIT)? {
             let intent = journal::Intent::parse(&bytes)?;
             self.apply(&intent, &bytes)?;
@@ -224,8 +280,14 @@ impl ForkLedger {
     }
     fn healthy(&self) -> io::Result<()> {
         self.validate()?;
-        if self.is_quarantined() || self.admin.read(journal::NAME, JOURNAL_LIMIT)?.is_some() {
-            return Err(io::Error::other("native provider fork recovery required"));
+        if self.is_quarantined()
+            || self.admin.read(journal::NAME, JOURNAL_LIMIT)?.is_some()
+            || self
+                .admin
+                .read(super::credentials::transaction::NAME, 16 * 1024 * 1024)?
+                .is_some()
+        {
+            return Err(io::Error::other("native provider recovery required"));
         }
         Ok(())
     }

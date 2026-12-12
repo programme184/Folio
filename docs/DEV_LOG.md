@@ -15516,3 +15516,66 @@ host still uses its Python provider manager and client readiness remains false.
 The full migration goal stays active. Availability is development source/local
 test packages only; no signing pins, release, installation or deployment changed,
 and no whole-service performance improvement is claimed.
+
+### Native provider settings retention and recoverable writes (development source)
+
+Native Codex settings now separate validated input, retention/save/reset planning,
+strict transaction codec/state contract and descriptor-rooted effects. New input
+accepts only endpoint/key/model; connectivity verification is a separate trusted
+probe observation. Replacement enriches the current immutable credential snapshot
+and pins matching legacy thread bindings before switching the current pointer.
+Removed managed model fields stay removed, unknown credential/binding fields are
+preserved, and the pointer contains no key. Revisions use fallible OS entropy and
+fresh UUID identities without overwriting an existing/current credential identity.
+Forget retains the maintained connection-epoch revocation and boundary semantics.
+
+The private settings journal preserves exact before bytes. Preparation stages
+credential/binding records; a durable commit decision precedes pointer publication.
+Recovery rolls back a prepared transaction and finishes a committed transaction.
+A prepared marker cannot roll back an already-new pointer or delete its selected
+key. Conflicts preserve both foreign bytes and the journal. Ownership is checked
+through staging/publication/retirement, and unrecovered writes fence native reads
+and fork mutations. Standalone startup recovers before opening sessions/listening;
+the maintained Python guard refuses the new marker with either storage flag and
+without a wheel. Supported old signed installer/update/rollback acceptance remains
+pending; this source guard does not retrofit those versions.
+
+Directory enumeration uses a fresh descriptor-rooted stream, with explicit record,
+change-count and journal budgets enforced before publication. Before-image rollback
+restores original bytes; the writer never guesses which key can be removed after
+an ambiguous commit. Repeated fingerprint derivation and no-op directory syncs
+were coalesced within a plan. No whole-service speedup follows from these changes.
+
+Verification on development source/native crates 0.1.0: the Rust workspace,
+all-target/all-feature Clippy, formatting and optimized executable builds passed.
+All eight storage checks passed, including bounded repeatable enumeration and
+replaced-path rejection. Python 3.12 passed 48 focused settings/reader/guard/fork/
+independent-service checks, with 30 final focused checks repeated after the last
+planning optimization; Python 3.13 passed the 30-check settings/reader/guard subset.
+SIGKILL covered prepared records (including a staged new key), the commit decision,
+pointer publication and retirement. Other cases exercised read-only directories,
+lost execution ownership, forged rebinding, pointer conflicts, removed model
+fields and epoch boundaries. The real daemon recovered both abort and commit
+states before its authenticated HTTP listener. Current source archive contents
+were verified; its fresh-target ABI3 wheel built and 13 installed-wheel model/
+guard checks passed. Pinned dependency licenses and the 265-route inventory remain
+unchanged. CI includes settings transaction checks; remote/macOS CI is not claimed.
+
+The isolated actual Codex 0.177.1 CLI journey now used Rust save/replacement/Forget,
+with Python only reading compatibility state. Two deterministic loopback model
+stubs had distinct synthetic keys: old-thread turns still reached the original
+endpoint/key after replacement, while the replacement received no model requests.
+Old orphan cleanup used its archived binding; Forget rejected a later cleanup and
+retained recovery state. Parent history and a synthetic normal login file retained
+their bytes. All owned processes stopped; no active user app or deployed state was
+used. This verifies native writer/reader/SDK boundaries with model stubs, not live
+model, settings UI, full Codex/Claude parity or complete application admission.
+
+Application session-revision pinning, native probe evidence and live SDK/goal
+handoff must still coordinate these store operations before settings API/UI
+cutover. Catalogs, shared runtime aliases, remaining providers/APIs/lifecycle,
+concurrency/performance and signed upgrade validation remain migration work.
+The maintained host still uses its Python provider manager, native client readiness
+remains false and the full migration goal stays active. Availability is development
+source/local test packages only; no release, installation, signing pins or
+deployment changed.

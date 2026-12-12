@@ -3,10 +3,10 @@ use super::*;
 use agentsdock_storage::private_directory::Directory;
 use serde_json::{Value, json};
 use std::sync::Arc;
-const LIMIT: usize = 16 * 1024;
+pub(super) const LIMIT: usize = 16 * 1024;
 #[derive(Clone)]
 pub struct Store {
-    ledger: Arc<ForkLedger>,
+    pub(super) ledger: Arc<ForkLedger>,
 }
 pub struct Resolved {
     pub(super) authority: Binding,
@@ -30,7 +30,7 @@ pub(super) fn truth(value: &Value) -> bool {
         Value::Number(v) => v.as_f64().is_none_or(|v| v != 0.0),
     }
 }
-fn read(root: &Directory, name: &str) -> Result<Option<Value>> {
+pub(super) fn read(root: &Directory, name: &str) -> Result<Option<Value>> {
     root.read(name, LIMIT)?
         .map(|bytes| {
             let text = std::str::from_utf8(&bytes).map_err(|_| unavailable())?;
@@ -42,13 +42,13 @@ fn read(root: &Directory, name: &str) -> Result<Option<Value>> {
         })
         .transpose()
 }
-fn revision(value: &str) -> bool {
+pub(super) fn revision(value: &str) -> bool {
     value.len() == 32
         && value
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
-fn epoch(record: &Value, settings: bool) -> Result<u64> {
+pub(super) fn epoch(record: &Value, settings: bool) -> Result<u64> {
     let Some(value) = record.get("connection_epoch") else {
         return Ok(u64::from(settings && !truth(&record["credential_id"])));
     };
@@ -62,7 +62,7 @@ fn epoch(record: &Value, settings: bool) -> Result<u64> {
         .then_some(value)
         .ok_or_else(unavailable)
 }
-fn selection(root: &Directory, revision_id: Option<&str>) -> Result<Option<Selection>> {
+pub(super) fn selection(root: &Directory, revision_id: Option<&str>) -> Result<Option<Selection>> {
     let metadata = read(root, "settings.json")?.unwrap_or_else(|| json!({}));
     let identifier = revision_id
         .filter(|id| !id.is_empty())

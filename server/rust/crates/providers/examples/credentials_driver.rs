@@ -10,7 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use serde_json::{Value, json};
     use std::{
         collections::BTreeMap,
-        io::{self, BufRead},
+        io::{self, BufRead, Write},
         path::Path,
         sync::Arc,
     };
@@ -20,11 +20,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let owner = Arc::new(ProcessOwnership::acquire(Path::new(
         input["state"].as_str().ok_or("state")?,
     ))?);
-    let store = Store::new(ForkLedger::open(owner)?);
+    let ledger = ForkLedger::open(owner)?;
+    if let Some(stage) = input["pause"].as_str() {
+        let stage = stage.to_owned();
+        let seen = std::sync::atomic::AtomicUsize::new(0);
+        let ordinal = input["ordinal"].as_u64().unwrap_or(1) as usize;
+        ledger.fixture_settings_hook(Some(Arc::new(move |checkpoint| {
+            if format!("{checkpoint:?}") == stage
+                && seen.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1 == ordinal
+            {
+                println!("{}", json!({"stage":stage}));
+                io::stdout().flush().expect("settings checkpoint receipt");
+                let mut release = String::new();
+                io::stdin()
+                    .lock()
+                    .read_line(&mut release)
+                    .expect("settings checkpoint release");
+            }
+        })));
+    }
+    let store = Store::new(ledger);
     let operations = input["operations"].as_array().ok_or("operations")?;
     let mut results = vec![];
     for op in operations {
         let result: agentsdock_providers::codex::credentials::Result<Value> = (|| {
+            if op["op"] == "save" {
+                let input = agentsdock_providers::codex::credentials::NewSelection::parse(
+                    &op["selection"],
+                )?;
+                return Ok(json!(store.save(input, op["verified"] == true)?));
+            }
+            if op["op"] == "reset" {
+                store.reset()?;
+                return Ok(json!(true));
+            }
+            if op["op"] == "retain" {
+                return Ok(store
+                    .retain_current()?
+                    .map(|selected| selected.public())
+                    .unwrap_or(Value::Null));
+            }
             if op["op"] == "selection" {
                 return Ok(store
                     .selection(op["revision"].as_str())?

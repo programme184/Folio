@@ -2,6 +2,11 @@
 //! Files share the fork store's process ownership and serialization boundary.
 mod configuration;
 mod endpoint;
+mod input;
+pub(crate) mod transaction;
+mod writing;
+pub use input::NewSelection;
+pub use writing::WriteStage;
 mod selection;
 mod store;
 pub use configuration::PROTECTED_ENVIRONMENT_KEYS;

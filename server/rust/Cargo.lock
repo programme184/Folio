@@ -93,10 +93,12 @@ dependencies = [
  "agentsdock-contracts",
  "agentsdock-lifecycle",
  "agentsdock-storage",
+ "getrandom",
  "libc",
  "serde_json",
  "sha2",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

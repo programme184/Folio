@@ -607,7 +607,9 @@ remain available; admitted work survives caller cancellation. Native startup
 reconciles captured references against active/parked owned sessions. An explicit
 separate recovery SDK generation can retire unowned startup forks under a bound
 scope. Its lazy resolver now selects the original credential revision or verified
-legacy endpoint binding from the existing private store. Native settings writes,
-live reconfiguration, complete fork policy/goal admission, public APIs and
+legacy endpoint binding from the existing private store. Native retention,
+save/reset and private two-phase crash recovery now live in the credentials
+adapter. Application session pinning/live reconfiguration, complete fork
+policy/goal admission, public APIs and
 client/provider cutover remain pending. See the
 execution/provider READMEs for the remaining gates.

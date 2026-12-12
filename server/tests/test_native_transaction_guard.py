@@ -39,6 +39,20 @@ class NativeTransactionGuardTests(unittest.IsolatedAsyncioTestCase):
                         server._write_sessions_json_text_locked(path,'{"new":{}}',durable=True)
             self.assertEqual(path.read_bytes(),b'{}');self.assertEqual(marker.read_bytes(),b'pending original scope')
 
+    async def test_unrecovered_settings_never_allow_legacy_startup_or_snapshot_writes(self):
+        with tempfile.TemporaryDirectory(prefix='native-settings-guard-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700);path=root/'sessions.json';path.write_bytes(b'{}')
+            marker=root/'admin/provider-settings-transaction.json';marker.write_bytes(b'private undecided settings')
+            store=server.SessionStore()
+            with patch.object(server,'SESSIONS_FILE',path),patch.object(server,'ensure_dirs') as directories:
+                with self.assertRaisesRegex(RuntimeError,'Native provider settings transaction recovery'):await store.load()
+                directories.assert_not_called()
+            for enabled in ('0','1'):
+                with patch.dict(os.environ,{'AGENTSDOCK_RUST_STORAGE':enabled}):
+                    with self.assertRaisesRegex(RuntimeError,'Native provider settings transaction recovery'):
+                        server._write_sessions_json_text_locked(path,'{"changed":{}}',durable=True)
+            self.assertEqual(path.read_bytes(),b'{}');self.assertEqual(marker.read_bytes(),b'private undecided settings')
+
     async def test_startup_synchronizes_ambiguous_absence_and_rejects_sync_failure(self):
         if os.name!='posix':self.skipTest('directory fsync requires POSIX')
         with tempfile.TemporaryDirectory(prefix='native-cleanup-absence-') as directory:

@@ -55,6 +55,16 @@ fn owned_file(fd: i32) -> io::Result<File> {
         Ok(unsafe { File::from_raw_fd(fd) })
     }
 }
+fn directory_errno() -> io::Result<*mut libc::c_int> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    return Ok(unsafe { libc::__errno_location() });
+    #[cfg(target_os = "macos")]
+    return Ok(unsafe { libc::__error() });
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+    Err(io::Error::other(
+        "private directory enumeration unsupported on this platform",
+    ))
+}
 impl Directory {
     pub fn open(path: &Path, private: bool) -> io::Result<Self> {
         let file = OpenOptions::new()
@@ -122,6 +132,60 @@ impl Directory {
                     | libc::O_CLOEXEC,
             )
         })
+    }
+    /// Independently opened directory stream, rooted at the pinned descriptor.
+    /// Never follows a replaced path and never shares a consumed seek offset.
+    pub fn names(&self, limit: usize) -> io::Result<Vec<std::ffi::OsString>> {
+        use std::os::unix::ffi::OsStringExt;
+        self.validate()?;
+        let fd = unsafe {
+            libc::openat(
+                self.file.as_raw_fd(),
+                c".".as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let pointer = unsafe { libc::fdopendir(fd) };
+        if pointer.is_null() {
+            let error = io::Error::last_os_error();
+            unsafe { libc::close(fd) };
+            return Err(error);
+        }
+        struct Stream(*mut libc::DIR);
+        impl Drop for Stream {
+            fn drop(&mut self) {
+                unsafe { libc::closedir(self.0) };
+            }
+        }
+        let stream = Stream(pointer);
+        let mut names = Vec::new();
+        loop {
+            let errno = directory_errno()?;
+            unsafe {
+                *errno = 0;
+            }
+            let entry = unsafe { libc::readdir(stream.0) };
+            if entry.is_null() {
+                if unsafe { *errno } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                break;
+            }
+            let value = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes();
+            if value == b"." || value == b".." {
+                continue;
+            }
+            if names.len() >= limit {
+                return Err(io::Error::other("private metadata entry budget exceeded"));
+            }
+            names.push(std::ffi::OsString::from_vec(value.to_vec()));
+        }
+        self.validate()?;
+        names.sort();
+        Ok(names)
     }
     pub fn read(&self, component: &str, limit: usize) -> io::Result<Option<Vec<u8>>> {
         self.validate()?;
@@ -311,5 +375,33 @@ mod tests {
         assert!(!root.0.join("child/entry").exists());
         assert!(!root.0.join("retired/entry").exists());
         assert!(dir.child("../escape", true).is_err());
+    }
+}
+
+#[cfg(test)]
+mod enumeration_tests {
+    use super::*;
+    #[test]
+    fn fresh_streams_are_repeatable_bounded_and_never_follow_a_replaced_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!(
+            "native-private-enumeration-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let root = Directory::open(&path, true).unwrap();
+        root.write("one", b"1", None, 4).unwrap();
+        root.write("two", b"2", None, 4).unwrap();
+        assert_eq!(root.names(2).unwrap(), root.names(2).unwrap());
+        assert!(root.names(1).is_err());
+        assert_eq!(root.names(2).unwrap().len(), 2);
+        let moved = path.with_extension("retired");
+        fs::rename(&path, &moved).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(root.names(10).is_err());
+        fs::remove_dir_all(&path).unwrap();
+        fs::remove_dir_all(&moved).unwrap();
     }
 }
