@@ -58,6 +58,7 @@ impl Client {
         let (done, completion) = watch::channel(false);
         let state = Arc::new(State {
             inner: Mutex::new(Inner::default()),
+            activity: watch::channel(()).0,
             stop,
             authentication_submitted: AtomicBool::new(!config.sensitive_values.is_empty()),
             account_epoch: AtomicU64::new(0),
@@ -277,7 +278,7 @@ impl Client {
         if let Some(error) = &inner.closed {
             return Err(error.clone());
         }
-        if inner.pending.len() >= self.handle.state.pending_limit {
+        if inner.pending.len() + inner.ambiguous.len() >= self.handle.state.pending_limit {
             return Err(Error::local(
                 ErrorKind::Capacity,
                 "native request admission is full",
@@ -310,6 +311,7 @@ impl Client {
             id,
             Pending {
                 method: method.into(),
+                scope: super::wire::params_scope(&params),
                 delivery: delivery.clone(),
                 result,
                 boundary: boundary.map(|s| s.sequence.clone()),
@@ -336,6 +338,7 @@ impl Client {
                 "native writer admission is full",
             ));
         }
+        self.handle.state.activity_changed();
         Ok(PendingRequest {
             id,
             input,

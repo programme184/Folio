@@ -344,6 +344,28 @@ borrower/alias/goal admission, crash-time SDK generation supervision, joined
 handoff/event/API/UI assembly, other providers/features, same-contract whole-server
 performance and signed upgrade/rollback remain active migration work.
 
+Native idle handoff now joins per-generation RAII borrower admission, durable/
+observed native ownership and bounded SDK metadata checks to writer restoration
+and binding/session publication. Known other-chat work stays on the old SDK;
+unknown ownership blocks the generation. Relevant admission remains fenced across
+awaits, caller loss and commit; changed native identity cannot publish a successor.
+The factory resolves immutable authenticated scopes and frozen canonical/legacy
+aliases before launch. Live identity checks read bindings without reopening revoked
+keys. Transport scopes now retain delivered-but-abandoned requests until actual
+response/closure, within bounded capacity, and expose lifecycle wakeups.
+
+Actual isolated SDK journeys cover ordinary/legacy/revoked-key custom endpoint
+changes with retained history/paused goals and unrelated busy work. A separate
+native-contract finding remains mandatory: Codex 0.177.1 refuses saved provider-ID
+changes on resume. Custom↔normal transitions currently retain pending and defer
+before native release. The harness independently reproduces the refusal; this
+fence does not satisfy the normal-provider compatibility requirement. Implement
+and verify a native-ID-preserving bridge across supported configurations without
+copying history or replacing native thread identity. Full manager registry and
+event-driven retry/drain, task/route adapters, host-crash supervision, public app
+acceptance, remaining features/providers, signed upgrades and complete same-contract
+performance remain active work. Native client readiness remains false.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |

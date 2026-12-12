@@ -176,6 +176,7 @@ pub(crate) async fn writer(
                     ));
                 }
                 let inbound = inner.inbound.remove(key).expect("checked inbound");
+                state.activity_changed();
                 inbound.active.store(false, Ordering::Release);
             }
             frame.delivery.store(1, Ordering::Release);
@@ -261,6 +262,8 @@ pub(crate) async fn reader(
                 && (message.get("result").is_some() || message.get("error").is_some())
             {
                 let mut inner = state.inner.lock().expect("native state");
+                inner.ambiguous.remove(&id);
+                state.activity_changed();
                 if let Some(request) = inner.pending.remove(&id) {
                     let result = if let Some(upstream) = message.get("error") {
                         Err(Error {
@@ -322,10 +325,12 @@ pub(crate) async fn reader(
                     inner.inbound.insert(
                         key.clone(),
                         Inbound {
+                            scope: wire::scope(&message),
                             token,
                             active: active.clone(),
                         },
                     );
+                    state.activity_changed();
                     token
                 };
                 let request = ServerRequest {

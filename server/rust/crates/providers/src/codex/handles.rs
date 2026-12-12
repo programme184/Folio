@@ -38,12 +38,7 @@ impl PendingRequest {
             Err(_) => {
                 // Serialize removal with the actual writer boundary. If bytes
                 // may have crossed it, the error must never claim safe replay.
-                self.state
-                    .inner
-                    .lock()
-                    .expect("native state")
-                    .pending
-                    .remove(&self.id);
+                self.state.abandon_request(self.id);
                 let mut e = Error::local(ErrorKind::Timeout, "native request deadline exceeded");
                 e.delivery = self.delivery();
                 Err(e)
@@ -53,12 +48,7 @@ impl PendingRequest {
 }
 impl Drop for PendingRequest {
     fn drop(&mut self) {
-        self.state
-            .inner
-            .lock()
-            .expect("native state")
-            .pending
-            .remove(&self.id);
+        self.state.abandon_request(self.id);
     }
 }
 pub struct Subscription {

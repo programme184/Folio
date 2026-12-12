@@ -15948,3 +15948,49 @@ lifecycle, event/API assembly, other providers/features, whole-service
 performance and signed upgrade/rollback remain active migration work. The
 complete objective remains active and native client readiness stays false.
 No release, deployment, artifact upload or working user application was operated.
+
+## Native idle handoff admission and scoped SDK work
+
+Added separate Rust borrower admission, durable/native ownership and idle
+workflow modules. The production generation factory resolves and freezes exact
+current/archived credentials and canonical/legacy aliases before SDK startup.
+Per-chat reservations cover the choose-manager-before-request gap, goals,
+callbacks, controls and other borrowed work; known unrelated chats retain their
+old SDK. Exempt callers cannot reuse a released generation. Metadata checks,
+unsubscribe, durable writer restoration and binding/session publication now join
+one caller-loss-owned operation. Native identity changes prevent publication.
+Live identity checks compare bindings without reopening revoked old secrets.
+
+The stdio transport now reports secret-free request/server-request scopes and
+retains bounded ambiguous evidence when a delivered request loses its waiter.
+Only a real response or generation closure retires that evidence; it consumes
+pending capacity. Unsent/denied requests do not become ambiguous. Native activity
+and borrower completion expose event wakeups, with no retry polling timer.
+Autonomous native turn/goal activity is observed separately from application
+turn handles. Parameter scope extraction does not copy the request's content.
+
+Validation: 86 focused idle, writer, transport/runtime, inspection, settings,
+handoff, legacy guard and installed model checks passed using fresh extracted
+executables and the installed wheel. All 21 new idle checks passed on Python
+3.13. Workspace tests, Clippy, formatting and affected production builds passed.
+The source package matched all 232 applicable source/license files. The 265-route
+inventory and dependency notices passed; signed update pins are unchanged.
+
+Actual isolated Codex 0.177.1 journeys exercise ordinary, legacy-binding and
+revoked-old-key custom endpoint changes through the joined coordinator. The same
+native history and paused goal survive; replacement routing resolves from Rust
+storage while unrelated native work completes on its original SDK/endpoint.
+Extracted executables repeated legacy/revocation and refusal cases. All model
+peers, prompts and keys are synthetic; this is not live-model or desktop parity.
+
+A required compatibility boundary was independently reproduced: this SDK refuses
+changing a saved thread's native model-provider ID on resume. Custom/normal
+transitions currently retain pending and defer before native release or binding
+publication. Forget preserves original identity/history/goal and unrelated work;
+normal-provider continuation is not accepted. A verified native-ID-preserving
+bridge remains required, without transcript copying or replacement thread IDs.
+Manager registry, automatic event-driven retry/drain, route/task adapters,
+host-crash supervision, public app acceptance, remaining features/providers,
+whole-service performance and signed upgrade/rollback remain active work.
+The complete goal stays active and native client readiness remains false.
+No release, upload, deployment or working user application was operated.

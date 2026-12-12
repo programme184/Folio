@@ -60,6 +60,9 @@ pub struct StateData {
     pub name_order: VecDeque<String>,
     pub next_owner: u64,
     pub active: BTreeMap<String, u64>,
+    pub native_busy: BTreeMap<String, Option<String>>,
+    pub native_parents: BTreeMap<String, String>,
+    pub native_goals: BTreeSet<String>,
     pub turns: BTreeMap<u64, Entry>,
 }
 impl StateData {
@@ -150,6 +153,61 @@ impl Observer for Owned {
         let mut state = self.state.lock().expect("native ownership");
         if state.closed {
             return false;
+        }
+        if let Some(parent) =
+            value["params"]["thread"]["source"]["subAgent"]["thread_spawn"]["parent_thread_id"]
+                .as_str()
+                .filter(|p| !p.is_empty())
+            && !thread.is_empty()
+        {
+            state.native_parents.insert(thread.into(), parent.into());
+        }
+        if method == "thread/goal/updated" && !thread.is_empty() {
+            if value["params"]["goal"]["status"] == "active" {
+                state.native_goals.insert(thread.into());
+            } else if value["params"]["goal"].is_null()
+                || value["params"]["goal"]["status"].as_str().is_some_and(|s| {
+                    [
+                        "paused",
+                        "blocked",
+                        "usageLimited",
+                        "budgetLimited",
+                        "complete",
+                    ]
+                    .contains(&s)
+                })
+            {
+                state.native_goals.remove(thread);
+            }
+        }
+        match method {
+            "turn/started" if !thread.is_empty() && !turn.is_empty() => {
+                state.native_busy.insert(thread.into(), Some(turn.into()));
+            }
+            "turn/completed" if !thread.is_empty() && !turn.is_empty() => {
+                if state
+                    .native_busy
+                    .get(thread)
+                    .is_some_and(|current| current.as_deref() == Some(turn))
+                {
+                    state.native_busy.remove(thread);
+                }
+            }
+            "thread/status/changed" if !thread.is_empty() => {
+                match value["params"]["status"]["type"].as_str() {
+                    Some("active") => {
+                        state.native_busy.entry(thread.into()).or_insert(None);
+                    }
+                    Some("idle" | "notLoaded") => {
+                        state.native_busy.remove(thread);
+                    }
+                    _ => {}
+                }
+            }
+            "thread/closed" => {
+                state.native_busy.remove(thread);
+            }
+            _ => {}
         }
         match method {
             "thread/name/updated" => {

@@ -71,7 +71,9 @@ pub fn redact(value: &mut Value, secrets: &[String]) {
     }
 }
 pub fn scope(value: &Value) -> Scope {
-    let params = &value["params"];
+    params_scope(&value["params"])
+}
+pub fn params_scope(params: &Value) -> Scope {
     Scope {
         thread: params["threadId"]
             .as_str()

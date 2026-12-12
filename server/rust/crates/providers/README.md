@@ -354,3 +354,15 @@ The native credential manual harness now performs save/replacement/Forget throug
 `credentials_driver` (pass `--credentials-driver` explicitly), with Python acting
 only as the compatibility reader/oracle. Full settings UI, native probe evidence,
 session pinning and live SDK handoff remain pending.
+
+`activity` exposes only request/server-request scopes and generation closure,
+never payloads, keys or model text. Delivered requests retain bounded ambiguous
+ownership after waiter loss until a native response arrives. These entries count
+against admission capacity; queued/guard-denied requests do not become ambiguous.
+Activity watch receipts cover admission, response, inbound resolution and selected
+native lifecycle notifications. Scope extraction borrows parameters and copies
+only identity strings, without projecting the request's content again.
+Runtime `LocalActivity` also tracks autonomous native turns, observed parent edges
+and goal states, without inventing AgentsDock turns/events. Application admission
+and idle handoff orchestration now live in `execution/codex/idle`. These ports do
+not themselves assemble manager routing, automatic wakeup/drain or public APIs.

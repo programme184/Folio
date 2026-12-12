@@ -153,3 +153,53 @@ Forced host exits at prepare/archive/restore retain the tree for a replacement
 SDK. The harness explicitly verifies/retires its old isolated SDK; this does not
 accept automatic host-crash generation supervision, public app/UI or live content
 parity. No installed application is operated by these harnesses.
+
+`codex/idle` joins admission, durable-root/native-child ownership and the live
+workflow rather than accepting a caller-provided idle boolean. Its generation
+factory resolves authenticated current/archived scopes before SDK spawn, freezes
+canonical/legacy aliases and excludes protected environment keys from child tools.
+Configuration includes the host's actual default backend. Matching process-owned
+roots are required. The native runtime port requires a live same-generation
+borrower lease; the host still needs to route every task/control through it.
+Per-chat reservations fence new relevant/unknown work while known unrelated chats
+continue. Caller exemption applies only to its own request lease. Success detaches
+the chat from the old generation; an existing exempt caller cannot reuse that
+runtime after release. Distinct durable roots aliasing one native thread defer.
+
+The owned workflow checks durable native identity and exact old binding without
+reopening a live generation's revoked secrets. It queries native loaded threads,
+goals and terminals under the maintained bounded metadata deadlines, rechecks
+receive-order native work after awaits, then joins unsubscribe, writer restoration
+and recoverable binding/session publication. Concurrent identity changes prevent
+publication; cancellation of the original caller does not abandon admitted work.
+Transport, metadata or proof failures retain the original binding/pending state.
+Native protocol rejections are accepted as unsupported goal/terminal metadata
+only for the maintained exact error codes.
+
+The transport now exposes secret-free pending/inbound/ambiguous scopes and an
+activity watch. A delivered request whose waiter vanished remains ambiguous until
+its actual response or generation closure; it consumes bounded pending capacity.
+Queued/denied unsent work does not create that evidence. Lease completion and
+native activity provide event wakeups without a polling timer. The host's manager
+registry, automatic event-driven retry/drain and all route/task adapters still
+require assembly; exposing watch receivers alone does not complete that work.
+
+Actual isolated Codex 0.177.1 journeys use the production generation factory,
+real SDK/native goal and terminal checks, Rust writer recovery and binding commit,
+then Rust store-resolved replacement startup/turns. Ordinary, legacy-binding and
+revoked-old-key custom endpoint changes retain the same native history/paused goal;
+an unrelated busy turn completes on its original SDK and endpoint. Model peers,
+credentials and prompts are synthetic, not live-model/native-client parity.
+
+A required compatibility gate remains: native 0.177.1
+[`load_for_resume`](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/app-server/src/config_manager.rs)
+validates the saved provider route and rejects changing its ID even with an
+explicit resume override. The harness independently reproduces that refusal with
+an inert historical definition. Existing-thread custom↔normal transitions defer
+as `native_provider_change_unsupported` before unsubscribe/archive/publication;
+Forget retains pending, original identity/history/goal and unrelated work. This
+is a temporary migration fence, not completed normal-provider compatibility.
+A verified native-provider-ID bridge across supported configurations remains
+required; copying transcripts or silently creating a replacement thread is not
+an accepted exit. Public app/UI, full manager supervision, signed upgrades and
+whole-service performance also remain unaccepted.

@@ -128,7 +128,9 @@ impl Scenario {
                 }
                 json!({})
             }
-            "thread/list" => json!({"data":[],"nextCursor":null}),
+            "thread/list" | "thread/loaded/list" | "thread/backgroundTerminals/list" => {
+                json!({"data":[],"nextCursor":null})
+            }
             "thread/unsubscribe" => json!({"status":"unsubscribed"}),
             "turn/start" => {
                 self.next_turn += 1;

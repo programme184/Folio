@@ -1,6 +1,7 @@
 //! One supervised, bidirectional stdio generation of native Codex app-server.
 //! No request replay, credential discovery, permission inference or event
 //! rewriting. Application turn ownership belongs above this transport.
+pub mod activity;
 #[cfg(unix)]
 pub mod catalog;
 mod client;

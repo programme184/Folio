@@ -62,7 +62,7 @@ impl std::fmt::Display for Error {
     }
 }
 impl std::error::Error for Error {}
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug)]
 pub struct Scope {
     pub thread: Option<String>,
     pub turn: Option<String>,
@@ -88,6 +88,7 @@ pub struct Reply {
     pub notification_watermark: Option<u64>,
 }
 pub(crate) struct Pending {
+    pub scope: Scope,
     pub method: String,
     pub delivery: Arc<AtomicU8>,
     pub result: oneshot::Sender<Result<Reply, Error>>,
@@ -100,6 +101,7 @@ pub(crate) struct Sink {
     pub terminal: watch::Sender<Option<Error>>,
 }
 pub(crate) struct Inbound {
+    pub scope: Scope,
     pub token: u64,
     pub active: Arc<AtomicBool>,
 }
@@ -109,6 +111,7 @@ pub(crate) struct Inner {
     pub next_subscription: u64,
     pub next_inbound: u64,
     pub pending: BTreeMap<u64, Pending>,
+    pub ambiguous: BTreeMap<u64, Scope>,
     pub subscriptions: BTreeMap<u64, Sink>,
     pub inbound: BTreeMap<String, Inbound>,
     pub stderr: VecDeque<String>,
@@ -116,6 +119,7 @@ pub(crate) struct Inner {
 }
 pub(crate) struct State {
     pub inner: Mutex<Inner>,
+    pub activity: watch::Sender<()>,
     pub stop: watch::Sender<bool>,
     pub authentication_submitted: AtomicBool,
     pub account_epoch: std::sync::atomic::AtomicU64,
@@ -157,6 +161,8 @@ impl State {
         for (_, sink) in std::mem::take(&mut state.subscriptions) {
             let _ = sink.terminal.send(Some(error.clone()));
         }
+        state.ambiguous.clear();
+        self.activity_changed();
         for (_, inbound) in std::mem::take(&mut state.inbound) {
             inbound.active.store(false, Ordering::Release);
         }
@@ -180,6 +186,17 @@ impl State {
         {
             return;
         }
+        if matches!(
+            method,
+            "turn/started"
+                | "turn/completed"
+                | "thread/closed"
+                | "thread/status/changed"
+                | "thread/goal/updated"
+                | "serverRequest/resolved"
+        ) {
+            self.activity_changed();
+        }
         let scope = super::wire::scope(&value);
         let mut inner = self.inner.lock().expect("native transport state");
         if inner.closed.is_some() {
@@ -190,6 +207,7 @@ impl State {
             && let Some(inbound) = inner.inbound.remove(&key)
         {
             inbound.active.store(false, Ordering::Release);
+            self.activity_changed();
         }
         inner.subscriptions.retain(|_, sink| {
             if sink.output.is_closed() {

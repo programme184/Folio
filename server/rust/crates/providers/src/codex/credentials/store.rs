@@ -160,4 +160,20 @@ impl Store {
             resolve(root, authority)
         })
     }
+    /// Compare a live generation's frozen authority without reopening secrets
+    /// that Forget has revoked. This is evidence, never permission to spawn.
+    pub fn thread_authority(&self, thread: &str, require_explicit: bool) -> Result<Binding> {
+        self.ledger.provider_store(|root| {
+            let record = read(root, &binding_name(thread))?;
+            if require_explicit && record.is_none() {
+                return Err(original_unavailable());
+            }
+            record
+                .as_ref()
+                .map(Binding::parse)
+                .transpose()
+                .map_err(Into::into)
+                .map(|binding| binding.unwrap_or_else(Binding::normal))
+        })
+    }
 }

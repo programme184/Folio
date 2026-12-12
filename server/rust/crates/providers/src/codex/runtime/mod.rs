@@ -1,7 +1,9 @@
 //! Native thread/turn/goal ownership above one immutable transport generation.
 //! HTTP, provider credentials and AgentsDock event persistence belong above
 //! this layer. No global discovery or implicit process replacement occurs here.
+mod activity;
 mod continuation;
+pub use activity::LocalActivity;
 mod forks;
 mod goals;
 mod inspection;

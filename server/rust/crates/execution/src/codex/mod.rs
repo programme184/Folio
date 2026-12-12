@@ -1,6 +1,7 @@
 //! Durable native fork adoption and startup recovery. No credential discovery.
 mod adoption;
 mod handoff;
+pub mod idle;
 mod writers;
 pub use writers::{WriterContext, WriterOperation, WriterStage, Writers};
 mod recovery;
