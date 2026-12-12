@@ -90,6 +90,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     )?;
                     Ok(Value::Null)
                 }
+                "discover" => {
+                    use agentsdock_providers::endpoint::{
+                        Authentication, Protocol, Service, Target,
+                    };
+                    let target = Target::new(
+                        NewSelection::parse(&op["selection"])?,
+                        Protocol::Responses,
+                        Authentication::Bearer,
+                    )
+                    .map_err(|_| bad())?;
+                    let subject = subject(&store, op)?.ok_or_else(bad)?;
+                    let service = Service::new(1).map_err(|_| bad())?;
+                    let catalog = service
+                        .discover(target)
+                        .map_err(|_| bad())?
+                        .wait()
+                        .await
+                        .map_err(|_| bad())?;
+                    service.shutdown().await.map_err(|_| bad())?;
+                    store.record_catalog(
+                        &subject,
+                        &catalog,
+                        op["now"].as_f64().unwrap_or(1000.0),
+                    )?;
+                    Ok(catalog)
+                }
                 "observe" => {
                     store.fixture_observation(
                         &subject(&store, op)?.ok_or_else(bad)?,

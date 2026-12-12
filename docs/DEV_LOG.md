@@ -15759,3 +15759,50 @@ SDK handoff, remaining providers/features, application parity, whole-service
 performance and signed upgrade/rollback are still migration work. The complete
 goal remains active and native client readiness remains false. No release,
 deployment or working user application was changed.
+
+## Native endpoint discovery and key-check evidence
+
+Added structured Rust endpoint modules for explicit targets/authentication,
+HTTP ownership, byte decoding, inventory paging/filtering and key-check evidence.
+Responses/chat-completions and Anthropic inventories retain the original URL,
+router-specific routes, bounded page/model/body limits, timeout and partial-result
+rules. Unknown model IDs remain usable unless affirmative metadata excludes them;
+there is no native-account fallback, inferred model default or invented reasoning
+support. Network requests disable environment proxies, redirects, retries,
+cookies and idle pooling. Keys are supplied explicitly and sensitive headers and
+report Debug remain redacted. New pinned HTTP/TLS dependencies retain their
+bundled license and attribution texts.
+
+A key check is separate from native SDK/model/tool compatibility. General model
+catalogs must reject an anonymous control request before producing verified key
+evidence; OpenRouter uses its private key endpoint. Only an opaque report for
+the exact Responses/bearer endpoint and key can authorize the native settings
+coordinator's credential-checked mutation. Changed claims and public catalogs
+leave existing settings bytes unchanged. The committed files remain readable by
+the maintained Python implementation.
+
+Validation: all 78 focused source/native HTTP, cache, settings, crash-recovery,
+model-catalog and connection checks passed, including a single-attempt actual
+read timeout. Five focused checks passed on Python 3.13. Rust workspace tests,
+Clippy, formatting and affected release builds passed. Observed HTTP requests
+were cancelled/abandoned and their sockets closed before joined completion;
+shutdown fences clones and rejects later admission. Encoding checks cover
+UTF-8/16/32 detection/BOM, non-finite metadata, duplicates and literal serde
+private markers. Native strict JSON depth and lone-surrogate differences remain
+explicit API cutover gates.
+
+An actual isolated Codex 0.177.1 journey starts with native HTTP discovery against
+a deterministic loopback peer, runs the native compatibility probe, writes
+capability evidence, restarts the process and reads the files through Python.
+Credential bytes remain unchanged. These are SDK/HTTP/persistence boundaries,
+not live model content or public application/settings-picker acceptance. The
+fresh source-built package matched all 207 applicable source/license files;
+its extracted endpoint executable passed three HTTP contracts, and its installed
+wheel passed 14 ownership/session checks. The 265-route baseline and dependency
+license verification passed; signed update pins did not change.
+
+Public route/UI assembly, idle SDK handoff, Gemini/Cursor-specific connection
+adapters, remaining providers/features, full application/native parity,
+whole-service performance and signed upgrade/rollback remain migration work.
+The full goal remains active and native client readiness remains false. No
+release, upload, deployment or working user application was changed.

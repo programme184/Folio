@@ -10,6 +10,7 @@ mod tests;
 use super::{NewSelection, Result, Selection, Store, disconnected, unavailable};
 use crate::codex::probe::Report;
 use indexmap::IndexMap;
+pub(crate) use policy::EFFORTS;
 pub use policy::{model_capability, runtime_options};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

@@ -54,6 +54,21 @@ async fn disk<T: Send + 'static>(
 }
 
 impl Settings {
+    /// Read-only key acceptance is independent from native model/tool proof.
+    /// Both proofs are opaque and must match before any mutation begins.
+    pub async fn credential_checked_change(
+        &self,
+        input: NewSelection,
+        evidence: &agentsdock_providers::endpoint::CredentialReport,
+    ) -> Result<Value> {
+        if !evidence.verifies_codex(&input) {
+            return Err(error(
+                409,
+                "The API connection check did not verify these exact provider settings.",
+            ));
+        }
+        self.change(Some(input), true).await
+    }
     /// Successful native evidence belongs to the exact endpoint/key/model,
     /// never to a caller-provided `connection_verified` JSON flag.
     pub async fn verified_change(

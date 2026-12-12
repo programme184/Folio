@@ -12,6 +12,9 @@ impl std::fmt::Debug for NewSelection {
     }
 }
 impl NewSelection {
+    pub(crate) fn into_endpoint_parts(self) -> (String, Option<String>, String) {
+        (self.base_url, self.model, self.key)
+    }
     pub(super) fn snapshot(&self) -> Self {
         Self {
             base_url: self.base_url.clone(),
@@ -19,7 +22,7 @@ impl NewSelection {
             model: self.model.clone(),
         }
     }
-    pub(super) fn catalog_key(&self) -> String {
+    pub(crate) fn catalog_key(&self) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         hash.update(self.base_url.as_bytes());

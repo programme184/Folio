@@ -64,6 +64,10 @@ jobs:
         run: |
           umask 077
           AGENTSDOCK_NATIVE_CAPABILITIES_DRIVER="$CARGO_TARGET_DIR/release/examples/capabilities_driver" server/.venv/bin/python -m unittest server.tests.test_native_codex_capabilities
+      - name: Verify native endpoint reads over actual HTTP
+        run: |
+          umask 077
+          AGENTSDOCK_NATIVE_ENDPOINT_DRIVER="$CARGO_TARGET_DIR/release/examples/endpoint_driver" server/.venv/bin/python -m unittest server.tests.test_native_endpoint
       - name: Build and exercise independent native process
         run: |
           umask 077
@@ -75,6 +79,7 @@ jobs:
           cargo test --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution
           cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution --features fixture-tools --examples --release
           AGENTSDOCK_NATIVE_EXECUTION_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_fork_driver" AGENTSDOCK_NATIVE_CODEX_FIXTURE="$CARGO_TARGET_DIR/release/native-codex-fixture" server/.venv/bin/python -m unittest server.tests.test_native_fork_application
+          AGENTSDOCK_NATIVE_SETTINGS_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_settings_driver" server/.venv/bin/python -m unittest server.tests.test_native_endpoint_settings
       - name: Verify native session registry contracts
         run: |
           umask 077

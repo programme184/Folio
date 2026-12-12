@@ -13,15 +13,32 @@ KEY = "native-protocol-fixture"
 
 
 class ResponsesFixture:
-    def __init__(self, *, key=KEY, gate=None, responder=None):
+    def __init__(self, *, key=KEY, gate=None, responder=None, catalog=None):
         self.requests = []
         self.entered = threading.Event()
         self.gate = gate
+        self.catalog_requests = []
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args):
                 pass
+
+            def do_GET(self):
+                if catalog is None or self.path != '/v1/models':
+                    self.send_error(404)
+                    return
+                authenticated = self.headers.get('Authorization') == 'Bearer ' + key
+                owner.catalog_requests.append(authenticated)
+                if not authenticated:
+                    self.send_error(401)
+                    return
+                body = json.dumps(catalog).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
 
             def do_POST(self):
                 if self.path != "/v1/responses" or self.headers.get("Authorization") != "Bearer " + key:

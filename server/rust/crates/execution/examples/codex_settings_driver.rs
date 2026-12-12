@@ -66,6 +66,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some(NewSelection::parse(&input["selection"])?)
         };
         settings.change(selected, input["verified"] == true).await
+    } else if input["op"] == "credential_change" {
+        use agentsdock_providers::endpoint::{Authentication, Protocol, Service, Target};
+        settings.recover().await?;
+        let service = Service::new(1)?;
+        let report = service
+            .check_credentials(Target::new(
+                NewSelection::parse(&input["selection"])?,
+                Protocol::Responses,
+                Authentication::Bearer,
+            )?)?
+            .wait()
+            .await?;
+        service.shutdown().await?;
+        settings
+            .credential_checked_change(
+                NewSelection::parse(
+                    input
+                        .get("persist_selection")
+                        .unwrap_or(&input["selection"]),
+                )?,
+                &report,
+            )
+            .await
     } else if input["op"] == "probe_change" {
         settings.recover().await?;
         let service = agentsdock_providers::codex::probe::Service::new(1)?;

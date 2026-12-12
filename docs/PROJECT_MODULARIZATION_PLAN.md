@@ -231,9 +231,18 @@ registry continuation. Actual isolated Codex 0.177.1 turns remained on their
 original endpoint/key while native application settings were replaced/forgotten
 with the model response deliberately held. Two loopback model stubs distinguish
 routing; this is not live model, native content parity or settings UI acceptance.
-Probe evidence and live SDK idle handoff are still required before API/UI cutover.
+Live SDK idle handoff and public route assembly are still required before API/UI cutover.
 
-Next migrate endpoint discovery/credentials-only checks and idle SDK handoff coordination (including goal,
+Endpoint discovery and credentials-only checks now have native HTTP transport,
+separate target/authentication, bounded inventory/filtering, byte decoding and
+opaque evidence modules. Actual HTTP differential checks and a native key-proof
+to settings commit preserve the maintained reader. An actual isolated SDK journey
+starts with native discovery and retains capability files across process restart.
+These are component/SDK boundaries; public settings routes/picker UI, live model
+parity and permissive JSON depth/lone-surrogate equivalence remain unaccepted.
+Gemini/Cursor-specific connection adapters also remain migration work.
+
+Next migrate idle SDK handoff coordination (including goal,
 side-question and descendant writer authority), plus remaining helpers, full
 inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,

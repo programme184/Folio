@@ -81,7 +81,7 @@ upstream errors or callback tokens. An opaque non-serializable report can verify
 only its exact endpoint/key/model. The execution settings coordinator can consume
 that evidence for a verified write; changing the tuple or supplying incomplete
 evidence cannot mutate settings. Credentials-only checks and endpoint discovery
-remain separate ports.
+have separate native ports in the crate-level `endpoint` module.
 
 `credentials/capabilities` separates subjects, policy/projection, catalog and
 summary persistence, codec and private cache ownership. Store clones share
@@ -107,9 +107,41 @@ limited to discovered choices; summary requires explicit model-specific evidence
 `capabilities_driver` provides isolated differential contracts.
 `manual_native_codex_capabilities.py` additionally runs the actual isolated SDK
 probe, records native evidence, restarts a real process and reads the native
-files with the maintained Python reader. Credentials remain unchanged. Endpoint
-discovery/credentials-only network checks, settings/picker UI and idle SDK
-handoff are still pending; these component checks do not accept their cutover.
+files with the maintained Python reader. The workflow now obtains its inventory
+through actual native HTTP discovery. Credentials remain unchanged. Settings/
+picker UI and idle SDK handoff are pending; component checks do not accept them.
+
+`endpoint` separates explicit targets/authentication, discovery, affirmative
+capability metadata, credential evidence, HTTP transport and byte decoding.
+It supports Responses/chat-completions and Anthropic inventories/key checks;
+Gemini and Cursor retain their separate maintained adapters pending migration.
+Only validated explicit selections supply keys. There is no environment proxy,
+redirect, retry, cookie jar or idle connection pool. TLS uses the pinned Rustls/
+WebPKI roots. Sensitive headers and opaque report Debug are redacted. Transport
+configuration follows the [Reqwest builder contract](https://docs.rs/reqwest/0.12.28/reqwest/struct.ClientBuilder.html).
+
+Discovery retains a 10-second total deadline, three-second connect/read limits,
+five pages, 8 MiB decoded total bytes, 2,000 examined entries per page and 512
+models. Pagination stays on the original endpoint; next links never carry
+credentials elsewhere. Router-specific routes remain distinct from general
+inventories. Authentication failures erase partial results; other failures keep
+partial choices. Unknown IDs remain usable unless affirmative metadata excludes
+them. Native model metadata is not an endpoint fallback or default selection.
+
+Key checks retain their 20-second total and 10-second connect/read limits,
+2 MiB decoded body cap and explicit error statuses. General catalogs must also
+reject the anonymous control request; OpenRouter uses its private key route.
+Opaque key evidence permits `credential_checked_change` only for the exact
+Responses/bearer endpoint and key. It does not establish model/tool compatibility.
+Cancellation, caller loss and service shutdown retain joined task ownership;
+observed incomplete HTTP readers close their sockets before completion.
+
+The endpoint byte adapter accepts UTF-8/16/32 BOM/detection and non-finite
+metadata without enabling unsafe serde private tokens. The strict native codec
+still has a 128-depth bound and rejects lone surrogates; equivalence for those
+legacy permissive inputs remains an API cutover gate. Native HTTP differentials
+and actual SDK/persistence journeys do not establish live-model, public API/UI
+acceptance or whole-service performance improvement.
 
 `manual_native_codex_probe.py` compares complete public reports and request counts
 with the maintained Python implementation using the actual isolated CLI and

@@ -27,7 +27,8 @@ async def run(driver, state, operations):
 
 async def exercise(options):
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix='native-capability-sdk-') as directory, ResponsesFixture(responder=ProbeScenario()) as model:
+    with tempfile.TemporaryDirectory(prefix='native-capability-sdk-') as directory, ResponsesFixture(responder=ProbeScenario(),
+            catalog={'data': [{'id': 'gpt-5.5', 'display_name': 'Model', 'type': 'chat', 'reasoning_efforts': ['low', 'high']}]}) as model:
         root = Path(directory)
         state = root / 'state'
         state.mkdir(mode=0o700)
@@ -41,8 +42,7 @@ async def exercise(options):
         home = root / 'home'
         home.mkdir(mode=0o700)
         before = {path.name: path.read_bytes() for path in store.root.glob('credential-*.json')}
-        operations = [{'op': 'catalog', 'catalog': {'models': [{'value': 'gpt-5.5', 'label': 'Model'}],
-                       'model_capabilities': {'gpt-5.5': {'kind': 'chat', 'reasoning_efforts': ['low', 'high']}}}},
+        operations = [{'op': 'discover', 'selection': selected},
                       {'op': 'probe', 'selection': selected, 'workspace': str(workspace), 'executable': str(options.codex),
                        'environment': {'HOME': str(home), 'PATH': '/usr/bin:/bin'}},
                       {'op': 'cached'}, {'op': 'restart'}, {'op': 'cached'},
@@ -67,6 +67,7 @@ async def exercise(options):
         assert 'api_key' not in json.loads(summary.read_text())
         assert {path.name: path.read_bytes() for path in store.root.glob('credential-*.json')} == before
         assert len(model.requests) == 5
+        assert model.catalog_requests == [True]
         print(json.dumps({'surface': 'actual isolated Codex + native probe and private capability storage',
                           'summary_observation_and_model_choices_reload_after_process_restart': True,
                           'basic_compatibility_does_not_persist': True,
