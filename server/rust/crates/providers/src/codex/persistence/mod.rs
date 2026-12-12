@@ -137,7 +137,21 @@ impl ForkLedger {
     ) -> Result<T, E> {
         let _writer = self.writer.lock().expect("native provider writer");
         self.healthy()?;
-        effect(&self.bindings)
+        let value = effect(&self.bindings)?;
+        self.validate()?;
+        Ok(value)
+    }
+    /// Optional display metadata uses the same process/writer boundary without
+    /// quarantining credential authority for an optional publication failure.
+    pub(crate) fn provider_display<T, E: From<io::Error>>(
+        &self,
+        effect: impl FnOnce(&Directory, &dyn Fn() -> io::Result<()>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _writer = self.writer.lock().expect("native provider writer");
+        self.healthy()?;
+        let value = effect(&self.bindings, &|| self.validate())?;
+        self.validate()?;
+        Ok(value)
     }
     pub(crate) fn provider_settings<T, E: From<io::Error>>(
         &self,

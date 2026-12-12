@@ -12,6 +12,31 @@ impl std::fmt::Debug for NewSelection {
     }
 }
 impl NewSelection {
+    pub(super) fn snapshot(&self) -> Self {
+        Self {
+            base_url: self.base_url.clone(),
+            key: self.key.clone(),
+            model: self.model.clone(),
+        }
+    }
+    pub(super) fn catalog_key(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(self.base_url.as_bytes());
+        hash.update([0]);
+        hash.update(self.key.as_bytes());
+        format!("{:x}", hash.finalize())
+    }
+    pub(super) fn set_model(&mut self, model: Option<&str>) -> Result<()> {
+        self.model = model
+            .map(|model| super::endpoint::model(&json!(model)))
+            .transpose()
+            .map_err(|_| Error {
+                status: 400,
+                message: "Enter a model ID without whitespace or control characters.",
+            })?;
+        Ok(())
+    }
     pub fn model(&self) -> Option<&str> {
         self.model.as_deref()
     }
@@ -85,5 +110,14 @@ impl NewSelection {
             value["model"] = json!(model);
         }
         value
+    }
+}
+impl super::Selection {
+    pub(super) fn input(&self) -> NewSelection {
+        NewSelection {
+            base_url: self.base_url.clone(),
+            key: self.key.clone(),
+            model: self.model.clone(),
+        }
     }
 }

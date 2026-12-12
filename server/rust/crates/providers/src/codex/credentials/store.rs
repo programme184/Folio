@@ -7,6 +7,7 @@ pub(super) const LIMIT: usize = 16 * 1024;
 #[derive(Clone)]
 pub struct Store {
     pub(super) ledger: Arc<ForkLedger>,
+    pub(super) display: Arc<std::sync::Mutex<super::capabilities::Cache>>,
 }
 pub struct Resolved {
     pub(super) authority: Binding,
@@ -130,7 +131,10 @@ fn resolve(root: &Directory, authority: Binding) -> Result<Resolved> {
 }
 impl Store {
     pub fn new(ledger: Arc<ForkLedger>) -> Self {
-        Self { ledger }
+        Self {
+            ledger,
+            display: Arc::new(std::sync::Mutex::new(Default::default())),
+        }
     }
     pub fn state_directory(&self) -> &std::path::Path {
         self.ledger.state_directory()

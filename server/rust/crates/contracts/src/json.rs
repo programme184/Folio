@@ -45,6 +45,54 @@ pub fn parse_object_entries(text: &str) -> Result<Vec<(String, Value)>, Error> {
     }
     Ok(entries)
 }
+/// Preserve one named member's entry order without enabling serde's private
+/// RawValue tokens or changing generic Value ordering. Duplicate outer members
+/// use their last value; inner entries keep source positions for the caller's
+/// last-value/first-position insertion policy.
+pub fn parse_object_field_entries(
+    text: &str,
+    field: &str,
+) -> Result<Option<Vec<(String, Value)>>, Error> {
+    let mut parser = Parser { text, position: 0 };
+    parser.whitespace();
+    if !parser.consume(b'{') {
+        return Err(parser.error("Expected JSON object"));
+    }
+    let mut result = None;
+    parser.whitespace();
+    if !parser.consume(b'}') {
+        loop {
+            parser.whitespace();
+            let key = parser.string()?;
+            parser.whitespace();
+            if !parser.consume(b':') {
+                return Err(parser.error("Expected JSON colon"));
+            }
+            parser.whitespace();
+            let start = parser.position;
+            let value = parser.value(1)?;
+            if key == field {
+                result = if value.is_object() {
+                    Some(parse_object_entries(&text[start..parser.position])?)
+                } else {
+                    None
+                };
+            }
+            parser.whitespace();
+            if parser.consume(b'}') {
+                break;
+            }
+            if !parser.consume(b',') {
+                return Err(parser.error("Expected JSON object delimiter"));
+            }
+        }
+    }
+    parser.whitespace();
+    if parser.position != text.len() {
+        return Err(parser.error("Trailing JSON data"));
+    }
+    Ok(result)
+}
 struct Parser<'a> {
     text: &'a str,
     position: usize,
@@ -184,6 +232,25 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn member_entry_decoder_keeps_literal_keys_and_last_outer_object_order() {
+        let text = r#"{"models":null,"other":{"models":{"ignore":true}},"models":{"z":true,"a":false,"z":false,"$serde_json::private::RawValue":true}}"#;
+        let entries = parse_object_field_entries(text, "models").unwrap().unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|(key, _)| key.as_str())
+                .collect::<Vec<_>>(),
+            ["z", "a", "z", "$serde_json::private::RawValue"]
+        );
+        assert_eq!(entries[2].1, false);
+        assert!(
+            parse_object_field_entries(r#"{"models":{"a":true},"models":[]}"#, "models")
+                .unwrap()
+                .is_none()
+        );
+        assert!(parse_object_field_entries(r#"{"models":{}} trailing"#, "models").is_err());
+    }
     #[test]
     fn numeric_tokens_and_lookalike_object_keys_remain_distinct() {
         let raw = r#"{"$serde_json::private::Number":"123"}"#;

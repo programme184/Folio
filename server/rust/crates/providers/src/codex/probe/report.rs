@@ -38,7 +38,10 @@ impl Report {
     }
     /// A verified result belongs only to this exact normalized endpoint/key/model.
     pub fn verifies(&self, selected: &NewSelection) -> bool {
-        self.ready && self.identity == selected.probe_identity()
+        self.ready && self.matches(selected)
+    }
+    pub(crate) fn matches(&self, selected: &NewSelection) -> bool {
+        self.identity == selected.probe_identity()
     }
     pub(super) fn new(status: Status, selected: &NewSelection, evidence: Evidence) -> Self {
         let ready = status == Status::Ready

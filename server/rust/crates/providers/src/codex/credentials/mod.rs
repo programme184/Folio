@@ -1,5 +1,6 @@
 //! Native legacy-compatible credential selection. No network or SDK effects.
 //! Files share the fork store's process ownership and serialization boundary.
+pub mod capabilities;
 mod change;
 mod configuration;
 pub(crate) use change::NAME as CHANGE_NAME;

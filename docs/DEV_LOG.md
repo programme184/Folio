@@ -15720,3 +15720,42 @@ credentials-only checks, remaining providers/features, performance comparison an
 signed upgrade/rollback remain migration work. The full goal remains active;
 native client readiness remains false. No release, deployment or working user
 application was changed.
+
+## Native Codex private capability metadata
+
+Added separate Rust modules for capability policy, opaque credential subjects,
+cache projection, bounded private records, model inventories and ordered summary
+observations. Store clones share transient evidence; a new store or process
+restores only the maintained durable fields. Basic compatibility verification
+expires with the process. Summary support remains bound to the exact endpoint,
+key, credential revision and model. Report admission requires native opaque
+probe evidence; public JSON verification flags cannot become authority.
+
+Private files preserve the legacy UUID/header/schema, ASCII encoding size limits,
+512-model bounds, insertion/update eviction order and duplicate-member semantics.
+Malformed optional metadata, unavailable output slots and unsafe symlinks leave
+credential authority intact. Invalid records are not negatively cached; fresh
+explicit denials and failed-discovery inventory retention remain scoped to their
+own credential. No default model is inferred. Reasoning options follow explicit
+observations rather than model names. Immutable-revision validation also rejects
+stale subjects after credential replacement or revocation.
+
+Validation: 11 Python/native differential checks cover restarts, lifetime/TTL,
+rotation/Forget/reconnection, ordered eviction, malformed and oversized records,
+Unicode byte limits and unsafe paths. All 65 focused native/source regression
+checks passed, plus 14 checks on Python 3.13. Rust workspace tests, Clippy,
+formatting, affected release builds, the 265-route inventory and pinned dependency
+license verification passed. All 197 applicable source-package files matched the
+working tree; the installed source-built wheel passed 14 ownership/session
+checks. Dependency versions and signed update pins remain unchanged.
+
+An actual isolated Codex 0.177.1 probe against a deterministic Responses peer
+published native capability evidence, retained only summary support through
+store and process restarts, produced the expected runtime options, and was read
+by the maintained Python store. Credential bytes remained unchanged. This is
+native SDK/persistence compatibility validation, not public API/settings UI or
+live model acceptance. Endpoint discovery, credentials-only verification, idle
+SDK handoff, remaining providers/features, application parity, whole-service
+performance and signed upgrade/rollback are still migration work. The complete
+goal remains active and native client readiness remains false. No release,
+deployment or working user application was changed.

@@ -80,8 +80,36 @@ Public reports contain fixed status messages and observed check flags, never raw
 upstream errors or callback tokens. An opaque non-serializable report can verify
 only its exact endpoint/key/model. The execution settings coordinator can consume
 that evidence for a verified write; changing the tuple or supplying incomplete
-evidence cannot mutate settings. This does not replace the pending credentials-only
-check, endpoint model discovery or durable model/summary capability-cache ports.
+evidence cannot mutate settings. Credentials-only checks and endpoint discovery
+remain separate ports.
+
+`credentials/capabilities` separates subjects, policy/projection, catalog and
+summary persistence, codec and private cache ownership. Store clones share
+ephemeral observations; a new store/restart reloads only saved choices/efforts
+and explicit summary evidence. Basic compatibility remains process-local.
+Subjects bind normalized endpoint/key and, for durable records, an actual
+credential revision; model overrides retain that credential scope. Original
+credentials must still resolve before reading/updating display metadata, and
+cached records retain their key identity even if a revision file is substituted.
+
+Native probe reports are consumed as opaque evidence, including negative checks.
+Discovery ingestion accepts prepared adapter results; it is not a public request
+body parser or permission grant. Summary observations are persisted only for saved
+revisions, with the legacy 512-model insertion/update/eviction order. Catalog
+refresh does not erase summary evidence without an explicit denial. Native reads
+and writes retain legacy filenames/envelopes, 300-second TTL, optional fail-soft
+behavior and private atomic publication under the process/writer fence. The
+384-KiB catalog and 192-KiB summary limits include Python-compatible ASCII JSON
+encoding. An ordered-member decoder retains literal keys and duplicate-member
+semantics without enabling serde private RawValue tokens. Runtime effort is
+limited to discovered choices; summary requires explicit model-specific evidence.
+
+`capabilities_driver` provides isolated differential contracts.
+`manual_native_codex_capabilities.py` additionally runs the actual isolated SDK
+probe, records native evidence, restarts a real process and reads the native
+files with the maintained Python reader. Credentials remain unchanged. Endpoint
+discovery/credentials-only network checks, settings/picker UI and idle SDK
+handoff are still pending; these component checks do not accept their cutover.
 
 `manual_native_codex_probe.py` compares complete public reports and request counts
 with the maintained Python implementation using the actual isolated CLI and

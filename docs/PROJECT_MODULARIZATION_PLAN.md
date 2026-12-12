@@ -233,7 +233,7 @@ with the model response deliberately held. Two loopback model stubs distinguish
 routing; this is not live model, native content parity or settings UI acceptance.
 Probe evidence and live SDK idle handoff are still required before API/UI cutover.
 
-Next migrate probe capability persistence/credentials-only checks and idle SDK handoff coordination (including goal,
+Next migrate endpoint discovery/credentials-only checks and idle SDK handoff coordination (including goal,
 side-question and descendant writer authority), plus remaining helpers, full
 inherited-goal/policy admission, event publication and public API assembly; replace startup-wide exclusion where live per-thread concurrency needs
 it and complete batching/performance acceptance before cutover,
@@ -268,9 +268,22 @@ failure/summary scenarios. Cancellation/caller loss after observed model request
 summary and overall deadlines, original credentials/history isolation and native
 verified writes with rejected changed-key/incomplete proofs were exercised. This
 is not live-model content, public API/settings UI or idle manager acceptance.
-Persisted model/summary capability evidence, endpoint discovery, credentials-only
-checks and the remaining provider/application/lifecycle gates still require
+Endpoint discovery, credentials-only checks and the remaining
+provider/application/lifecycle gates still require
 migration; the complete objective remains active.
+
+Private capability storage now lives in native subject, policy/projection,
+catalog, ordered-summary, codec and cache modules. Basic compatibility remains
+process-local, while choices/efforts and explicit summary observations use
+legacy-compatible revision files. Endpoint/key, revision and model scopes, TTL,
+model/byte limits, insertion-order eviction, explicit denials and optional
+publication failure behavior are preserved. Opaque probe evidence can feed this
+store without accepting a user-supplied verification flag. Current credentials
+still resolve before cache access; foreign key substitutions cannot reuse old
+revision evidence. Actual isolated SDK -> native cache -> process restart ->
+maintained Python reader validation passed with credential bytes preserved.
+This does not complete the discovery network layer, picker/public API or idle
+SDK handoff; real app and full migration acceptance remain pending.
 
 ## 1. What is concentrated today
 

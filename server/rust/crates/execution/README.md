@@ -32,7 +32,9 @@ application intent; exact before/after and credential conflicts retain evidence.
 Native startup reconciles before request admission without rewriting clean state.
 Opaque native compatibility-probe evidence is now bound to exact endpoint/key/model;
 `verified_change` rejects altered or incomplete evidence before any store mutation.
-Credentials-only checks, capability persistence and SDK idle reconfiguration, shared-manager alias
+Capability persistence now has native key/revision-scoped private ports; their
+application catalog/discovery/picker assembly remains pending. Credentials-only
+checks and SDK idle reconfiguration, shared-manager alias
 admission and full provider/API assembly remain migration gates.
 
 Startup ownership reconciliation scans session rows once and shares one durable
