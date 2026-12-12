@@ -15626,3 +15626,45 @@ Native probe evidence, goal/descendant-aware idle handoff, public API/UI assembl
 other providers/features, performance comparison and signed upgrade/rollback
 remain required migration work. Client readiness stays false and the full goal
 stays active. No public release, deployment or installed user application changed.
+
+## Native offline Codex metadata and owned utility commands
+
+Native probe prerequisites now have separate command admission/cleanup,
+isolation-configuration, schema/model-policy and offline file-effect modules.
+One-shot provider commands use explicit environments, separate bounded output
+streams, deadlines and owned fresh process groups. Cancellation or caller loss
+retains cleanup ownership; runner shutdown fences all clones and joins every
+admitted job. Native transport and utilities share signal-before-reap group
+cleanup. Errors and Debug omit raw output; successful spawn marks later failures
+as executed, preventing an erroneous safe-replay classification. Private generated
+files are opt-in for utilities and do not change ordinary SDK tool permissions.
+
+Offline catalog work requires a caller-owned empty private workspace and
+allowlisted platform environment. Schema reads are bounded and descriptor-rooted;
+model correction preserves instructions/tools/unknown fields while clearing
+reasoning defaults. Model identity/count, duplicate and configuration-key gates
+match maintained Python helpers. Offline native models remain distinct from
+endpoint discovery, supported parameters, credentials and selected defaults.
+
+Local Rust workspace tests, Clippy and affected release builds passed, including
+seven utility lifecycle checks and the 62 transport/runtime/fork checks. Tests
+observed an actually running leader/descendant before cancelling and verified
+cleanup, including a TERM-ignoring group and inherited-pipe holders. All 23
+focused Python native catalog/transport/runtime/fork/application/process checks
+passed; catalog policy checks also passed on Python 3.13. The current source
+archive was checked file by file. The 265-route inventory and pinned dependency
+license texts remain unchanged; no dependency or signed installation pins changed.
+
+Actual isolated Codex 0.177.1 schema verification and its complete corrected
+14-model offline catalog matched the maintained Python path. Generated catalog
+mode was private and a synthetic unrelated login file retained its bytes. The
+actual SDK busy-turn replacement/Forget journey also passed against deterministic
+loopback model stubs after sharing the cleanup primitive. No working user app,
+account or deployed state was involved. These are native component/SDK checks,
+not live model content, full endpoint probe or desktop acceptance.
+
+The full endpoint probe still needs dynamic-tool/continuation and optional
+reasoning-summary orchestration. Idle SDK handoff, the other providers/features,
+public APIs, full application parity, performance comparison and signed upgrade/
+rollback gates remain migration work. The full goal stays active and native
+client readiness stays false. No release or deployment was performed.

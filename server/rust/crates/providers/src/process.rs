@@ -37,7 +37,7 @@ pub(crate) fn spawn(command: &mut Command) -> Result<(Child, tokio::signal::unix
     Ok((child, signals))
 }
 #[cfg(unix)]
-fn exited_unreaped(pid: u32) -> std::io::Result<bool> {
+pub(crate) fn exited_unreaped(pid: u32) -> std::io::Result<bool> {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // SAFETY: valid siginfo storage and our unreaped direct child identity.
     let result = unsafe {
@@ -82,6 +82,23 @@ pub(crate) async fn supervise(
         ErrorKind::Disconnected,
         "native provider generation closed",
     ));
+    let _ = terminate(&mut child, &mut signals, grace).await;
+    for task in &tasks {
+        task.abort();
+    }
+    for task in tasks {
+        let _ = task.await;
+    }
+    done.send_replace(true);
+}
+
+#[cfg(unix)]
+pub(crate) async fn terminate(
+    child: &mut Child,
+    signals: &mut tokio::signal::unix::Signal,
+    grace: Duration,
+) -> std::io::Result<std::process::ExitStatus> {
+    let pid = child.id().expect("owned unreaped native child");
     // No other task owns/reaps `child`. Check child ownership again before
     // signaling an integer process-group identity, including on normal EOF.
     if exited_unreaped(pid).is_ok() {
@@ -102,12 +119,5 @@ pub(crate) async fn supervise(
             libc::kill(-(pid as i32), libc::SIGKILL);
         }
     }
-    let _ = child.wait().await;
-    for task in &tasks {
-        task.abort();
-    }
-    for task in tasks {
-        let _ = task.await;
-    }
-    done.send_replace(true);
+    child.wait().await
 }

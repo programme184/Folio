@@ -27,6 +27,36 @@ starts once per `Client::start`; it is never silently replaced or replayed.
 - `credentials`: private current/archived selection, connection-epoch revocation,
   legacy binding verification, secret-isolated SDK configuration and recoverable
   settings retention/save/reset transactions.
+- `catalog`: key-free isolation overrides, native schema gates and offline model
+  metadata preparation, separate from endpoint discovery/compatibility checks.
+
+The crate-level `command` module runs bounded one-shot provider utilities with a
+complete explicit environment. Each admitted job retains its own fresh process
+group through cancellation, timeout, output overflow and cleanup. Completion
+receipts and runner shutdown join owned cleanup; shutdown fences every clone and
+also joins work whose original caller disappeared. Both output streams are
+bounded independently; raw output is absent from errors and Debug. Native
+transport and one-shot commands share the same signal-before-reap cleanup, so an
+unreaped leader reserves the PID/PGID through TERM/KILL. Probe/catalog jobs may
+request private generated files without changing ordinary SDK tool permissions.
+
+`catalog::Workspace` requires an explicit absolute, empty private directory owned
+by the caller. Keep it until tracked command cleanup finishes; do not substitute
+an installed home or a live application's state. Offline children receive only
+allowlisted platform variables and a fresh HOME/CODEX_HOME/TMP directory. Native
+schema reads are descriptor-rooted and bounded at 20 MiB; command stdout/stderr
+are each capped at 1 MiB. Catalog policy retains native instructions/tools and
+unknown fields while clearing reasoning defaults, rejects duplicate normalized
+model identities and accepts 1–512 models. Generated catalog publication is
+private and atomic. These models do not establish endpoint availability,
+credentials, supported reasoning parameters or a selected default model.
+
+`catalog_driver` exercises these policies and owned offline utilities.
+`manual_native_codex_catalog.py` compares the actual isolated CLI schema gates and
+complete corrected catalog with the maintained Python helpers. This does not
+send a model request or accept the full connection probe/settings UI. Native
+probe orchestration, its dynamic-tool/continuation and optional summary evidence,
+and the SDK idle handoff remain separate migration work.
 
 Queued handles dropped before the write boundary send nothing. A write that may
 have crossed that boundary is marked `PossiblySent`; a timed-out reply is never

@@ -38,3 +38,7 @@ required-features = ["fixture-tools"]
 [[example]]
 name = "credentials_driver"
 required-features = ["fixture-tools"]
+
+[[example]]
+name = "catalog_driver"
+required-features = ["fixture-tools"]

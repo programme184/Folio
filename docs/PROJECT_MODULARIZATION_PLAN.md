@@ -242,6 +242,18 @@ The SDK exemption gates and all remaining public API/storage/workspace/job/
 Team Hub/update requirements retain their original scope; overall status remains
 active and `client_api_ready:false`.
 
+Probe prerequisites now have independent native modules: `providers/command`
+owns bounded one-shot CLI process groups and clone-wide shutdown;
+`providers/codex/catalog` separates isolation configuration, schema/model policies
+and offline CLI/file effects. Fresh private workspaces do not use installed
+configuration/auth/history. Both output streams, schema reads and model counts
+are bounded; model instructions/tools/unknown fields remain intact and reasoning
+defaults are disabled without asserting endpoint support. Actual isolated Codex
+0.177.1 schema gates and its complete 14-model corrected catalog matched the
+maintained Python path. Native command cancellation/timeout/overflow, observed
+live leader/descendant cleanup and shutdown were exercised. Full endpoint probe,
+live settings API/UI and idle SDK release/rebind are still pending.
+
 ## 1. What is concentrated today
 
 | Area | Current file | Approx. lines | Responsibilities to separate |
