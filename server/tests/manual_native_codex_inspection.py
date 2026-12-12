@@ -34,6 +34,8 @@ def background_command(request, number, pid_file):
 async def exercise(options):
     os.umask(0o077)
     background_pid_file = None
+    application_state = None
+    native_handoff_driver = getattr(options, 'handoff_driver', None)
     unrelated_entered, unrelated_gate = threading.Event(), threading.Event()
     def respond(request, number):
         if number == 3:
@@ -48,14 +50,18 @@ async def exercise(options):
         codex_home = home / '.codex'
         codex_home.mkdir(parents=True)
         config = codex_home / 'config.toml'
-        config.write_text(fixture_config(original.url))
+        config.write_text(fixture_config(original.url).replace('native_fixture', 'agentsdock_custom') if native_handoff_driver else fixture_config(original.url))
         env = {'HOME': str(home), 'CODEX_HOME': str(codex_home), 'PATH': '/usr/bin:/bin', 'NATIVE_FIXTURE_KEY': KEY,
                'XDG_CONFIG_HOME': str(root / 'config'), 'XDG_CACHE_HOME': str(root / 'cache')}
         async def start(*, replacing=False):
             setup = {'protected_environment_keys': ['NATIVE_FIXTURE_KEY']}
-            if replacing:
+            environment = env.copy()
+            if replacing and native_handoff_driver:
+                setup.update(provider_state_dir=str(application_state), provider_thread_id=thread)
+                environment.pop('NATIVE_FIXTURE_KEY', None)
+            elif replacing:
                 setup['args'] = ['-c', 'model_providers.native_fixture.base_url=' + json.dumps(replacement.url)]
-            return await Driver.start(options.driver, options.codex, root, env,
+            return await Driver.start(options.driver, options.codex, root, environment,
                                       options=setup)
         client = await start()
         owners = [client]
@@ -131,8 +137,37 @@ async def exercise(options):
             assert 'archived_sessions' not in Path(restored['path']).parts
             assert hashlib.sha256(Path(restored['path']).read_bytes()).digest() == before
             assert (await op(op='goal_get', thread=thread))['status'] == 'paused'
+            if native_handoff_driver:
+                import codex_provider as private_provider
+                application_state = root / 'application-state'
+                application_state.mkdir(mode=0o700)
+                (application_state / '.native-handoff-fixture').touch(mode=0o600)
+                private = private_provider.ProviderStore(application_state / 'admin/codex-provider')
+                private.save({'base_url': original.url, 'api_key': KEY, 'model': 'gpt-5.5'})
+                previous = private.selection(include_key=True, include_revision=True)
+                private.record_thread(thread, previous)
+                private.save({'base_url': replacement.url, 'api_key': 'replacement-inspection-key', 'model': 'gpt-5.5'})
+                current = private.registration()
+                row = {'id': 'chat', 'backend': 'codex', 'session_id': thread, 'codex_provider': 'custom',
+                       'codex_provider_revision': previous['credential_id'], 'codex_provider_binding': private_provider.binding(previous),
+                       'model': 'gpt-5.5', 'effort': None, 'codex_goal': {'status': 'paused'},
+                       '_codex_provider_pending': {'codex_provider': 'custom', 'codex_provider_revision': current['credential_id'],
+                           'codex_provider_binding': private_provider.binding(current), 'model': 'gpt-5.5', 'effort': None, '_codex_provider_removed': False}}
+                (application_state / 'sessions.json').write_text(json.dumps({'chat': row}))
+                commit = await asyncio.create_subprocess_exec(str(native_handoff_driver), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env={'PATH': '/nonexistent'})
+                output, errors = await commit.communicate((json.dumps({'state': str(application_state),
+                    'now': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}) + '\n').encode())
+                assert commit.returncode == 0, 'native handoff process failed'
+                assert KEY not in output.decode() + errors.decode() and 'replacement-inspection-key' not in output.decode() + errors.decode()
+                receipt = json.loads(output)
+                assert receipt.get('result', {}).get('applied') is True and receipt['pending'] is False
+                persisted = json.loads((application_state / 'sessions.json').read_text())['chat']
+                assert persisted['codex_provider_revision'] == current['credential_id'] and '_codex_provider_pending' not in persisted
+                private.require_thread(thread, private.for_session(persisted))
             previous_owner = client
-            env['NATIVE_FIXTURE_KEY'] = 'replacement-inspection-key'
+            if not native_handoff_driver:
+                env['NATIVE_FIXTURE_KEY'] = 'replacement-inspection-key'
             client = await start(replacing=True)
             owners.append(client)
             await op(op='thread_resume', thread=thread, params={'cwd': str(root)})
@@ -159,6 +194,7 @@ async def exercise(options):
                               'archive_unarchive_retained_history_bytes_and_paused_goal': True,
                               'same_thread_resumed_and_continued_at_replacement_endpoint': True,
                               'unrelated_busy_turn_kept_original_owner_and_endpoint': True,
+                              'native_session_binding_transaction_and_store_resolved_sdk': bool(native_handoff_driver),
                               'application_transaction_descendants_ui_or_live_parity_accepted': False}))
         finally:
             unrelated_gate.set()
@@ -175,4 +211,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--driver', type=Path, required=True)
     parser.add_argument('--codex', type=Path, required=True)
+    parser.add_argument('--handoff-driver', type=Path)
     asyncio.run(exercise(parser.parse_args()))

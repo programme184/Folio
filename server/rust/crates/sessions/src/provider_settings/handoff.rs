@@ -3,7 +3,7 @@ use serde_json::Value;
 
 /// Observations under the session lifecycle boundary. Task ownership, the
 /// ignored caller and live descendant discovery remain application concerns.
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Activity {
     pub turn_tasks: bool,

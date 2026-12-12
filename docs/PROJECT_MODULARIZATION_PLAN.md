@@ -260,9 +260,24 @@ the same thread continuing through a replacement loopback endpoint while an
 observed unrelated busy turn kept its old SDK/endpoint. The bounded
 terminal creation/list/termination/clean workflow also ran through the actual SDK.
 This supplies real handoff primitives, not an accepted application handoff:
-durable descendant recovery, borrower admission and session/binding publication
-still require one coordinated transaction. Sandbox-policy, live content and
+durable descendant recovery and borrower admission still require coordinated
+SDK ownership before the publication transaction below. Sandbox-policy, live content and
 desktop acceptance remain separate gates.
+
+The session/binding publication portion now has native domain managed images,
+opaque private intent/codec/filesystem effects, application coordination and
+startup recovery modules. A durable decision chooses roll-forward independently
+of whether binding bytes changed. Prepared intents can be abandoned only against
+the original state; conflicting credentials/bindings/managed row fields retain
+evidence. Unrelated edits survive. Immutable checked preflight runs before forced
+registry publication, and admitted work survives caller cancellation. `agentsd`
+recovers before settings/forks/listening; the maintained Python guard refuses the
+new marker even without a wheel. Old signed installer/rollback bridging remains
+unaccepted. An actual isolated SDK journey now joins writer release, native
+session/binding publication and Rust store-resolved replacement SDK startup while
+an unrelated turn keeps its original SDK/endpoint. This is not automatic idle
+admission or public app acceptance: native descendant restoration, borrower and
+legacy-alias ownership, goal coordination, events and API/UI assembly remain next.
 
 Probe prerequisites now have independent native modules: `providers/command`
 owns bounded one-shot CLI process groups and clone-wide shutdown;

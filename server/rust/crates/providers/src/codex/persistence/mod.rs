@@ -325,6 +325,29 @@ impl ForkLedger {
         Ok(())
     }
     fn healthy(&self) -> io::Result<()> {
+        self.healthy_core()?;
+        if self
+            .admin
+            .read(super::credentials::HANDOFF_NAME, 16 * 1024 * 1024)?
+            .is_some()
+        {
+            return Err(io::Error::other(
+                "native provider handoff recovery required",
+            ));
+        }
+        Ok(())
+    }
+    pub(crate) fn provider_handoff<T, E: From<io::Error>>(
+        &self,
+        effect: impl FnOnce(&Directory, &Directory, &dyn Fn() -> io::Result<()>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let _writer = self.writer.lock().expect("native provider writer");
+        self.healthy_core()?;
+        let value = effect(&self.admin, &self.bindings, &|| self.validate())?;
+        self.validate()?;
+        Ok(value)
+    }
+    fn healthy_core(&self) -> io::Result<()> {
         self.validate()?;
         if self.is_quarantined()
             || self.admin.read(journal::NAME, JOURNAL_LIMIT)?.is_some()

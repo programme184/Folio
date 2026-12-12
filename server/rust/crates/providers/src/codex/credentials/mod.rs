@@ -1,6 +1,9 @@
 //! Native legacy-compatible credential selection. No network or SDK effects.
 //! Files share the fork store's process ownership and serialization boundary.
 pub mod capabilities;
+mod handoff;
+pub(crate) use handoff::NAME as HANDOFF_NAME;
+pub use handoff::PendingHandoff;
 mod change;
 mod configuration;
 pub(crate) use change::NAME as CHANGE_NAME;

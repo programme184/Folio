@@ -3,7 +3,9 @@
 //! Credential retention and thread-binding effects belong to execution. Commit
 //! pins before replacing the settings pointer; commit pending selections after
 //! replacement. Neither transition releases an SDK or overwrites a live owner.
+mod commit;
 mod handoff;
+pub use commit::{HandoffPlan, HandoffState};
 mod pending;
 mod pin;
 

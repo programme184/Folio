@@ -12,6 +12,7 @@ tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "macros"] }
 
 [dev-dependencies]
 agentsdock-lifecycle = { path = "../lifecycle" }
+agentsdock-contracts = { path = "../contracts" }
 
 [features]
 fixture-tools = ["agentsdock-providers/fixture-tools"]
@@ -22,6 +23,10 @@ required-features = ["fixture-tools"]
 
 [[example]]
 name = "codex_fork_driver"
+required-features = ["fixture-tools"]
+
+[[example]]
+name = "codex_handoff_driver"
 required-features = ["fixture-tools"]
 
 [dev-dependencies.sha2]

@@ -44,7 +44,7 @@ fn selection(selected: Option<credentials::Selection>) -> Option<Selection> {
     })
 }
 
-async fn disk<T: Send + 'static>(
+pub(super) async fn disk<T: Send + 'static>(
     effect: impl FnOnce() -> credentials::Result<T> + Send + 'static,
 ) -> Result<T> {
     tokio::task::spawn_blocking(effect)

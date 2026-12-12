@@ -7,6 +7,9 @@ pub type CommittedEffect = Box<dyn FnOnce(Snapshot) -> EffectFuture + Send + 'st
 
 pub type WorkflowFuture = Pin<Box<dyn Future<Output = Result<CommittedStep>> + Send + 'static>>;
 pub type CommittedWorkflow = Box<dyn FnOnce(Snapshot) -> WorkflowFuture + Send + 'static>;
+/// Fast immutable preflight under the mutation barrier, before forced baseline
+/// publication. Some(value) returns without starting a write/effect.
+pub type WorkflowCheck = Box<dyn FnOnce(&Snapshot) -> Result<Option<Value>> + Send + 'static>;
 
 /// An application workflow may interleave external effects and durable native
 /// commits without releasing its mutation barrier. Each committed step becomes

@@ -39,6 +39,36 @@ the exact Responses/bearer endpoint and key independently of model/tool evidence
 SDK idle reconfiguration, shared-manager alias
 admission and full provider/API assembly remain migration gates.
 
+`codex/handoff` now separates coordination, publication and startup recovery.
+`Handoff::commit_released` is an internal port after the caller holds lifecycle
+ownership and has verified/released the native writer. It is not SDK idle proof
+or a public patch endpoint. Domain preparation captures only managed before/after
+fields and native identity/goal anchors; unrelated history/title data is not
+copied into the private checkpoint. Publication uses a dedicated private intent,
+durable decision, binding CAS, durable session command and final marker retirement.
+Prepared recovery abandons; committed recovery finishes, including model-only
+changes whose binding bytes are identical. Exact context/preimage conflicts keep
+the marker and foreign bytes. Unrelated row edits survive. Caller loss after
+admission does not abandon the workflow. Outstanding descendant restoration and
+observed busy/goal conditions block publication.
+
+The registry's checked workflow evaluates fast immutable preflight under its
+mutation barrier before forcing baseline publication. Refusal/defer does not
+rewrite a clean loaded file; successful checks retain the existing durable
+baseline and cancellation-owned barrier. Ordinary committed workflow semantics
+are unchanged. `agentsd` reconciles handoff before settings/forks/listening, and
+the maintained legacy host refuses its marker even without a native wheel.
+
+`codex_handoff_driver` exercises isolated state/process crashes at intent,
+decision, binding, session and retirement, cancellation, equal bindings, Forget,
+conflicts, legacy root permissions and real authenticated startup recovery.
+`manual_native_codex_inspection.py --handoff-driver ...` joins actual SDK writer
+release to native session/binding commit, then configures the replacement SDK
+from Rust store resolution rather than projecting keys through Python. The old
+SDK's unrelated busy turn continues on its original endpoint. Models are stubs.
+Automatic borrower/alias/goal admission, durable native descendant restoration,
+public events/API/UI, live content parity and update/performance gates remain.
+
 Startup ownership reconciliation scans session rows once and shares one durable
 registry baseline. Each metadata acknowledgement retains its own recoverable
 transaction. SDK cleanup runs only over the captured startup set, uses a separate

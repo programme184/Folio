@@ -15850,3 +15850,56 @@ whole-service performance and signed upgrade/rollback remain migration work.
 No nonempty native descendant tree or working desktop was exercised here.
 The full goal remains active and client readiness remains false. Availability is
 source/local test builds only; no release, upload or deployment was performed.
+
+## Native provider handoff publication and recovery
+
+Added separate native domain managed-image, private intent/codec/filesystem,
+application coordination/publication and startup recovery modules for a released
+Codex owner. The internal application port retains exact binding preimages and
+settings/credential context. Its durable decision precedes binding CAS, durable
+session publication and marker retirement. Prepared recovery abandons only the
+original state; committed recovery finishes, including model-only transitions
+with identical binding bytes and chats without a native thread. Foreign managed
+session fields, bindings or credential changes preserve the marker and foreign
+bytes. Unrelated fields survive; private history is not copied into the plan.
+
+Added immutable registry preflight before forced baseline publication. Busy,
+invalid and conflicting preflight results leave a clean loaded file untouched;
+success still crosses the normal durable baseline and retains the mutation
+barrier. Existing committed workflow behavior is unchanged. Admitted handoff
+work completes after its caller disappears. Outstanding descendant restoration
+and observed busy/goal conditions prevent publication. Ordinary provider reads,
+fork metadata and settings writes refuse an unfinished handoff. Native startup
+recovers before settings/forks/listening; the maintained legacy load/writers
+refuse the new marker in both storage modes, independently of a native wheel.
+This does not retrofit the signed old-install rollback bridge.
+
+Validation: all 60 focused handoff, legacy guard, settings, fork application,
+inspection and process checks passed. The 13 handoff checks also passed on
+Python 3.13. They include process death at intent/decision/binding/session/marker
+retirement, caller cancellation, equal bindings, Forget without reopening revoked
+credentials, private intent permissions under legacy root modes, malformed and
+foreign state, preserved offline title edits, blocked SDK startup and actual
+authenticated daemon admission only after recovery. Rust workspace tests,
+formatting, Clippy and affected release builds passed. The 265-route inventory
+and dependency notices remain unchanged; no dependency versions or signed update
+pins changed.
+
+An actual isolated Codex 0.177.1 journey now joins native writer release to the
+Rust session/binding transaction and Rust store-resolved replacement SDK startup.
+The same native thread continues through a replacement loopback model endpoint
+while an observed unrelated busy turn keeps and completes on its original SDK/
+endpoint. History bytes and a paused goal survive archive/unarchive. The bounded
+terminal fixture uses an explicit disposable unsandboxed thread, with Linux
+process termination checked independently of the acknowledgement. Both model
+peers and credentials are synthetic; this is not live content or sandbox parity.
+
+The fresh source package matched all 220 applicable source/license files. Its
+extracted executables repeated the SDK/transaction journey and all 13 handoff
+contracts, including production daemon recovery. The installed wheel passed 15
+session/ownership/guard checks. Availability remains source/local test builds.
+Automatic native borrower/alias/goal admission, durable descendant restoration,
+public event/API/UI assembly, remaining features/providers, full native content
+parity, whole-service performance and signed upgrade/rollback remain migration
+work. The full goal stays active and native client readiness remains false.
+No release, upload, deployment or working user application was changed.

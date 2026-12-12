@@ -5,7 +5,9 @@
 //! the single writer prevents an older snapshot landing after a newer one.
 mod claim;
 mod effect;
-pub use effect::{CommittedEffect, CommittedStep, CommittedWorkflow, EffectFuture, WorkflowFuture};
+pub use effect::{
+    CommittedEffect, CommittedStep, CommittedWorkflow, EffectFuture, WorkflowCheck, WorkflowFuture,
+};
 mod command;
 mod disk;
 #[cfg(feature = "fixture-tools")]
@@ -143,6 +145,7 @@ type Reply = oneshot::Sender<Result<Receipt>>;
 enum Message {
     Effect {
         effect: CommittedWorkflow,
+        check: Option<WorkflowCheck>,
         baseline_attempted: bool,
         reply: Reply,
     },
@@ -280,6 +283,27 @@ impl Registry {
         self.sender
             .send(Message::Effect {
                 effect,
+                check: None,
+                baseline_attempted: false,
+                reply,
+            })
+            .await
+            .map_err(|_| Error::closed())?;
+        receive.await.map_err(|_| Error::closed())?
+    }
+    /// Preflight is synchronous and cannot mutate, await this registry or call
+    /// SDKs. The admitted effect still retains its normal durable baseline and
+    /// cancellation-owned mutation barrier after the check succeeds.
+    pub async fn checked_workflow(
+        &self,
+        check: WorkflowCheck,
+        effect: CommittedWorkflow,
+    ) -> Result<Receipt> {
+        let (reply, receive) = oneshot::channel();
+        self.sender
+            .send(Message::Effect {
+                effect,
+                check: Some(check),
                 baseline_attempted: false,
                 reply,
             })

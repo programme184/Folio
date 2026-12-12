@@ -4,6 +4,54 @@ use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[tokio::test]
+async fn checked_workflow_rejects_or_short_circuits_before_baseline_publication() {
+    let root = Root::new();
+    let path = root.0.join("sessions.json");
+    let original = b"{ \"kept\": {\"id\": \"kept\", \"future\": true} }\n";
+    std::fs::write(&path, original).unwrap();
+    let registry = Registry::open(root.owner(), long_window()).await.unwrap();
+    for early in [true, false] {
+        let result = registry
+            .checked_workflow(
+                Box::new(move |_| {
+                    if early {
+                        Ok(Some(json!("deferred")))
+                    } else {
+                        Err(Error::storage("foreign checkpoint"))
+                    }
+                }),
+                Box::new(|_| Box::pin(async { panic!("rejected effect must not execute") })),
+            )
+            .await;
+        assert_eq!(result.is_ok(), early);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(registry.snapshot().await.unwrap().writes, 0);
+    }
+    let result = registry
+        .checked_workflow(
+            Box::new(|_| panic!("preflight fixture panic")),
+            Box::new(|_| Box::pin(async { panic!("unreachable effect") })),
+        )
+        .await;
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    registry
+        .checked_workflow(
+            Box::new(|_| Ok(None)),
+            Box::new(|snapshot| {
+                Box::pin(async move {
+                    assert_eq!(snapshot.revision, snapshot.durable_revision);
+                    assert_eq!(snapshot.writes, 1);
+                    Ok(CommittedStep::Done(json!("accepted")))
+                })
+            }),
+        )
+        .await
+        .unwrap();
+    registry.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn workflow_publishes_each_durable_step_without_releasing_admitted_ownership() {
     let root = Root::new();
     let registry = Registry::open(root.owner(), long_window()).await.unwrap();

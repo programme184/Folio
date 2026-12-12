@@ -8,6 +8,10 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub enum Command {
+    FinishCodexHandoff {
+        id: String,
+        checkpoint: Value,
+    },
     PinCodexProvider {
         previous: crate::provider_settings::Selection,
         default_backend: String,
@@ -117,6 +121,7 @@ impl Command {
             | Self::Settings { .. }
             | Self::PinCodexProvider { .. }
             | Self::StageCodexProvider { .. }
+            | Self::FinishCodexHandoff { .. }
             | Self::Batch(_) => true,
             Self::Patch { mutation, .. } => mutation
                 .set
@@ -169,6 +174,17 @@ impl Command {
                     }
                 }
                 Ok(json!(pins))
+            }
+            Self::FinishCodexHandoff { id, checkpoint } => {
+                let plan = crate::provider_settings::HandoffPlan::decode(&checkpoint)?;
+                if plan.id() != id {
+                    return Err(crate::Error::Rule(409, "provider handoff identity changed"));
+                }
+                let row = records.get_mut(&id).ok_or(crate::Error::Rule(
+                    409,
+                    "provider handoff session disappeared",
+                ))?;
+                Ok(json!(plan.apply(Arc::make_mut(row))?))
             }
             Self::StageCodexProvider { previous, current } => {
                 let mut changed = Vec::new();

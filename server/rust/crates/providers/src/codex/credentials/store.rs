@@ -103,7 +103,7 @@ pub(super) fn selection(root: &Directory, revision_id: Option<&str>) -> Result<O
     }
     Ok(Some(selected))
 }
-fn resolve(root: &Directory, authority: Binding) -> Result<Resolved> {
+pub(super) fn resolve(root: &Directory, authority: Binding) -> Result<Resolved> {
     let record = authority.record();
     if record["binding"].is_null() {
         return Ok(Resolved {

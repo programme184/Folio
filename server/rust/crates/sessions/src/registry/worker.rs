@@ -544,15 +544,24 @@ pub(super) async fn run(
                             }
                         }
                     }
-                    Message::Effect {effect,baseline_attempted,reply} => {
+                    Message::Effect {effect,check,baseline_attempted,reply} => {
                         if recovery.is_some() {let _=reply.send(Err(recovery_error()));continue;}
+                        if let Some(check)=check {
+                            let snapshot=Snapshot {records:records.clone(),revision,persisted_revision:persisted,durable_revision,writes,last_write_failed:last_error.is_some(),recovery_required:false,pending_cleanup:sink.reserved().len()};
+                            let checked=std::panic::catch_unwind(std::panic::AssertUnwindSafe(||check(&snapshot)))
+                                .unwrap_or_else(|_|Err(Error::storage("application preflight stopped before publication")));
+                            match checked {
+                                Ok(None)=>{},Ok(Some(value))=>{let _=reply.send(Ok(Receipt {revision,value}));continue;},
+                                Err(error)=>{let _=reply.send(Err(error));continue;},
+                            }
+                        }
                         if !baseline_attempted {
                             // Even revision zero loaded from a legacy file must
                             // cross a real durable publication before an SDK
                             // delete or external-ledger acknowledgement.
                             let batch=pending.get_or_insert_with(Pending::new);
                             batch.force=true;batch.durable=true;
-                            defer(&mut queued,Message::Effect {effect,baseline_attempted:true,reply},true);
+                            defer(&mut queued,Message::Effect {effect,check:None,baseline_attempted:true,reply},true);
                             continue;
                         }
                         if last_error.is_some() || revision>durable_revision {

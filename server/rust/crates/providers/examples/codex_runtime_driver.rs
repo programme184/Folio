@@ -68,6 +68,34 @@ async fn main() -> Result<(), Box<dyn StdError>> {
             .collect::<Result<_, _>>()?;
     }
     #[cfg(unix)]
+    let provider_store = if let Some(state) = setup["provider_state_dir"].as_str() {
+        use agentsdock_providers::codex::{
+            credentials::{PROTECTED_ENVIRONMENT_KEYS, Store},
+            persistence::ForkLedger,
+        };
+        let owner = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(
+            std::path::Path::new(state),
+        )?);
+        let store = Store::new(ForkLedger::open(owner)?);
+        let selected = store.for_thread(
+            setup["provider_thread_id"]
+                .as_str()
+                .ok_or("explicit provider thread")?,
+            true,
+        )?;
+        if let Some(selection) = selected.selection() {
+            config = selection.configure(config);
+        }
+        options.protected_environment_keys.extend(
+            PROTECTED_ENVIRONMENT_KEYS
+                .iter()
+                .map(|key| (*key).to_owned()),
+        );
+        Some(store)
+    } else {
+        None
+    };
+    #[cfg(unix)]
     let fork_ledger = if let Some(state) = setup["fork_state_dir"].as_str() {
         use agentsdock_providers::codex::persistence::{Binding, ForkLedger, RuntimePersistence};
         let owner = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(
@@ -249,6 +277,8 @@ async fn main() -> Result<(), Box<dyn StdError>> {
     }
     drop(forks);
     runtime.close().await;
+    #[cfg(unix)]
+    drop(provider_store);
     for (_, archive) in archives {
         let _ = archive.await;
     }

@@ -58,6 +58,18 @@ publication when budgets are exceeded. Enumeration uses a fresh stream rooted
 at the retained directory descriptor; it does not reuse a consumed offset or
 follow a replaced path. Each journal retirement is directory-synced.
 
+`handoff` separates an opaque intent, strict codec and filesystem effects for
+binding publication after application-owned writer release. Its private
+`provider-handoff-transaction.json` keeps exact binding preimages and settings/
+credential snapshots, plus an execution-validated managed session checkpoint.
+The durable decision precedes binding replacement even for equal bindings or a
+chat without a native thread. Publication and retirement use exact CAS and
+process fences. Ordinary selection/fork/settings paths refuse an unfinished
+handoff; only the explicit recovery port can inspect/finish it. Context or
+preimage conflicts are not overwritten. The intent has no Debug/Serialize
+projection for credentials and does not perform any network/SDK operation.
+This does not retrofit an old signed binary's transaction guard.
+
 Native `capabilities` now owns scoped optional display records, while execution
 owns durable application session-revision pinning and settings barriers.
 Shared runtime legacy-alias admission, complete live idle/revocation handoff,

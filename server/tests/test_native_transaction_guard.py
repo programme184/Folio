@@ -11,6 +11,21 @@ from native_transaction_guard import require_recovered_sessions
 
 
 class NativeTransactionGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_handoff_intent_blocks_legacy_load_and_writes_in_both_modes(self):
+        with tempfile.TemporaryDirectory(prefix='native-handoff-guard-') as directory:
+            root=Path(directory);(root/'admin').mkdir(mode=0o700)
+            path=root/'sessions.json';path.write_bytes(b'{}')
+            marker=root/'admin/provider-handoff-transaction.json';marker.write_bytes(b'private handoff intent')
+            store=server.SessionStore()
+            with patch.object(server,'SESSIONS_FILE',path),patch.object(server,'ensure_dirs') as directories:
+                with self.assertRaisesRegex(RuntimeError,'Native provider handoff recovery'):await store.load()
+                directories.assert_not_called()
+                for enabled in (False,True):
+                    with patch.dict(os.environ,{'AGENTSDOCK_RUST_STORAGE':'1' if enabled else '0'}):
+                        with self.assertRaisesRegex(RuntimeError,'handoff'):
+                            server._write_sessions_json_text_locked(path,'{"changed":{}}',durable=True)
+            self.assertEqual(path.read_bytes(),b'{}')
+            self.assertEqual(marker.read_bytes(),b'private handoff intent')
     async def test_application_settings_intent_blocks_legacy_load_and_writes_in_both_modes(self):
         with tempfile.TemporaryDirectory(prefix='native-application-guard-') as directory:
             root=Path(directory);(root/'admin').mkdir(mode=0o700)

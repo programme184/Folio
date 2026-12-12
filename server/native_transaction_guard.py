@@ -14,7 +14,8 @@ def require_recovered_sessions(path: Path, *, sync_absence: bool = False) -> Non
                        ('session-cleanups.json', 'session cleanup'),
                        ('provider-fork-transaction.json', 'provider fork transaction'),
                        ('provider-settings-transaction.json', 'provider settings transaction'),
-                       ('provider-change-transaction.json', 'provider application change')):
+                       ('provider-change-transaction.json', 'provider application change'),
+                       ('provider-handoff-transaction.json', 'provider handoff')):
         try:
             os.lstat(admin / name)
         except FileNotFoundError:
