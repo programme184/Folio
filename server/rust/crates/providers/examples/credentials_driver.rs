@@ -44,6 +44,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut results = vec![];
     for op in operations {
         let result: agentsdock_providers::codex::credentials::Result<Value> = (|| {
+            let now = op["now"].as_f64().unwrap_or(1000.0);
+            let available = op["available"] != false;
+            let summary = op["summary"] == true;
+            match op["op"].as_str() {
+                Some("status") => return store.status(available),
+                Some("catalog") => {
+                    return store.catalog(available, op.get("session"), summary, now);
+                }
+                Some("control") => return store.control(&op["session"], available, summary, now),
+                Some("for_session") => {
+                    return Ok(store
+                        .for_session(&op["session"], now)?
+                        .map(|selected| selected.public())
+                        .unwrap_or(Value::Null));
+                }
+                _ => {}
+            }
             if op["op"] == "save" {
                 let input = agentsdock_providers::codex::credentials::NewSelection::parse(
                     &op["selection"],

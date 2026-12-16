@@ -2113,12 +2113,12 @@ describe('per-chat Codex endpoint compatibility', () => {
 
 describe('per-chat sub-agent limit ownership', () => {
   function harness(capable = true) {
-    const client = { createSession: vi.fn(), updateSession: vi.fn().mockResolvedValue({ id: 'chat' }) }
+    const client = { createSession: vi.fn().mockResolvedValue({ id: 'chat' }), updateSession: vi.fn().mockResolvedValue({ id: 'chat' }) }
     const service = Object.create(AppService.prototype) as AppService
     Object.assign(service, { scope: { profileId: 'one', generation: 4, namespace: 'one', client },
       activeProfileId: 'one', profileGeneration: 4, validatedGeneration: 4,
       settings: { getProfile: () => ({ serverIdentity: 'server-one' }) },
-      profileResetIsPending: vi.fn().mockReturnValue(false), upsertSession: vi.fn(),
+      profileResetIsPending: vi.fn().mockReturnValue(false), upsertSession: vi.fn(), bindLocalSession: vi.fn(),
       health: { capabilities: capable ? { subagent_limit_v1: { version: 1 } } : {} } })
     return { service, client }
   }
@@ -2137,6 +2137,12 @@ describe('per-chat sub-agent limit ownership', () => {
     await expect(service.createSession({ title: 'Chat', folder: '', cwd: '', backend: 'codex', subagent_limit: 3 })).rejects.toThrow('Update AgentsServer')
     expect(client.updateSession).not.toHaveBeenCalled()
     expect(client.createSession).not.toHaveBeenCalled()
+  })
+  it('creates a chat with inherited limits on a server without the capability', async () => {
+    const { service, client } = harness(false)
+    const draft = { title: 'Chat', folder: '', cwd: '', backend: 'codex' as const, subagent_limit: null }
+    await service.createSession(draft)
+    expect(client.createSession).toHaveBeenCalledExactlyOnceWith({ ...draft, subagent_limit: undefined })
   })
   it('validates positive whole numbers and preserves the explicit null reset', async () => {
     const { service, client } = harness()
@@ -10616,7 +10622,8 @@ describe('server profile lifecycle', () => {
     await service.refreshServer('a', payload.profileGeneration)
     await settleBackgroundWork()
     expect(codexAuth).toHaveBeenCalledOnce()
-    expect(client.runtimeCatalog).toHaveBeenCalledTimes(1)
+    expect(client.runtimeCatalog).toHaveBeenCalledWith(false)
+    expect(client.runtimeCatalog).toHaveBeenCalledWith(true)
   })
 
   it('leaves an existing Codex account in place when the desktop connects', async () => {
@@ -10636,7 +10643,8 @@ describe('server profile lifecycle', () => {
     await vi.waitFor(() => expect(codexAuth).toHaveBeenCalledOnce())
     await settleBackgroundWork()
 
-    expect(client.runtimeCatalog).not.toHaveBeenCalled()
+    expect(client.runtimeCatalog).toHaveBeenCalledOnce()
+    expect(client.runtimeCatalog).toHaveBeenCalledWith(false)
   })
 
   it('refreshes legacy catalogs instead of reviving retired model choices after upgrade', async () => {

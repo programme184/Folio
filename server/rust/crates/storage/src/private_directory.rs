@@ -1,5 +1,7 @@
 //! Descriptor-rooted private metadata. Writers require an external process
 //! fence and serialization; expected bytes detect conflicting publications.
+mod append;
+pub use append::Append;
 use std::{
     ffi::CString,
     fs::{self, File, OpenOptions},
@@ -104,6 +106,27 @@ impl Directory {
         self.sync()?;
         Ok(directory)
     }
+    /// Open an existing child without creating it, for read-only evidence.
+    pub fn open_child(&self, component: &str, private: bool) -> io::Result<Self> {
+        self.validate()?;
+        let name = name(component)?;
+        // SAFETY: the retained directory descriptor and validated single
+        // component bind this open beneath the owned parent.
+        let file = owned_file(unsafe {
+            libc::openat(
+                self.file.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        })?;
+        let directory = Self {
+            file,
+            path: self.path.join(component),
+            private,
+        };
+        directory.validate()?;
+        Ok(directory)
+    }
     pub fn validate(&self) -> io::Result<()> {
         let opened = self.file.metadata()?;
         let current = fs::symlink_metadata(&self.path)?;
@@ -133,6 +156,16 @@ impl Directory {
             )
         })
     }
+    /// Pinned read-only leaf for bounded streaming adapters. The caller checks
+    /// its expected identity/boundary and revalidates the directory after I/O.
+    pub fn open_read(&self, component: &str) -> io::Result<File> {
+        self.validate()?;
+        let file = self.open_leaf(component)?;
+        check_file(&file.metadata()?, usize::MAX)?;
+        self.validate()?;
+        Ok(file)
+    }
+
     /// Independently opened directory stream, rooted at the pinned descriptor.
     /// Never follows a replaced path and never shares a consumed seek offset.
     pub fn names(&self, limit: usize) -> io::Result<Vec<std::ffi::OsString>> {

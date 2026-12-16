@@ -225,6 +225,15 @@ native receipt without clipping counters or projecting away unknown fields.
 Thread creation/resume merge verified native shell-environment exclusions with
 the application's protected keys; that is not credential/permission selection.
 
+`start_persistent_thread` requires the attached generation persistence port and
+rejects ephemeral creation. It returns only after publishing the binding and
+pending recovery reference. The application must retain the task across caller
+loss, commit the session owner and resolve adoption before starting a turn. The
+execution manager now supplies this orchestration, with a durable pre-request
+fence for unknown outcomes. Raw `start_thread` remains a protocol primitive;
+neither method grants public request or permission authority. Creation rejects
+known/concurrently claimed receipt identities without deleting their history.
+
 This is **not the complete Codex provider adapter**. The supported host still
 uses `codex_app_server.py`. Runtime connection/credential selection,
 account-usage/application callbacks, persisted session/thread bindings and fork

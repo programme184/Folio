@@ -410,6 +410,13 @@ impl ForkLedger {
         })
     }
     pub fn validate_source(&self, thread: &str, expected: &Binding) -> io::Result<()> {
+        self.validate_source_aliases(thread, std::slice::from_ref(expected))
+    }
+    pub(crate) fn validate_source_aliases(
+        &self,
+        thread: &str,
+        expected: &[Binding],
+    ) -> io::Result<()> {
         id(thread)?;
         let _writer = self.writer.lock().expect("native provider writer");
         self.healthy()?;
@@ -419,13 +426,13 @@ impl ForkLedger {
             ));
         }
         let record = self.binding(thread)?;
-        if record
-            .as_ref()
-            .map(Binding::parse)
-            .transpose()?
-            .unwrap_or_else(Binding::normal)
-            != *expected
-        {
+        if !expected.contains(
+            &record
+                .as_ref()
+                .map(Binding::parse)
+                .transpose()?
+                .unwrap_or_else(Binding::normal),
+        ) {
             return Err(io::Error::other(
                 "provider binding does not match this runtime",
             ));

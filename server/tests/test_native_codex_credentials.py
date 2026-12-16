@@ -16,10 +16,44 @@ NEW={'base_url':'https://replacement.example.invalid/v1','model':'different/mode
 
 @unittest.skipUnless(DRIVER,'native credential reader not built')
 class NativeCodexCredentialTests(unittest.TestCase):
+    def test_public_status_catalog_control_and_chat_resolution_match_host(self):
+        def compare(row):
+            operations=[{'op':'status'}, {'op':'for_session','session':row}]
+            for summary in (False,True):
+                operations.extend([{'op':'catalog','session':row,'summary':summary},
+                                   {'op':'control','session':row,'summary':summary}])
+            native=self.native(*operations)
+            expected=[self.store.status(), self.store.for_session(row)]
+            for summary in (False,True):
+                expected.extend([self.store.catalog(available=True,session=row,summary=summary),
+                                 self.store.control(row,summary=summary)])
+            for actual,expected in zip(native,expected):
+                self.assertEqual(actual,{'result':expected},
+                    {key:(actual.get('result',{}).get(key),expected.get(key)) for key in actual.get('result',{}).keys()|expected.keys()
+                     if actual.get('result',{}).get(key)!=expected.get(key)} if isinstance(expected,dict) else None)
+        compare({'backend':'codex','codex_provider':'default'})
+        self.store.save({**OLD,'connection_verified':True})
+        row={'backend':'codex','codex_provider':'custom','codex_provider_revision':self.store.revision(),
+             'codex_provider_binding':provider.binding(OLD),'model':'override/model','effort':'high'}
+        compare(row)
+        self.store.save(NEW)
+        compare(row)
+        pending={**row,'_codex_provider_pending':{'codex_provider':'custom',
+            'codex_provider_revision':self.store.revision(),'codex_provider_binding':provider.binding(NEW),
+            'model':'different/model','effort':None},'_codex_provider_pending_reason':'native-idle'}
+        compare(pending)
+        invalid={**row,'codex_provider_binding':provider.binding(NEW)}
+        self.assertEqual(self.native({'op':'for_session','session':invalid})[0]['status'],409)
+        self.store.reset()
+        self.assertEqual(self.native({'op':'for_session','session':row})[0]['status'],409)
+        self.assertEqual(self.native({'op':'catalog','session':row})[0],
+                         {'result':self.store.catalog(available=True,session=row)})
+
     def setUp(self):
         temporary=tempfile.TemporaryDirectory(prefix='native-credential-contract-')
         self.addCleanup(temporary.cleanup)
         self.root=Path(temporary.name)
+        (self.root/'admin').mkdir(mode=0o700)
         self.store=provider.ProviderStore(self.root/'admin/codex-provider')
 
     def native(self,*operations):

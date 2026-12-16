@@ -3,6 +3,38 @@ use super::super::{Error, ErrorKind};
 use super::{Runtime, protocol};
 use serde_json::{Value, json};
 impl Runtime {
+    /// Publish a new persistent identity into the attached recovery ledger
+    /// before returning it to the application. The application must commit its
+    /// session owner and acknowledge the ledger before starting a turn. Keep
+    /// this operation inside an application-owned task across waiter loss.
+    pub async fn start_persistent_thread(&self, params: Value) -> Result<String, Error> {
+        let port = self
+            .inner
+            .options
+            .fork_persistence
+            .as_ref()
+            .ok_or_else(|| {
+                Error::local(
+                    ErrorKind::Ownership,
+                    "native creation requires durable persistence",
+                )
+            })?;
+        if !params.is_object() || params.get("ephemeral").is_some_and(|v| v != false) {
+            return Err(Error::local(
+                ErrorKind::Protocol,
+                "native application threads must be persistent",
+            ));
+        }
+        let id = self.start_thread(params).await?;
+        port.created(&id).await.map_err(|failure| {
+            // Never guess deletion authority on failed publication. A journal
+            // or binding conflict must retain the native history for recovery.
+            let mut cause = failure.cause;
+            cause.delivery = super::super::Delivery::Sent;
+            cause
+        })?;
+        Ok(id)
+    }
     fn remember_thread_response(&self, response: &Value) {
         if let Some(id) = response["thread"]["id"]
             .as_str()
@@ -19,6 +51,14 @@ impl Runtime {
     }
 
     pub async fn start_thread(&self, params: Value) -> Result<String, Error> {
+        let known_epoch = self
+            .inner
+            .owned
+            .state
+            .lock()
+            .expect("native ownership")
+            .known
+            .epoch();
         let thread = protocol::thread(
             self.request(
                 "thread/start",
@@ -32,6 +72,17 @@ impl Runtime {
             None,
         )?;
         let id = thread["id"].as_str().expect("validated thread").to_owned();
+        let fresh = {
+            let mut state = self.inner.owned.state.lock().expect("native ownership");
+            // Reserve under the same lock as the freshness check: concurrent
+            // starts must never both accept one provider-returned identity.
+            !state.known.before(&id, known_epoch) && state.claims.insert(id.clone())
+        };
+        if !fresh {
+            let mut error = protocol::bad("native creation returned an existing thread identity");
+            error.delivery = super::super::Delivery::Sent;
+            return Err(error);
+        }
         self.claim_thread(&id).map_err(|mut error| {
             error.delivery = super::super::Delivery::Sent;
             error

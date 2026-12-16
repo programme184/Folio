@@ -60,6 +60,35 @@ pub(super) struct Reservation {
     session: String,
 }
 impl Admission {
+    pub(crate) fn released(&self, id: &str) -> bool {
+        self.shared
+            .state
+            .lock()
+            .expect("native admission")
+            .released
+            .contains(id)
+    }
+    pub(crate) fn retry_stamp(&self, id: &str) -> Value {
+        let state = self.shared.state.lock().expect("native admission");
+        let work = state
+            .work
+            .iter()
+            .filter(|(_, work)| work.session.as_deref().is_none_or(|owner| owner == id))
+            .map(|(token, work)| json!([token, work.kind.reason()]))
+            .collect::<Vec<_>>();
+        // Also observe an entire host control lease that started and settled
+        // between two coalesced wakeups. Native metadata does not borrow here.
+        json!([state.closed, state.next, work])
+    }
+    pub(crate) fn close_if_unused(&self) -> bool {
+        let mut state = self.shared.state.lock().expect("native admission");
+        if !state.work.is_empty() || !state.reserved.is_empty() {
+            return false;
+        }
+        state.closed = true;
+        self.shared.changed.send_replace(());
+        true
+    }
     pub fn new(limit: usize) -> Result<Self> {
         if limit == 0 || limit > 4096 {
             return Err(error(400, "invalid native borrower limit"));

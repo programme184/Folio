@@ -111,8 +111,9 @@ describe('renderer CSS custom properties', () => {
     const missing = new Map<string, string[]>()
 
     for (const { file, source } of sources) {
-      for (const match of source.matchAll(/var\(\s*(--[\w-]+)/g)) {
+      for (const match of source.matchAll(/var\(\s*(--[\w-]+)([^)]*)\)/g)) {
         const property = match[1]
+        if (match[2].includes(',')) continue // A local fallback defines this use.
         if (declarations.has(property) || runtimeCustomProperties.has(property)) continue
 
         const line = source.slice(0, match.index).split('\n').length

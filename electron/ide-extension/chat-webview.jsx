@@ -4,6 +4,8 @@ import { TooltipProvider } from '@radix-ui/react-tooltip'
 import { Composer } from '@/components/Composer'
 import { AnswerFollowUp } from '@/components/AnswerFollowUp'
 import { Timeline } from '@/components/Timeline'
+import { SideChatPopover } from '@/components/SideChatPopover'
+import { SideChatController } from '@/lib/side-chat'
 import { ChatChangesSummary, CodeChangesAtEndContext } from '@/components/CodeChangesList'
 import { CodexRuntimeProvider } from '@/components/CodexRuntimeContext'
 import { ClaudeRuntimeProvider } from '@/components/ClaudeRuntimeContext'
@@ -45,6 +47,13 @@ export function Chat() {
   const health = useAppStore(state => state.health)
   const connected = useAppStore(state => state.connected)
   const error = useAppStore(state => state.error)
+  const profileId = useAppStore(state => state.activeProfileId)
+  const profileGeneration = useAppStore(state => state.profileGeneration)
+  const serverIdentity = useAppStore(state => state.profiles.find(profile => profile.id === state.activeProfileId)?.serverIdentity)
+  const [sideChat] = useState(() => new SideChatController())
+  const [sideChatTarget, setSideChatTarget] = useState(null)
+  const sideChatKey = JSON.stringify([profileId, profileGeneration, session?.id])
+  useEffect(() => () => sideChat.reset(), [sideChat])
   const [readyId, setReadyId] = useState('')
   const [drop, setDrop] = useState(false)
   const [tabs, setTabs] = useState([])
@@ -85,18 +94,16 @@ export function Chat() {
       if (data.kind === 'rpc.response') { bridge.receive(data); return }
       if (data.kind === 'events') {
         const switched = current.current !== data.session?.id
-        if (switched) { current.current = data.session.id; setReadyId('') }
+        if (switched) { current.current = data.session.id; setReadyId(''); setSideChatTarget(null) }
         hydrate(data)
         if (switched) void bridge.call('context').then(context => {
           if (context.session.id !== current.current) return
           if (context.locale) setLocale(context.locale)
           useAppStore.setState(previous => ({ drafts: { ...previous.drafts, [context.session.id]: previous.drafts[context.session.id] ?? context.draft ?? '' }, chatReferencesBySession: { ...previous.chatReferencesBySession, [context.session.id]: previous.chatReferencesBySession[context.session.id] ?? context.chatReferences ?? [] }, health: context.health, runtimeCatalog: context.runtimeCatalog, activeProfileId: context.profileId, profileGeneration: context.profileGeneration,
             syncStatus: context.syncStatus || 'idle', syncBySession: { ...previous.syncBySession, [context.session.id]: { status: context.syncStatus || 'idle', error: null } },
-            profiles: [{ id: context.profileId, name: 'Folio IDE', connectionState: 'online', serverIdentity: context.profileId, hasAccessToken: false }] }))
+            profiles: [{ id: context.profileId, name: 'Folio IDE', connectionState: 'online', serverIdentity: context.serverIdentity ?? null, hasAccessToken: false }] }))
           setReadyId(context.session.id)
         }).catch(report)
-        const owner = current.current
-        void bridge.preloadMedia(data.files || []).then(() => { if (current.current === owner) { useAppStore.setState(state => ({ snapshots: { ...state.snapshots, [owner]: { ...state.snapshots[owner], files: state.snapshots[owner].files.map(file => ({ ...file })) } } })) } })
       }
       if (data.kind === 'composer.runtime' && data.sessionId === current.current) void bridge.call('context').then(context => {
         if (context.session.id === current.current) useAppStore.setState({ health: context.health, runtimeCatalog: context.runtimeCatalog })
@@ -148,7 +155,7 @@ export function Chat() {
   if (!session || readyId !== session.id) return <div className="ide-chat-loading">{error || 'Connecting to Folio…'}</div>
   return <TooltipProvider><ClaudeRuntimeProvider session={session} capability={health?.capabilities?.claude_controls}><CodexRuntimeProvider session={session} capability={health?.capabilities?.codex_controls}>
     <section className="chat-workspace ide-shared-chat" onDragOver={event => { if (Array.from(event.dataTransfer.types).some(type => ['Files', 'text/uri-list', 'application/vnd.code.uri-list', 'ResourceURLs', 'resourceurls'].includes(type))) { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setDrop(true) } }} onDrop={handleDrop} onDragLeave={() => setDrop(false)}>
-      <div className="ide-chat-tabs" role="tablist" aria-label="Open chats">{(tabs.length ? tabs : [{ id: session.id, title: session.title }]).map(tab => <div className={`ide-chat-tab${tab.id === session.id ? ' active' : ''}`} key={tab.id}>
+      <div className="ide-chat-header"><div className="ide-chat-tabs" role="tablist" aria-label="Open chats">{(tabs.length ? tabs : [{ id: session.id, title: session.title }]).map(tab => <div className={`ide-chat-tab${tab.id === session.id ? ' active' : ''}`} key={tab.id}>
         <button type="button" role="tab" aria-selected={tab.id === session.id} title={tab.title} onClick={() => vscode.postMessage({ kind: 'selectChat', sessionId: tab.id })} onKeyDown={event => {
           const index = tabs.findIndex(value => value.id === tab.id)
           const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1
@@ -156,6 +163,11 @@ export function Chat() {
         }}>{tab.title}</button>
         <button type="button" className="ide-chat-tab-close" disabled={tabs.length <= 1} aria-label={`Close ${tab.title}`} title="Close tab (keeps chat)" onClick={() => vscode.postMessage({ kind: 'closeChatTab', sessionId: tab.id })}>×</button>
       </div>)}<button type="button" className="ide-chat-tab-refresh" title="Refresh chat" aria-label="Refresh chat" onClick={() => vscode.postMessage({ kind: 'refresh' })}>↻</button></div>
+      {profileId && <SideChatPopover
+        key={sideChatKey} session={session} scope={{ profileId, profileGeneration, serverIdentity }}
+        controller={sideChat} open={sideChatTarget === sideChatKey} focusVersion={0}
+        onOpenChange={open => setSideChatTarget(open ? sideChatKey : null)}
+      />}</div>
       <ChatChangesSummary key={session.id} sessionId={session.id} load={() => bridge.rpc('review.summary')} />
       {error && <div role="alert" className="ide-chat-error">{error}<button onClick={() => useAppStore.getState().setError(null)}>×</button></div>}
       <div className="ide-shared-timeline"><CodeChangesAtEndContext.Provider value><Timeline sessionId={session.id} codeChangesAtEnd /></CodeChangesAtEndContext.Provider></div>
@@ -171,12 +183,12 @@ document.addEventListener('contextmenu', event => {
   const image = event.target instanceof Element ? event.target.closest('img') : null
   if (!image) return
   const state = useAppStore.getState(), id = state.selectedSessionId
-  const file = state.snapshots[id]?.files.find(file => bridge.api.files.mediaURL(state.activeProfileId, state.profileGeneration, id, file.id) === image.src)
-  if (!file) return
+  const fileId = bridge.mediaFileId(image.src)
+  if (!id || !fileId) return
   event.preventDefault()
   const menu = document.createElement('button'); menu.className = 'ide-copy-image-menu'; menu.textContent = t('native.copyImage'); menu.style.left = `${Math.min(event.clientX, window.innerWidth - 120)}px`; menu.style.top = `${event.clientY}px`
   const close = () => menu.remove()
-  menu.onclick = () => { void bridge.copyImage(file.id).catch(report); close() }
+  menu.onclick = () => { void bridge.copyImage(fileId).catch(report); close() }
   document.body.append(menu); menu.focus(); menu.onblur = close; menu.onkeydown = event => { if (event.key === 'Escape') close() }
 })
 

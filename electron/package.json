@@ -133,8 +133,8 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "programme184",
-        "repo": "Folio",
+        "owner": "ZhengyiLuo",
+        "repo": "AgentsDock",
         "channel": "beta",
         "releaseType": "draft"
       }

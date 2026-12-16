@@ -11,6 +11,114 @@ upgrades and full provider parity remain pending.
 
 ## Current implementation checkpoint
 
+The standalone Unix listener now serves authenticated local working-directory
+completion for the New Chat picker. Its bounded shallow scan was compared
+with the maintained host for relative and home paths, Unicode prefixes,
+hidden entries, directory symlinks and missing parents. Remote-host lookup,
+workspace mutations and desktop picker acceptance remain open.
+
+Native session detail now applies sequence windows, visible and compact
+filters, and semantic page counts and cursors to verified application journals.
+Provider-backed history still needs native source proof and semantic grouping.
+The next chat cutover remains the public Codex send path, with queue ownership,
+active-run recovery and runtime-bound event delivery behind the readiness gate.
+
+The first public send slice now runs at `POST /api/sessions/{id}/turns`
+with `AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND=1` and an explicitly configured
+native Codex manager. It admits ordinary text for newly created read-only
+Codex chats with approvals and jobs blocked. Authentication, durable
+acceptance, deduplicated retries, busy rejection and continuation on the
+same native thread were exercised with real HTTP and Codex. The next public
+chat prerequisite is runtime-bound REST/WebSocket event and session facts,
+followed by Stop/queue and unsupported request features. The Electron
+readiness gate remains closed.
+
+Opt-in native Codex runs now publish fsynced application events to the
+authenticated session WebSocket. Reconnect reads a bounded pinned journal
+prefix at the last committed sequence, subscribes before reading, and
+suppresses duplicates by sequence. Large live frames request a reconnect
+instead of truncating durable provider output. Runtime list and detail now
+project the opted-in Codex sessions, and semantic REST pages keep each
+supported turn together. Public Stop targets only the exact locally owned
+run, including Stop before dispatch. Native text queueing is now durable in
+the application journal. A pending item is consumed only by its matching
+committed turn start. Authenticated HTTP verifies automatic FIFO promotion,
+edits, reordering, cancellation and Stop/pause retention across restart.
+The loopback-only native desktop preview now connects to Electron for the
+supported Codex text workflow. An isolated desktop exercised repeat sends,
+busy Run Now, read-cursor persistence and switching chats. Run Now stops the
+current turn before launching the selected item. Native in-turn steering,
+live-model parity and the full desktop contract remain open. The default
+listener retains its readiness gate.
+
+The remaining Python responsibilities span provider-bound session import and
+deletion, cross-chat permissions and mailbox wake integration, non-Codex
+execution and the Claude SDK bridge, workspace/Git/files/terminals, jobs and
+cron, Team Hub and sharing, and the supported installer/update lifecycle.
+Native stores and opt-in bridges do not by themselves move those public
+workflows to the independent listener. Keep the signed Python compatibility
+path until the isolated upgrade and rollback checks pass.
+
+Native public session application work now covers unbound default-connection
+chats for all five backends, ordinary settings, backend-switch events, read/
+unread and sidebar ordering. Creation/backend-switch journals use a recoverable
+private application intent joined to the durable registry decision; real killed
+processes exercise abort/commit recovery. The maintained host refuses unresolved
+event intents. Native event WebSockets provide authenticated bounded catch-up,
+live application events, reconnect ordering, privacy filtering and opt-in
+heartbeats without history polling. Five-backend projections are compared to
+the maintained host. A disposable real Electron connection shows the native
+503 readiness rejection, so successful UI/provider acceptance is not established.
+Custom Codex admin checks/save/reset/discovery, placeholder creation and actual
+saved/pending/disconnected projections are now wired to native application
+services. Actual isolated Codex CLI checks run through HTTP with deterministic
+model peers; accepted work and cleanup survive caller loss. Other-provider custom
+connections, native imports, task execution/full
+provider event projection, deletion/resource retirement, desktop bootstrap and
+deployment/upgrade acceptance remain required. The overall goal stays active.
+
+The native Codex source execution port now joins durable send receipt evidence
+to a manager-owned turn: it commits started acceptance before native input,
+returns that acceptance independently of model completion, and writes ordered
+terminal events only from actual native completion. Real process tests cover
+SIGKILL after dispatch but before receipt completion without replaying input.
+Actual isolated CLI/model-peer checks cover this composition and cached receipt
+reuse after restart. Public request/queue assembly, active-run reconciliation,
+runtime-bound event/source projections and desktop/live-provider acceptance are
+still required; these source ports do not open the readiness gate.
+
+Native admission now fences successors when the pinned journal contains a
+receipt-backed Codex run without a matching native terminal. A real killed
+process verifies that the original receipt is still recoverable and a new
+request does not start an SDK. Actual provider-state reconciliation and
+publication of recovered output remain required.
+
+An explicit native recovery operation queries bounded Codex history on the
+registered thread. When the newest turn is an exact match for a completed
+plain-text run and its existing journal agrees, it publishes any missing final
+answer and the normal terminal. The isolated real Codex CLI test covers a
+missing terminal, a missing answer, conflicting text and repeat recovery.
+Other output shapes and automatic recovery in the public application remain open.
+
+Standalone `agentsd` now exposes explicit plain-text recovery through its
+native-only operational realm. The real HTTP journey uses the exact native
+token header, rejects browser and alternate credential forms, and verifies a
+successor can run after recovery. The public send and desktop contracts stay
+gated.
+
+Completed-run recovery now also compares the existing journal against the
+ordered native reasoning-and-answer projection, then appends only the missing
+suffix. Existing live anchors survive without inventing anchors for recovered
+rows. Real Codex checks cover summary recovery and refusal of reordered
+history. A single completed terminal command with a persisted result now
+also recovers through the same exact-prefix comparison without running the
+command again. Explicit native recovery also handles proven interruptions
+with completed reasoning, retained partial reasoning, or both. It appends
+only a missing ordered suffix and rejects gaps preceding existing partial
+output. Actual Codex tests verify retention and rejection of conflicting
+identities and anchors. Other tool kinds, interleaved commands and
+interrupted turns with completed tool or answer items remain open.
+
 The independent `agentsd` executable now binds authenticated native HTTP without
 embedding or spawning Python. `api` owns transport and the native operational
 realm, `agentsd` owns configuration/startup/shutdown, and `lifecycle` owns both
@@ -381,10 +489,28 @@ The isolated SDK harness covers both directions, successful native tool-result
 context, unchanged auth/config/history, paused goal, concurrent other-chat work,
 cancellation, changed target/credential, conflicting definitions and cold
 reconstruction. Model peers and credentials are synthetic. The unconfigured
-handoff port retains its cross-kind refusal. Full manager registry/event-driven
-retry/drain, task/route adapters, host-crash supervision, public app acceptance,
+handoff port retains its cross-kind refusal. The initial manager registry/drain
+is now implemented below. Complete task/route adapters, host-crash supervision, public app acceptance,
 remaining features/providers, signed upgrades and complete same-contract
 performance remain active work. Native client readiness remains false.
+
+The internal native manager now owns scoped SDK registration/coalesced startup,
+chat leases, reference indexing, candidate adoption, event-driven pending drain
+and cancellation-owned shutdown, split by responsibility. Exact credential/model
+identity participates in cache matching and is checked against the actual SDK
+startup snapshot; new owners revalidate revoked epochs atomically at assignment,
+while old live work can finish. Canonical/legacy/unpinned aliases are resolved
+before sharing. Duplicate committed native roots and unacknowledged identity
+changes refuse. The pending queue coalesces wakeups, keeps monotonic intent
+ownership and suppresses metadata-error feedback without idle polling.
+
+Actual SDK journeys cover both directions through a shared source manager,
+automatic handoff after borrower settlement and retained unrelated work. This is
+not complete application manager acceptance: all task/control/callback adapters,
+public authorization/events/UI, auth/binary reload, crash supervision, legacy
+normal binding import and external terminal wakeups still need implementation/
+verification. Other providers/features, whole-service performance and signed
+upgrade/rollback remain required. Native client readiness remains false.
 
 ## 1. What is concentrated today
 

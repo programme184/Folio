@@ -13,7 +13,35 @@ pub struct Resolved {
     pub(super) authority: Binding,
     pub(super) selection: Option<Selection>,
 }
+/// Key-bearing route identity for in-process indexing. Deliberately neither
+/// Debug nor Serialize: never expose it in logs, public state or cache files.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RouteIdentity(pub(super) Option<[u8; 32]>);
 impl Resolved {
+    pub fn route_identity(&self) -> RouteIdentity {
+        RouteIdentity(self.selection().and_then(Selection::route_identity))
+    }
+    /// Frozen identity aliases for this verified selection. This is not new
+    /// admission authority: a host assigning another chat must revalidate its
+    /// current/archived selection and revocation epoch before sharing an SDK.
+    pub fn aliases(&self) -> Vec<Binding> {
+        let mut aliases = vec![self.authority.clone()];
+        if let Some(selected) = self.selection() {
+            for hash in [Some(selected.fingerprint()), selected.legacy_fingerprint()]
+                .into_iter()
+                .flatten()
+            {
+                for credential in [Some(selected.credential_id().to_owned()), None] {
+                    let alias =
+                        Binding::custom(hash.clone(), credential).expect("verified native alias");
+                    if !aliases.contains(&alias) {
+                        aliases.push(alias);
+                    }
+                }
+            }
+        }
+        aliases
+    }
     pub fn authority(&self) -> &Binding {
         &self.authority
     }
@@ -130,6 +158,55 @@ pub(super) fn resolve(root: &Directory, authority: Binding) -> Result<Resolved> 
     })
 }
 impl Store {
+    /// Key-free persistence port for application ownership coordination. This
+    /// does not resolve credentials or grant admission to a native generation.
+    pub fn persistence_ledger(&self) -> Arc<ForkLedger> {
+        self.ledger.clone()
+    }
+    /// Freeze persistence authority alongside the exact SDK credential
+    /// snapshot. Child bindings use the canonical revision, while source
+    /// validation accepts only aliases verified for this same identity.
+    pub fn runtime_persistence(
+        &self,
+        selected: &Resolved,
+    ) -> Result<Arc<dyn crate::codex::runtime::ForkPersistence>> {
+        let identity = selected.route_identity();
+        let binding = selected
+            .selection()
+            .map(Selection::binding)
+            .unwrap_or_else(Binding::normal);
+        let aliases = selected.aliases();
+        self.admit_generation(selected.authority(), Some(&identity), || {
+            Arc::new(crate::codex::persistence::RuntimePersistence::with_aliases(
+                self.ledger.clone(),
+                binding,
+                aliases,
+            )) as Arc<dyn crate::codex::runtime::ForkPersistence>
+        })
+    }
+    /// Fast host bookkeeping only, under the credential writer/process fence.
+    /// New owners supply the exact started route identity; retained owners
+    /// pass None and do not reopen credentials already revoked by Forget.
+    /// The callback must never await, call this store or perform SDK I/O.
+    pub fn admit_generation<T>(
+        &self,
+        scope: &Binding,
+        identity: Option<&RouteIdentity>,
+        admit: impl FnOnce() -> T,
+    ) -> Result<T> {
+        self.ledger.provider_store(|root| {
+            if let Some(identity) = identity {
+                let selected = resolve(root, scope.clone())?;
+                if &selected.route_identity() != identity {
+                    return Err(Error {
+                        status: 409,
+                        message: "The native generation credentials changed before admission.",
+                    });
+                }
+            }
+            Ok(admit())
+        })
+    }
     pub fn new(ledger: Arc<ForkLedger>) -> Self {
         Self {
             ledger,

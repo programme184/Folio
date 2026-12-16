@@ -1,4 +1,5 @@
 import { composerChatTargets } from '../lib/composer-chat-targets'
+import { useAgentMediaSource } from '../lib/agent-media-source'
 import { confirmAction, hostConfirmation } from '../lib/confirm-action'
 import { composerRuntimeChoices } from '@shared/composer-runtime'
 import { isQueuedTurnStarting } from '@shared/queue'
@@ -3967,10 +3968,17 @@ function BackendMenu({ session: activeSession, running, admitting }: { session: 
   })}<DropdownMenu.Separator className="menu-separator" /><DropdownMenu.Item className="menu-item" onSelect={() => openAIProviderSettings()}><Plus size={15} />{t('connections.addAgent')}</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></Tooltip.Provider>
 }
 
+function AttachmentChip({ sessionId, profileId, profileGeneration, file }: { sessionId: string; profileId: string | null; profileGeneration: number; file: AgentFile }) {
+  useLocale()
+  const image = effectiveFileContentType(file).startsWith('image/')
+  const source = useAgentMediaSource(profileId, profileGeneration, sessionId, image ? file : null)
+  return <div className="attachment-chip">{image ? <img src={source} alt="" /> : <span className="attachment-file-icon" aria-hidden="true"><File size={15} /></span>}<span className="attachment-details"><strong>{file.filename}</strong><small>{formatBytes(file.size)}</small></span><button type="button" aria-label={t("ui.Composer.remove_6f8460e", { "filename": String(file.filename) })} onClick={() => useAppStore.getState().removeUploadForSession(sessionId, file.id)}><X size={13} /></button></div>
+}
+
 function AttachmentShelf({ sessionId, profileId, profileGeneration, files, pending }: { sessionId: string; profileId: string | null; profileGeneration: number; files: AgentFile[]; pending: NativeFileRef[] }) {
   useLocale()
   return <div className="attachment-shelf">
-    {files.map(file => <div className="attachment-chip" key={file.id}>{effectiveFileContentType(file).startsWith('image/') ? <img src={profileId ? window.agentsDock.files.mediaURL(profileId, profileGeneration, sessionId, file.id) : undefined} alt="" /> : <span className="attachment-file-icon" aria-hidden="true"><File size={15} /></span>}<span className="attachment-details"><strong>{file.filename}</strong><small>{formatBytes(file.size)}</small></span><button type="button" aria-label={t("ui.Composer.remove_6f8460e", { "filename": String(file.filename) })} onClick={() => useAppStore.getState().removeUploadForSession(sessionId, file.id)}><X size={13} /></button></div>)}
+    {files.map(file => <AttachmentChip key={file.id} file={file} sessionId={sessionId} profileId={profileId} profileGeneration={profileGeneration} />)}
     {pending.map(file => <div className="attachment-chip pending" role="status" aria-label={t("ui.Composer.uploading_222aa45", { "filename": String(file.name) })} key={file.path}><span className="attachment-file-icon" aria-hidden="true"><File size={15} /></span><span className="attachment-details"><strong>{file.name}</strong><small>{t("ui.Composer.uploading_5ce44dd")}</small></span></div>)}
   </div>
 }

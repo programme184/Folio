@@ -40,6 +40,7 @@ pub struct Idle {
     rollout_root: PathBuf,
     archived_root: PathBuf,
     provider: Option<String>,
+    route_identity: Option<agentsdock_providers::codex::credentials::RouteIdentity>,
     targets: Arc<std::sync::Mutex<BTreeMap<String, targets::StagedRoute>>>,
     target_slots: Arc<tokio::sync::Semaphore>,
     #[cfg(feature = "fixture-tools")]
@@ -48,6 +49,7 @@ pub struct Idle {
 pub struct IdleOperation {
     task: Task<Result<Value>>,
 }
+#[derive(Clone)]
 pub struct RolloutRoots {
     pub sessions: PathBuf,
     pub archived: PathBuf,
@@ -59,6 +61,60 @@ fn defer(reason: &str) -> Value {
 type CandidateHook =
     Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 impl Idle {
+    pub(crate) fn route_identity(
+        &self,
+    ) -> Option<&agentsdock_providers::codex::credentials::RouteIdentity> {
+        self.route_identity.as_ref()
+    }
+    pub(crate) async fn retry_stamp(&self, id: &str) -> Result<Value> {
+        let snapshot = self.registry.snapshot().await?;
+        let ownership = ownership::Ownership::new(&snapshot, &self.backend, &self.runtime);
+        let work = self.runtime.client().workload();
+        let scopes = |items: Vec<agentsdock_providers::codex::Scope>| {
+            items
+                .into_iter()
+                .filter(|scope| ownership.relevant(scope.thread.as_deref(), id))
+                .map(|scope| json!([scope.thread, scope.turn]))
+                .collect::<Vec<_>>()
+        };
+        let local = self.runtime.local_activity();
+        Ok(json!([
+            self.admission.retry_stamp(id),
+            work.closed,
+            scopes(work.requests),
+            scopes(work.server_requests),
+            scopes(work.ambiguous),
+            local.active,
+            local.active_goals
+        ]))
+    }
+    pub(crate) fn scope_matches(&self, scope: &Binding) -> bool {
+        self.aliases.contains(scope)
+    }
+    pub(crate) fn owned_runtime(&self) -> &Runtime {
+        &self.runtime
+    }
+    /// Called only while the host removes this generation from routing. A
+    /// failed fence leaves it registered; existing leases are never evicted.
+    pub(crate) fn retire_if_unused(&self) -> bool {
+        let work = self.runtime.client().workload();
+        let local = self.runtime.local_activity();
+        if !work.requests.is_empty()
+            || !work.server_requests.is_empty()
+            || !work.ambiguous.is_empty()
+            || !local.loaded.is_empty()
+            || !local.active.is_empty()
+            || !local.active_goals.is_empty()
+            || !self
+                .targets
+                .lock()
+                .expect("prepared native targets")
+                .is_empty()
+        {
+            return false;
+        }
+        self.admission.close_if_unused()
+    }
     #[cfg(feature = "fixture-tools")]
     pub fn with_fixture_candidate_hook(mut self, hook: CandidateHook) -> Self {
         self.candidate_hook = Some(hook);
@@ -94,21 +150,23 @@ impl Idle {
             .map_err(|_| error(503, "native generation preparation stopped"))?
             .map_err(|e| error(e.status, e.message))?;
         let scope = selected.authority().clone();
-        let mut aliases = vec![scope.clone()];
-        if let Some(selection) = selected.selection() {
-            aliases.push(selection.binding());
-            if let Some(hash) = selection.legacy_fingerprint() {
-                aliases.push(
-                    Binding::custom(hash, Some(selection.credential_id().to_owned()))
-                        .map_err(|_| error(503, "native generation alias is invalid"))?,
-                );
-            }
-        }
+        let route_identity = selected.route_identity();
+        let aliases = selected.aliases();
+        let persistence_store = store.clone();
+        let (selected, persistence) = tokio::task::spawn_blocking(move || {
+            persistence_store
+                .runtime_persistence(&selected)
+                .map(|persistence| (selected, persistence))
+        })
+        .await
+        .map_err(|_| error(503, "native persistence preparation stopped"))?
+        .map_err(|e| error(e.status, e.message))?;
         let runtime = Runtime::attach(
             Client::start(selected.configure(config))
                 .await
                 .map_err(|_| error(503, "native generation did not initialize"))?,
             Options {
+                fork_persistence: Some(persistence),
                 protected_environment_keys:
                     agentsdock_providers::codex::credentials::PROTECTED_ENVIRONMENT_KEYS
                         .iter()
@@ -129,6 +187,7 @@ impl Idle {
         ) {
             Ok(mut service) => {
                 service.aliases = aliases;
+                service.route_identity = Some(route_identity);
                 Ok(service)
             }
             Err(error) => {
@@ -167,6 +226,7 @@ impl Idle {
             rollout_root: roots.sessions,
             archived_root: roots.archived,
             provider: None,
+            route_identity: None,
             targets: Arc::new(std::sync::Mutex::new(BTreeMap::new())),
             target_slots: Arc::new(tokio::sync::Semaphore::new(limit)),
             #[cfg(feature = "fixture-tools")]

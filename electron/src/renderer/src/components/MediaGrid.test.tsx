@@ -21,6 +21,29 @@ describe('MediaPreviewDialog', () => {
   beforeEach(() => useAppStore.setState({ activeProfileId: 'profile-a' }))
   afterEach(() => { cleanup(); resetTransientCloseStackForTests() })
 
+  it('updates the player when the IDE transport supplies media bytes', () => {
+    let source: string | undefined
+    let changed: (() => void) | undefined
+    const release = vi.fn()
+    const subscribeMediaURL = vi.fn((_profile, _generation, _session, _file, listener: () => void) => {
+      changed = listener
+      return release
+    })
+    Object.defineProperty(window, 'agentsDock', {
+      configurable: true,
+      value: { files: { mediaURL: () => source, subscribeMediaURL } } as unknown as AgentsDockAPI
+    })
+    const file: AgentFile = { id: 'artifact-video', filename: 'result.mp4', content_type: 'video/mp4' }
+    const view = render(<MediaPreviewDialog sessionId="chat-1" file={file} onClose={vi.fn()} />)
+    const player = document.querySelector('.media-dialog video')!
+    expect(player).not.toHaveAttribute('src')
+    expect(subscribeMediaURL).toHaveBeenCalledWith('profile-a', 0, 'chat-1', file, expect.any(Function))
+    act(() => { source = 'blob:ide-compatible-video'; changed?.() })
+    expect(player).toHaveAttribute('src', 'blob:ide-compatible-video')
+    view.unmount()
+    expect(release).toHaveBeenCalledOnce()
+  })
+
   it('shows a decode error for malformed TIFFs while keeping original download and retry on reopening', async () => {
     const save = vi.fn().mockResolvedValue(null)
     Object.defineProperty(window, 'agentsDock', {

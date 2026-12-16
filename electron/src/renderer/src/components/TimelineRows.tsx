@@ -720,7 +720,7 @@ function RunActivityHeader({ item, events, open, detailsId, onToggle, nativeCode
   const duration = activityDuration(item, events, now)
   const compacting = live && item.lifecycle?.some(marker => marker.event.type === 'codex_compaction_started')
   const title = item.continues ? t('timeline.activity.progress') : stopped
-    ? t('timeline.activity.stoppedAfter', { duration })
+    ? item.interruptedByServer ? t('timeline.activity.interruptedByServer') : t('timeline.activity.stoppedAfter', { duration })
     : live
       ? compacting ? t('timeline.ui.compactingContext') : t('timeline.activity.workingFor', { duration })
       : t('timeline.activity.workedFor', { duration })

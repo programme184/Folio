@@ -420,6 +420,7 @@
   "timeline.activity.ranCommands": "Ran commands",
   "timeline.activity.progress": "Progress",
   "timeline.activity.stoppedAfter": "You stopped after {duration}",
+  "timeline.activity.interruptedByServer": "Interrupted by server shutdown",
   "timeline.activity.supportingActivity": "Supporting activity",
   "timeline.activity.workedFor": "Worked for {duration}",
   "timeline.activity.workingFor": "Working for {duration}",

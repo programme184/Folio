@@ -1,5 +1,189 @@
 # Rust server migration workspace
 
+For isolated integration, `AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND=1` enables
+`POST /api/sessions/{id}/turns` on a server with `--codex-bin` and
+`--codex-home`. It accepts ordinary text and a client request ID in newly
+created read-only Codex chats with approval policy `never` and jobs access
+`blocked`. It uses the saved model/effort and commits the receipt before
+reporting acceptance. Ordinary text submitted while a turn is active is
+persisted in the chat's queue. Unsupported request features are rejected.
+This slice also streams committed provider events on the authenticated session
+WebSocket and catches up by sequence after a disconnect or server restart.
+The initial native history reader has a 16 MiB journal ceiling and a
+10,000-event catch-up ceiling. List and detail serve these runtime chats,
+with turn-based semantic paging for the supported timeline. Public Stop
+targets only the owned native run and reports a pending stop until it settles.
+The native queue supports FIFO promotion, revision-checked prompt edits,
+adjacent moves, cancellation and Run Now. Busy Run Now waits for the exact
+current turn to settle before starting the selected queued message. An explicit
+Stop leaves the pending queue paused across restart. Startup retires a verified
+orphaned application turn as interrupted and resumes pending messages in order.
+It retains the committed history and does not dispatch the interrupted prompt
+again. Runtime read cursors are
+validated against the committed journal, and the latest agent cursor is
+saved after a turn settles.
+
+For an isolated desktop connection, also set
+`AGENTSDOCK_NATIVE_DESKTOP_PREVIEW=1`. The server must bind to loopback,
+enable the native text send option above, and use a registry containing only
+native preview Codex chats. This mode exposes the scoped text, timeline,
+read, Stop and queue workflow to the desktop. The general AgentsServer
+contract is still reported as incomplete (`client_api_ready: false`); the
+default native listener continues to return 503 at public health. No production
+cutover is implied by this preview.
+
+On Unix, authenticated `GET /api/working-directories/complete` now supplies
+server-local directory completions. Scans are shallow, bounded in size and
+concurrency, and return directories only. Remote-host completion remains
+part of the workspace migration.
+
+The loopback desktop preview exposes `workspace_files` for the selected chat's
+working directory. Folio and Code OSS can list and search entries, open UTF-8
+text, and save existing files with an expected content revision. Workspace
+lookups use directory handles and reject symlink traversal. The capability is
+limited to the chat root. Absolute paths outside that root, SSH filesystems,
+binary previews, creation, rename and removal use separate contracts.
+
+Authenticated `POST /api/sessions` now creates unbound default-connection chats
+for all five backends. `PATCH /api/sessions/{id}` applies ordinary settings
+through native domain rules and transactions. Backend changes reset inherited
+model/effort and publish their application event.
+The ordinary `/read`, `/unread` and `/order` routes persist native metadata and
+return public projections; runtime-bound chats still need their actual owners.
+The native application workflow validates request types, permissions and cwd,
+generates random IDs and UTC timestamps, prepares a record under the registry's
+exclusive mutation barrier, synchronizes the application journal, then publishes
+the record through the durable registry transaction. The response uses the
+public session projection. List (full/summary) and detail recheck event evidence
+and can read the newly committed chat immediately and after restart.
+`sessions/application_events` records a private decision intent before journal
+publication. Registry recovery resolves its own transaction first; application
+event recovery then rolls back an uncommitted journal or retains/finishes a
+committed journal before any manager or request is admitted. The maintained
+Python source refuses this intent. Conflicting bytes fail closed. These bounded
+application journals are not the provider-streaming append service. Admitted
+workflows survive HTTP caller cancellation through the registry's ownership.
+
+`GET /api/sessions/{id}/events` now upgrades to an authenticated WebSocket for
+these unbound chats, with desktop token subprotocol and legacy auth, bounded
+subscriptions, catch-up before live delivery, deduplication, opt-in liveness
+and restart close. The subscriber is captured before the snapshot to avoid
+missing racing publications. Lag/gaps close for reconnect instead of advancing
+a cursor. Initial event session snapshots use the public projection whitelist.
+
+The strict native `/api/admin/codex/provider` routes now coordinate status,
+save/reset, credential-only checks, model discovery and actual isolated native
+compatibility probes. Custom Codex placeholders capture immutable revisions and
+project their actual pending/disconnected catalogs. Requests retain owned checks,
+settings commits and probe cleanup after waiter loss. A real CLI/loopback-model
+HTTP journey exercises tool round trips and continuation, not live-model parity.
+
+`chat/writer` and `chat/delivery` now provide a separate bounded append channel
+for native provider events, with a pinned/exclusively locked journal, fsync
+before broadcast, waiter-loss ownership, explicit lag and joined shutdown.
+Real-process SIGKILL and file-size-limit checks cover durable restart and partial
+write recovery. These ports are not yet assembled into public turn execution or
+provider WebSocket projection; see [chat package documentation](crates/chat/README.md).
+
+Native send receipt storage/coalescing now has compatible private records,
+opaque journal-publication evidence and bounded restart recovery. Real-process
+checks retain accepted sends after SIGKILL without repeating their admission
+callback. The Codex source run now composes durable started evidence, independent
+acceptance and actual terminal publication with that coordinator; an actual
+isolated CLI/model-peer journey reuses the receipt after restart without model
+dispatch. These ports are not yet wired to public turn/queue execution;
+see [send acceptance contracts](crates/execution/src/receipts/README.md).
+
+Provider imports, other providers' custom connections, runtime-bound chats, task execution and
+subagent admission remain unavailable. Real process HTTP/WebSocket checks cover
+creation, settings, backend changes, storage failure, retry, killed owners,
+recovery, liveness and shutdown. Actual isolated Electron connection currently
+shows the native readiness error. Successful desktop/live-provider acceptance
+remains pending and the health gate stays closed.
+
+The independent listener serves session detail for supported unbound
+placeholders with absent or verified application journals. Creation and
+backend-change events support sequence windows, visible and compact filtering,
+and semantic counts and older-page cursors. Runtime-bound chats and journals
+without application provenance still fail closed. Public health remains
+unavailable to desktop clients pending the complete contract.
+
+The `chat` crate now has a native forward event catch-up reader and shared
+client egress policy. It pages to a fixed sequence boundary and binds byte
+continuations to a file generation and the scanned sequence; replacement,
+shrinkage or an older-sequence retry restarts from sequence. The policy filters
+internal cross-chat rows, rejects foreign or unproven file records, removes
+durable authority/request fields, normalizes job prompts and bounds output.
+Provider-history source proof, non-string output rendering and fork-internal
+run evidence remain mandatory host ports. The caller must finish sending a
+page before advancing its cursor. The reader is not yet wired to a public
+event WebSocket; native provider-history proof, delivery-lock registration,
+live broadcasts and the health/session contracts remain pending.
+
+`AGENTSDOCK_RUST_EVENT_CATCHUP=1` lets the maintained Python host use this
+reader for event WebSocket history catch-up. The host keeps its existing
+visibility and redaction projection, sparse sequence index, delivery lock and
+live subscription. An indexed byte offset is rechecked against the file
+generation in Rust before use. This is an opt-in host bridge, not an
+independent Rust WebSocket endpoint.
+
+The same crate now owns full-scan REST event page counts for session detail:
+head/tail windows, `after`/`before`, latest persisted sequence, selected count
+and omitted-before/after counts. `read_client_page` composes that reader with
+the mandatory egress policy for ordinary, visible and compact timelines.
+Native provider-history proof and the session application response still need
+to be supplied before this can serve `/api/sessions/{id}`.
+
+For isolated compatibility checks, `AGENTSDOCK_RUST_EVENT_PAGE=1` makes the
+maintained Python host use the Rust scanner/counting loop for ordinary and
+visible REST pages. Its callback still applies the existing Python source
+proof, provider-history repair and egress projection. The current Electron
+client normally requests semantic timeline pages, which use a separate index
+path and do not exercise this opt-in page reader. This bridge is not a native
+public route or evidence of standalone desktop readiness.
+
+`AGENTSDOCK_RUST_SEMANTIC_FRAMING=1` separately moves complete JSONL line
+framing for the semantic index into the Rust bridge. It duplicates the
+already-open file descriptor, preserving the index's file generation, offset
+and incomplete-tail rule. The selected-event pass uses the same native reader
+and permits a final row without a newline, matching its prior behavior. The
+semantic landmark state machine, provider
+history/source proof and page selection remain in the maintained host. This
+flag can be exercised by the current desktop's normal chat-open path.
+
+The independent `agentsd` can construct the native Codex manager after startup
+recovery with explicit `--codex-bin` and `--codex-home` absolute paths. It holds
+the manager through service lifetime and joins its cleanup before closing the
+session registry. The authenticated internal
+`POST /internal/native/v1/codex/sessions/{id}/lease-check` route exercises
+persisted chat selection, SDK startup and a native `config/read` request under
+a manager-owned lease. It returns only the process generation and chat ID; the
+SDK config is not returned. It does not create a thread or a turn. Public client routes still
+need task adapters, event projection and the complete session contract;
+`client_api_ready` remains false.
+
+The ordinary client realm now has its own Rust HTTP middleware, separate from
+strict native control authorization. `GET /api/health` authenticates with the
+legacy ordinary token sources but returns HTTP 503, `ok:false` and
+`client_api_ready:false` until the session, event and task APIs are actually
+usable. The desktop therefore does not bind an incomplete service as ready.
+
+The ordinary authenticated `GET /api/sessions` returns the exact empty list
+for an empty native registry. For `summary=true`, it also projects strictly
+unbound default Codex placeholders using proven static facts. At startup the
+service verifies that each admitted event journal is absent or contains exactly
+one `session_created` record for that chat, using descriptor-rooted private
+reads; malformed, foreign and later records fail closed. The wire shape is
+checked against the maintained Python host. If any record
+needs live facts, the whole request returns 503 instead of a partial list.
+Detail mode also returns 503 for nonempty state. Raw registry rows are never
+returned. This route does not make the client API ready; the health gate
+remains 503.
+
+The strict native admin realm now also serves legacy GET and PUT
+`/api/admin/codex/goals`. Server-wide disable remains retired. The complete
+client API and app acceptance are pending.
+
 ## Current module boundaries
 
 | Crate | Responsibility | Runtime dependency |
@@ -11,7 +195,7 @@
 | `storage` | Snapshots, rollback-capable batches and descriptor-rooted private metadata | Rust/Unix libc |
 | `lifecycle` | Process-lifetime state lease and legacy flock interoperability | Rust/Unix libc |
 | `journal_scan` | Bounded record parsing/projection, metadata and receipt hashing | Rust/Serde; runtime I/O and budget ports |
-| `chat` | Unbounded decimal cursors and journal crash-tail recovery | Rust, scanner and decoder policy ports |
+| `chat` | Unbounded decimal cursors, journal crash-tail recovery and generation-bound event catch-up pages | Rust, scanner and projection policy ports |
 | `unread_projection` | Live and recovered unread provenance | Python dict/callback adapter remains |
 | `sessions` | Session domain, creation/restart rules and durable registry | Rust/Tokio; host observations supplied as data |
 | `cross_chat` | Envelope/exchange ledger, additive migration, transaction ownership and recovery metadata | Rust/Rusqlite |
@@ -26,8 +210,20 @@ separate libraries. `identity`, `storage`, `lifecycle`, `journal_scan` and
 `chat` build without an embedded Python interpreter. The `agentsd` binary starts without spawning or
 embedding Python. It currently exposes authenticated native status, not the
 legacy client API. Its status and listening event explicitly report
-`client_api_ready: false`; it does not implement `/api/health` or claim that
-clients can cut over yet.
+`client_api_ready: false`; the public health gate reports unavailable and does
+not claim that clients can cut over yet.
+
+`identity::ordinary_request_authorized` now carries the legacy ordinary client
+Bearer/header/URL token policy separately from strict native control auth. Its
+Python bridge is a differential test port; the Rust public HTTP realm now has
+ordinary-auth middleware, while complete feature handlers remain necessary
+before client cutover.
+
+The identity crate also implements the desktop's base64url WebSocket token
+subprotocol and fixed non-secret protocol selection. The maintained host can
+opt into this native socket policy with `AGENTSDOCK_RUST_IDENTITY=1`; it passes
+the real ASGI headers and offered protocols through the bridge. The independent
+Rust listener does not yet register the public event socket.
 
 `AGENTSDOCK_RUST_IDENTITY=1` enables the native authentication policy in the
 existing server. Ordinary token matching and strict privileged header handling

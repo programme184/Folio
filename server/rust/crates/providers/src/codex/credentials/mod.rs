@@ -11,6 +11,7 @@ pub(crate) use change::NAME as CHANGE_NAME;
 pub use change::{ChangeState, PendingChange};
 mod endpoint;
 mod input;
+mod public;
 pub(crate) mod transaction;
 mod writing;
 pub use input::NewSelection;
@@ -20,7 +21,7 @@ mod store;
 pub use configuration::PROTECTED_ENVIRONMENT_KEYS;
 pub use selection::Selection;
 use std::fmt;
-pub use store::{Resolved, Store};
+pub use store::{Resolved, RouteIdentity, Store};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Error {
     pub status: u16,

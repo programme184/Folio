@@ -6,3 +6,4 @@ license.workspace = true
 
 [dependencies]
 subtle = "=2.6.1"
+base64 = "=0.22.1"

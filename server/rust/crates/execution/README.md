@@ -1,5 +1,38 @@
 # Native execution application services
 
+`codex/runs` now owns single-turn stream consumption inside the production
+manager callback, concurrently with native acceptance and guarded Stop. Its
+shutdown watchdog joins journal cleanup without relying on an interrupt ACK.
+The manager fixture uses this source port; public send/run assembly and live
+desktop parity remain pending. Its accepted path now connects the source run
+to receipt evidence before native turn input, and commits an actual terminal's
+lifecycle afterward. See [run ownership contracts](src/codex/runs/README.md).
+
+Production initial and adopted replacement generations now attach the native
+fork persistence adapter. The exact started credential identity is revalidated
+on a blocking worker before attachment. Its frozen aliases validate legacy and
+canonical sources sharing that generation; children receive a canonical pinned
+revision before their SDK receipt is offered. Pending children remain fenced
+until application adoption. Adapter setup failure joins replacement SDK close.
+This completes generation-to-ledger wiring, not the public fork application
+policy, child-manager adoption or turn/event APIs. Real CLI switch journeys in
+both directions now exercise a durable fork through the replacement runtime.
+
+`codex/connections` now owns whole custom connection requests. Selection/facts,
+inventory/check orchestration and isolated probe resources are separate modules.
+The API supplies authorization and bounded JSON; settings pointer/session changes
+still go through the existing recoverable `Settings` coordinator. Opaque actual
+credential evidence is required for a verified save. A configured manager receives
+pending intent scheduling inside the owned callback, after its durable changes.
+Request work and cleanup survive waiter loss and join service shutdown.
+
+Read-only placeholder projections validate immutable credential revisions and
+never acquire an SDK lease or discover models. Historical public snapshots use
+a nested whitelist. Real HTTP exercises credential replacement after caller
+disconnect and actual CLI compatibility checks against deterministic model peers.
+These routes do not supply public turn admission, other providers or live-model
+and desktop parity; the independent listener's readiness stays false.
+
 Application orchestration lives here, above session domain/storage and provider
 transport/runtime. It never imports Python. The full execution admission API,
 event publication, credential selection and per-provider lifecycle are still
@@ -36,8 +69,22 @@ Capability persistence now has native key/revision-scoped private ports; their
 application catalog/discovery/picker assembly remains pending. Native HTTP
 credentials-only evidence can now drive `credential_checked_change`, bound to
 the exact Responses/bearer endpoint and key independently of model/tool evidence.
-SDK idle reconfiguration, shared-manager alias
-admission and full provider/API assembly remain migration gates.
+The host task/route adapters, native login/binary reload and full provider/API
+assembly remain migration gates; internal idle/registry services are described below.
+
+The provider-independent `receipts` coordinator now coalesces accepted send
+callbacks across waiter loss, with compatible private records, opaque native
+publication evidence and bounded restart recovery. Its lifecycle gates and
+joined shutdown are application ports; public turn/queue assembly remains
+pending. See [send acceptance contracts](src/receipts/README.md).
+
+`codex/output` now supplies a Codex-specific native output projector and ordered
+journal publication port. It preserves independently exposed thinking channels,
+live anchors, native message phases and structured tool lifecycles. Its actual
+isolated SDK/loopback journey stores a native answer unchanged through the
+production manager lease and real journal. This is not public turn admission,
+desktop/live-model or Claude acceptance. See [output contracts and remaining
+assembly](src/codex/output/README.md).
 
 `codex/handoff` now separates coordination, publication and startup recovery.
 `Handoff::commit_released` is an internal port after the caller holds lifecycle
@@ -180,9 +227,9 @@ The transport now exposes secret-free pending/inbound/ambiguous scopes and an
 activity watch. A delivered request whose waiter vanished remains ambiguous until
 its actual response or generation closure; it consumes bounded pending capacity.
 Queued/denied unsent work does not create that evidence. Lease completion and
-native activity provide event wakeups without a polling timer. The host's manager
-registry, automatic event-driven retry/drain and all route/task adapters still
-require assembly; exposing watch receivers alone does not complete that work.
+native activity provide event wakeups without a polling timer. The internal manager registry below now consumes these wakeups. Task/control
+adapters and public event/API assembly still require migration; exposing watch
+receivers alone did not complete that work.
 
 Actual isolated Codex 0.177.1 journeys use the production generation factory,
 real SDK/native goal and terminal checks, Rust writer recovery and binding commit,
@@ -228,6 +275,74 @@ bytes stay unchanged while an old-generation unrelated turn completes. Scenarios
 exercise cancellation after candidate startup, changed pending/credential,
 foreign definitions, rejected explicit-ID overrides and cold reconstruction
 following explicit joined candidate retirement. These are SDK/application-service
-checks, not public app/UI or live-model acceptance. Full manager routing,
-event-driven drain, route/task adapters, other providers/features, signed upgrades
-and whole-service performance remain active migration work.
+checks, not public app/UI or live-model acceptance. Host authentication/binary reload, complete route/task adapters, other providers/
+features, signed upgrades and whole-service performance remain active migration
+work. The internal registry/drain now lives in the manager below.
+
+
+`codex/manager` owns generation registration, creation coalescing, durable-root
+indexing, lifecycle gates, task leases, handoff/adoption, event-driven drain and
+shutdown in separate modules. It indexes exact endpoint/key/model/revision with
+an opaque, non-Debug/non-serializable identity; a matching credential revision
+alone cannot reuse an SDK whose actual credentials differ. New chat assignment
+revalidates revocation before using the cache and again atomically at assignment.
+The SDK startup snapshot must match that exact cache identity. Already-owned tasks retain
+their immutable generation after Forget. Verified canonical/legacy and unpinned
+binding aliases share a generation only after private-store resolution.
+
+The manager checks native root aliases through an off-thread index cached by
+registry revision; another committed chat cannot acquire the same native root.
+Per-chat lifecycle gates serialize manager selection and handoff, without holding
+the manager map over native I/O. Startup is bounded/coalesced and host-owned after
+caller loss. Leases cover the select-before-RPC gap. Creation acknowledgement
+requires the exact registered generation, a loaded native thread and its already
+durable binding; it cannot acknowledge an arbitrary identity replacement.
+This retained-owner acknowledgement reads binding authority without reopening
+secrets. Forget between SDK creation and durable application adoption therefore
+does not reject already-admitted work; another owner still needs fresh credential
+admission. A real isolated CLI/loopback-model race exercises this distinction.
+
+`start_with_thread` now composes durable first-thread preparation with the whole
+leased task callback. Per-chat gates serialize creation, without holding the
+registry mutation barrier over SDK I/O. A durable pre-request fence prevents
+replay after unknown delivery or process loss. Definite rejection clears it;
+unknown outcomes still require explicit recovery. Successful creation publishes
+the generation's canonical binding/recovery reference, commits session identity
+and backend lock, resolves adoption and acknowledges the manager owner before
+calling the adapter. Independent metadata/pending choices survive the commit;
+changed policy/identity fails closed. Shutdown joins already-admitted creation
+and publication even after waiter loss. A real isolated CLI/loopback journey
+completes a turn and resumes the same identity after restart. Public turn
+authorization, provider timeline publication and desktop acceptance remain
+pending; the callback must implement the full native turn/control/event lifetime.
+
+A coalesced pending queue listens to native activity and borrower settlement,
+not a retry timer. Managed-state/work fingerprints suppress metadata-error
+feedback; monotonic intent identities prevent an older attempt from settling a
+newer accepted save. The host must schedule after durable pending/goal/session
+changes. Applied handoff adopts its candidate into routing while unrelated chats
+continue on the old SDK. New normal chats can still share that original normal
+generation. Unused eviction fences admission before joined close. Accepted
+retirement remains manager-owned after waiter loss, attempts all selected closes
+and is joined by shutdown. Shutdown fences
+all clones immediately and retains an owned cleanup worker when waiters vanish.
+
+The marked driver and seventeen focused manager lifecycle cases cross real stdio,
+private storage and process boundaries. Actual native 0.177.1
+journeys exercise both routing directions through this manager, shared original
+SDK, borrower-triggered automatic handoff, native message/tool/goal/history
+retention, unchanged normal auth/config, unrelated busy completion and revoked
+key denial to new owners. Model peers/credentials are synthetic.
+
+This remains an internal service, with trusted task adapters responsible for
+retaining each lease through native turns/callback/control lifetimes. The
+`start_owned` port now admits a whole callback only after acquiring its lease;
+the manager retains and joins the callback after waiter loss, including during
+shutdown. An adapter must put the complete turn/event/control lifetime inside
+that callback before exposing it to public routes. Complete
+adapter mapping (including durable child-session adoption), UI events/authorization, login/binary reload, host-crash
+supervision and legacy normal threads without an explicit private binding remain
+unaccepted. SDK route/version/content limitations from the bridge still apply;
+background-terminal-only external changes without a managed lease need their own
+verified wakeup path. Public app/online provider acceptance, other providers,
+full-service performance and signed upgrade/rollback are still required.

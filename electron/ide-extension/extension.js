@@ -367,7 +367,7 @@ class AgentView {
         if ((message?.kind === 'media.read' || message?.kind === 'media.save') && typeof message.fileId === 'string' && typeof message.requestId === 'string') {
           const sessionId = this.session.id
           try {
-            const result = await this.bridge.request(message.kind, { fileId: message.fileId, offset: message.offset })
+            const result = await this.bridge.request(message.kind, { fileId: message.fileId, offset: message.offset, sessionId })
             if (this.session.id === sessionId) view.webview.postMessage({ kind: 'media.response', requestId: message.requestId, sessionId, result })
           } catch (error) {
             if (this.session.id === sessionId) view.webview.postMessage({ kind: 'media.response', requestId: message.requestId, sessionId, error: String(error) })

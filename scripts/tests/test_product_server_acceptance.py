@@ -1152,7 +1152,10 @@ class NativeServerAcceptanceUnitTests(unittest.TestCase):
         home, work, bundle = root / "account", root / "agentsdock-acceptance-fixture", root / "bundle"
         home.mkdir(mode=0o700)
         work.mkdir(mode=0o700)
-        installer = (Path(MOD.__file__).resolve().parents[1] / "server/install.sh").read_bytes()
+        installer_path = (Path(__file__).resolve().parent / "fixtures/install-1.0.12-beta.3.sh"
+                          if version in {"1.0.12-beta.3", "1.0.12-beta.5"}
+                          else Path(MOD.__file__).resolve().parents[1] / "server/install.sh")
+        installer = installer_path.read_bytes()
         receipt = {"sourceSha": "a" * 40, "version": version, "track": "beta" if "-beta." in version else "stable"}
         # Package real audited installer bytes but NEVER execute the installer.
         for distribution, manifest, archive_name, member_name in (
@@ -1368,8 +1371,11 @@ class NativeServerAcceptanceUnitTests(unittest.TestCase):
                     with patch.object(MOD, pin_name, "0" * 64), self.assertRaises(RuntimeError):
                         MOD.root_normalization_contract(args.bundle, receipt)
                 elif change == "canonical-source":
-                    with patch.object(MOD, "ROOT", args.work), self.assertRaises(OSError):
-                        MOD.root_normalization_contract(args.bundle, receipt)
+                    # Historical signed installers remain valid after the
+                    # current checkout's installer advances.
+                    with patch.object(MOD, "ROOT", args.work):
+                        self.assertEqual(MOD.root_normalization_contract(args.bundle, receipt),
+                                         MOD.BETA1123_ROOT_NORMALIZING_INSTALLER_SHA256)
                 elif change:
                     with self.assertRaises(RuntimeError): MOD.root_normalization_contract(args.bundle, receipt)
                 else:
@@ -1404,7 +1410,8 @@ class NativeServerAcceptanceUnitTests(unittest.TestCase):
         self.assertEqual(MOD.BETA11112_ROOT_NORMALIZING_INSTALLER_SHA256, "1438e59d5f92be58520d08459ca33890a2309534ee9a028eca887a9f873d4364")
         self.assertEqual(MOD.BETA1121_ROOT_NORMALIZING_INSTALLER_SHA256, "958d54c6a862a5449f7ee3db13f2fd908324a07abc5fe13ce140c1f34049c91b")
         self.assertEqual(MOD.BETA1122_ROOT_NORMALIZING_INSTALLER_SHA256, "3ad26a902209ffb2bf0916b6127b4d42ee2a23f003e85d1524f2ea64c3e843ef")
-        self.assertEqual(MOD.BETA1123_ROOT_NORMALIZING_INSTALLER_SHA256, MOD.sha((MOD.ROOT / "server/install.sh").read_bytes()))
+        self.assertEqual(MOD.BETA1123_ROOT_NORMALIZING_INSTALLER_SHA256,
+                         MOD.sha((Path(__file__).resolve().parent / "fixtures/install-1.0.12-beta.3.sh").read_bytes()))
         self.assertEqual(MOD.BETA1125_ROOT_NORMALIZING_INSTALLER_SHA256, MOD.BETA1123_ROOT_NORMALIZING_INSTALLER_SHA256)
         # Current installer bytes must not be relabelled as an earlier release
         # or an unreviewed future beta. Their frozen branches retain old pins.

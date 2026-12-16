@@ -9,10 +9,26 @@ use std::sync::Arc;
 pub struct RuntimePersistence {
     ledger: Arc<ForkLedger>,
     binding: Binding,
+    aliases: Vec<Binding>,
 }
 impl RuntimePersistence {
     pub fn new(ledger: Arc<ForkLedger>, binding: Binding) -> Self {
-        Self { ledger, binding }
+        Self {
+            ledger,
+            aliases: vec![binding.clone()],
+            binding,
+        }
+    }
+    pub(crate) fn with_aliases(
+        ledger: Arc<ForkLedger>,
+        binding: Binding,
+        aliases: Vec<Binding>,
+    ) -> Self {
+        Self {
+            ledger,
+            binding,
+            aliases,
+        }
     }
 }
 fn error(_: std::io::Error) -> Error {
@@ -24,11 +40,16 @@ fn error(_: std::io::Error) -> Error {
 impl ForkPersistence for RuntimePersistence {
     fn validate_source<'a>(&'a self, thread: &'a str) -> Effect<'a, Result<(), Error>> {
         let ledger = self.ledger.clone();
-        let binding = self.binding.clone();
+        let aliases = self.aliases.clone();
         let thread = thread.to_owned();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || {
-                ledger.validate_source(&thread, &binding).map_err(error)
+                // Aliases were frozen from one verified credential identity
+                // before SDK startup. Never reopen revoked secrets for work
+                // that already owns this immutable generation.
+                ledger
+                    .validate_source_aliases(&thread, &aliases)
+                    .map_err(error)
             })
             .await
             .map_err(|_| {

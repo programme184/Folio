@@ -31,7 +31,9 @@ def stage_package(root: Path, destination: Path) -> tuple[str, set[str]]:
     metadata.pop("private")
     legal_root = legal_document_root(root)
     destination.mkdir(parents=True, exist_ok=False)
-    (destination / "package.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    staged_metadata = destination / "package.json"
+    staged_metadata.write_text(json.dumps(metadata, indent=2) + "\n")
+    staged_metadata.chmod(0o644)
     copy_regular(source / "cli.cjs", destination / "cli.cjs", executable=True)
     for name in ("pair.cjs", "qr-renderer.cjs", "QR-NOTICES.txt"):
         copy_regular(source / name, destination / name)

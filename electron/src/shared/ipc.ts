@@ -577,6 +577,7 @@ export interface AgentsDockAPI {
     reveal(sessionId: string, file: AgentFile): Promise<void>
     beginDrag(sessionId: string, file: AgentFile): Promise<boolean>
     mediaURL(profileId: string, profileGeneration: number, sessionId: string, fileId: string): string
+    subscribeMediaURL?(profileId: string, profileGeneration: number, sessionId: string, file: AgentFile, listener: () => void): () => void
     previewBytes(sessionId: string, fileId: string): Promise<Uint8Array>
   }
   papers?: {

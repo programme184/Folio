@@ -40,6 +40,9 @@ pub struct RouteEvidence {
     provider: String,
 }
 impl RouteEvidence {
+    pub fn route_identity(&self) -> super::RouteIdentity {
+        super::RouteIdentity(self.identity)
+    }
     pub fn authority(&self) -> &Binding {
         &self.authority
     }
@@ -131,6 +134,9 @@ impl super::Store {
     /// Admission after publication requires the committed thread binding, not
     /// merely a still-valid credential. Read both under one directory guard.
     pub fn validate_bound_route(&self, evidence: &RouteEvidence) -> Result<()> {
+        self.resolve_bound_route(evidence).map(|_| ())
+    }
+    pub fn resolve_bound_route(&self, evidence: &RouteEvidence) -> Result<Resolved> {
         let thread = evidence.thread().ok_or(super::unavailable())?;
         self.ledger.provider_store(|root| {
             let value = super::store::read(root, &crate::codex::persistence::binding_name(thread))?
@@ -143,7 +149,7 @@ impl super::Store {
                     message: "The prepared native route does not own the committed thread binding.",
                 });
             }
-            Ok(())
+            Ok(selected)
         })
     }
     pub fn validate_route(&self, evidence: &RouteEvidence) -> Result<()> {

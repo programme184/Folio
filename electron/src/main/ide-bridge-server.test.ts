@@ -20,6 +20,7 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     teamHubServerScope: () => ({ profileId: 'test', profileGeneration: 1 }),
     matchesProfileScope: () => true, observeIdeEvents: () => () => {},
     listSessions: async () => [session], ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
+    ideRendererContext: () => ({}),
     absoluteWorkspaceEntries: vi.fn(async () => ({ entries: [], has_more: false })),
     ideWorkspaceImageBytes: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
     openIdeTerminal: vi.fn(() => ({ close() {} })),
@@ -124,16 +125,21 @@ it('keeps an opened IDE socket attached to its own service when the desktop swit
   const directory = await mkdtemp(join(tmpdir(), 'folio-ide-profile-'))
   vi.mocked(app.getPath).mockReturnValue(directory)
   const session: Session = { id: 'chat-a', title: 'A', backend: 'codex', cwd: '/project' }
+  const scope = { profileId: 'a', profileGeneration: 1, serverIdentity: 'bound-server' }
+  const readSyncedSideChat = vi.fn().mockResolvedValue({ session_id: session.id })
+  const workspaceEntries = vi.fn().mockResolvedValue({ root: '/project', entries: [], has_more: false })
   let desktopProfile = 'a'
   let observer: ((name: string, payload: object) => void) | undefined
   const ideService = {
-    teamHubServerScope: () => ({ profileId: 'a', profileGeneration: 1 }),
+    teamHubServerScope: () => scope,
     matchesProfileScope: () => true,
     observeIdeEvents: (listener: (name: string, payload: object) => void) => { observer = listener; return () => { observer = undefined } },
     scopedPreference: () => ({}),
     listSessions: async () => [session],
     ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
-    ideRendererContext: () => ({})
+    ideRendererContext: () => ({ health: { capabilities: { workspace_files: { relative_paths_only: true } } } }),
+    readSyncedSideChat,
+    workspaceEntries
   }
   const { startIdeBridge } = await import('./ide-bridge-server')
   const bridge = await startIdeBridge(ideService as never, session)
@@ -148,9 +154,9 @@ it('keeps an opened IDE socket attached to its own service when the desktop swit
     }
   })
   let serial = 0
-  const request = (op: string, secret?: string) => new Promise<any>(resolve => {
+  const request = (op: string, secret?: string, data?: object) => new Promise<any>(resolve => {
     const id = ++serial; responses.set(id, resolve)
-    socket.write(JSON.stringify({ id, op, secret }) + '\n')
+    socket.write(JSON.stringify({ id, op, secret, data }) + '\n')
   })
   try {
     expect((await request('hello', bridge.secret)).ok).toBe(true)
@@ -159,6 +165,11 @@ it('keeps an opened IDE socket attached to its own service when the desktop swit
     observer?.('server:profiles', {})
     expect(desktopProfile).toBe('b')
     expect((await request('context')).result.session.id).toBe('chat-a')
+    expect((await request('entries', undefined, { path: '/project/sub' })).ok).toBe(true)
+    expect(workspaceEntries).toHaveBeenCalledExactlyOnceWith('chat-a', 'sub', 0, 500)
+    expect((await request('renderer.api', undefined, { method: 'sideChat.read', sessionId: 'foreign' })).ok).toBe(false)
+    expect((await request('renderer.api', undefined, { method: 'sideChat.read', sessionId: 'chat-a' })).ok).toBe(true)
+    expect(readSyncedSideChat).toHaveBeenCalledExactlyOnceWith(scope, 'chat-a')
     expect(socket.destroyed).toBe(false)
   } finally { socket.destroy(); bridge.close(); await rm(directory, { recursive: true, force: true }) }
 })

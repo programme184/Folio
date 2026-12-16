@@ -31,3 +31,7 @@ required-features = ["fixture-tools"]
 [[example]]
 name = "registry_cleanup_fixture"
 required-features = ["fixture-tools"]
+
+[[example]]
+name = "application_event_recovery_fixture"
+required-features = ["fixture-tools"]

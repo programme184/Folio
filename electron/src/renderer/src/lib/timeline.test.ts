@@ -47,6 +47,18 @@ function legacyReplyCorrelationFixture() {
 }
 
 describe('projectTimeline', () => {
+  it('distinguishes interrupted server runs from an explicit user stop', () => {
+    const run = { backend: 'codex' as const, run_id: 'run' }
+    for (const ended of [{ recovered_after_restart: true }, { interrupted_by_shutdown: true }, {}]) {
+      const items = renderTimelineItems(projectTimeline([
+        event(1, 'turn_started', { ...run, prompt: 'Hello' }),
+        event(2, 'turn_finished', { ...run, ...ended, stopped: true })
+      ], []))
+      const progress = items.find(item => item.kind === 'progress')
+      expect(progress?.stoppedAt).toBe(event(2, 'turn_finished').ts)
+      expect(progress?.interruptedByServer).toBe(Object.keys(ended).length ? true : undefined)
+    }
+  })
   it('projects exact async imported input and provider-message answer replays only once', () => {
     const body = 'Original independent message.'
     const answer = 'The completed response.'

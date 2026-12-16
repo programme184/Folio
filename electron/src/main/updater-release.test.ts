@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 
 describe('direct release contract', () => {
   const packageJSON = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as {
+    version: string
     main: string
     build: {
       mac: { target: string[]; artifactName: string }
@@ -29,7 +30,8 @@ describe('direct release contract', () => {
   const releaseVersionGuard = readFileSync(resolve(process.cwd(), '../scripts/validate_electron_release_version.mjs'), 'utf8')
 
   it('keeps updater artifacts and a public read-only GitHub feed', () => {
-    const expectedChannel = process.env.AGENTSDOCK_RELEASE_TRACK === 'beta' ? 'beta' : 'latest'
+    const expectedChannel = process.env.AGENTSDOCK_RELEASE_TRACK ??
+      (packageJSON.version.includes('-beta.') ? 'beta' : 'latest')
 
     expect(packageJSON.build.mac.target).toEqual(expect.arrayContaining(['zip', 'dmg']))
     expect(packageJSON.build.mac.artifactName).toContain('${version}')

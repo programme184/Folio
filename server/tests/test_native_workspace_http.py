@@ -1,0 +1,85 @@
+"""Rust preview workspace transport through a real authenticated process."""
+import json
+import os
+from pathlib import Path
+import select
+import subprocess
+import tempfile
+import unittest
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+
+SERVER = os.environ.get("AGENTSDOCK_NATIVE_SERVER_BINARY")
+CODEX = os.environ.get("AGENTSDOCK_NATIVE_CODEX_BINARY")
+
+
+@unittest.skipUnless(SERVER and CODEX, "native server and Codex executable not configured")
+class NativeWorkspaceHttpTests(unittest.TestCase):
+    def test_workspace_listing_text_save_and_confinement(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "project"
+            workspace.mkdir()
+            (workspace / "folder").mkdir()
+            original = workspace / "folder" / "notes.txt"
+            original.write_text("draft\n")
+            (root / "outside.txt").write_text("outside\n")
+            (workspace / "outside-link").symlink_to(root, target_is_directory=True)
+            (workspace / "file-link").symlink_to(root / "outside.txt")
+            (root / "state").mkdir(mode=0o700)
+            codex_home = root / "codex"
+            codex_home.mkdir(mode=0o700)
+            env = {**os.environ, "AGENTSDOCK_AGENT_TOKEN": "isolated-workspace",
+                   "AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND": "1", "AGENTSDOCK_NATIVE_DESKTOP_PREVIEW": "1"}
+            args = [SERVER, "serve", "--state-dir", str(root / "state"),
+                    "--codex-bin", CODEX, "--codex-home", str(codex_home)]
+            with subprocess.Popen(args, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    self.assertTrue(select.select([process.stdout], [], [], 10)[0])
+                    origin = "http://" + json.loads(process.stdout.readline())["address"]
+
+                    def call(path, body=None, method=None, authorized=True):
+                        headers = {"Content-Type": "application/json"}
+                        if authorized:
+                            headers["X-AgentsDock-Token"] = "isolated-workspace"
+                        request = Request(origin + path, headers=headers, method=method,
+                                          data=json.dumps(body).encode() if body is not None else None)
+                        with urlopen(request, timeout=5) as response:
+                            return json.load(response)
+
+                    def rejected(status, path, **options):
+                        with self.assertRaises(HTTPError) as error:
+                            call(path, **options)
+                        self.assertEqual(error.exception.code, status)
+
+                    self.assertTrue(call("/api/health")["capabilities"]["workspace_files"]["relative_paths_only"])
+                    created = call("/api/sessions", {"backend": "codex", "cwd": str(workspace)})["session"]
+                    base = "/api/sessions/" + created["id"]
+                    files = base + "/workspace"
+                    self.assertEqual(call(files)["root"], str(workspace))
+                    rejected(401, files + "/entries", authorized=False)
+                    entries = call(files + "/entries?limit=1")
+                    self.assertEqual([(e["name"], e["kind"]) for e in entries["entries"]], [("folder", "directory")])
+                    self.assertTrue(entries["has_more"])
+                    search = call(files + "/search?q=notes")
+                    self.assertEqual([e["path"] for e in search["entries"]], ["folder/notes.txt"])
+                    path = files + "/file?" + urlencode({"path": "folder/notes.txt"})
+                    current = call(path)
+                    self.assertEqual(current["content"], "draft\n")
+                    body = {"path": "folder/notes.txt", "content": "修改后的文本\n", "expected_revision": current["revision"]}
+                    written = call(files + "/file", body, method="PUT")
+                    self.assertEqual(call(path), written)
+                    self.assertEqual(original.read_text(), body["content"])
+                    rejected(409, files + "/file", body={**body, "content": "stale"}, method="PUT")
+                    for escaping, status in (("../outside.txt", 400), (str(root / "outside.txt"), 400),
+                                             ("file-link", 403), ("outside-link/outside.txt", 400)):
+                        rejected(status, files + "/file?" + urlencode({"path": escaping}))
+                    self.assertEqual((root / "outside.txt").read_text(), "outside\n")
+                    call(base, {"archived": True}, method="PATCH")
+                    self.assertFalse(call(path)["writable"])
+                    rejected(409, files + "/file", body={**body, "expected_revision": written["revision"]}, method="PUT")
+                finally:
+                    process.terminate()
+                    _, stderr = process.communicate(timeout=15)
+                    self.assertEqual(process.returncode, 0, stderr)

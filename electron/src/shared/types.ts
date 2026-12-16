@@ -1218,6 +1218,8 @@ export interface Event extends SharedChatAttribution {
   argv?: string[] | null
   exit_code?: number | null
   stopped?: boolean | null
+  recovered_after_restart?: boolean
+  interrupted_by_shutdown?: boolean
   is_error?: boolean | null
   provider_session_id?: string | null
   previous_provider_session_id?: string | null
@@ -1493,6 +1495,7 @@ export interface ServerCapability {
 export interface WorkspaceFilesCapability extends ServerCapability {
   version?: number
   max_text_file_bytes?: number
+  relative_paths_only?: boolean
 }
 
 export interface PortForwardingCapability extends ServerCapability {

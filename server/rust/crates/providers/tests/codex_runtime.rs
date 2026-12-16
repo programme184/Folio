@@ -14,6 +14,28 @@ use std::{
     time::Duration,
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
+#[tokio::test]
+async fn thread_creation_rejects_existing_identity_without_replacing_loaded_metadata() {
+    let root = Root::new();
+    let runtime = root.runtime(Options::default()).await;
+    let thread = runtime.start_thread(json!({})).await.unwrap();
+    let original = runtime.cached_thread_name(&thread);
+    plan(
+        &runtime,
+        "thread/start",
+        json!({"result":{"thread":{"id":thread,"name":"wrong replacement"}}}),
+    )
+    .await;
+    let failure = runtime.start_thread(json!({})).await.unwrap_err();
+    assert_eq!(
+        failure.delivery,
+        agentsdock_providers::codex::Delivery::Sent
+    );
+    assert!(runtime.is_thread_loaded(&thread));
+    assert_eq!(runtime.cached_thread_name(&thread), original);
+    assert!(calls(&runtime, "thread/delete").await.is_empty());
+    runtime.close().await;
+}
 struct Root(PathBuf);
 impl Root {
     fn new() -> Self {

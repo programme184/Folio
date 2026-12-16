@@ -378,11 +378,20 @@ async fn partial_pipe_timeout_retires_the_generation_and_last_handle_drop_reaps(
 async fn leader_exit_cleans_its_descendants_even_when_they_retain_stdout() {
     let root = Root::new();
     let client = Client::start(root.config()).await.unwrap();
-    let pid = client.request("descendant", json!({})).await.unwrap().value["pid"]
+    // Establish the exact child before terminating its leader. Process exit
+    // and stdout dispatch have no ordering guarantee; racing an immediate
+    // leader exit against this PID acknowledgement made the fixture flaky.
+    let pid = client
+        .request("descendant", json!({"holdLeader":true}))
+        .await
+        .unwrap()
+        .value["pid"]
         .as_u64()
         .unwrap();
     // Do not initiate close: SIGCHLD supervision must detect the dead leader
     // even though a descendant is keeping stdout open.
+    let error = client.request("crash", json!({})).await.err().unwrap();
+    assert_eq!(error.kind, ErrorKind::Disconnected);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             if !client.ready() {

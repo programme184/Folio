@@ -6903,6 +6903,11 @@ def websocket_token_subprotocol(ws: WebSocket) -> str | None:
 
     if not AGENT_TOKEN:
         return None
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        import _agentsdock_journal_scan as native
+        return native.identity_websocket_token_subprotocol(
+            AGENT_TOKEN, websocket_requested_protocols(ws),
+        )
     for value in websocket_requested_protocols(ws):
         if not value.startswith("agentsdock-token."):
             continue
@@ -6922,6 +6927,14 @@ def websocket_token_subprotocol(ws: WebSocket) -> str | None:
 def websocket_authorized(ws: WebSocket) -> bool:
     if not AGENT_TOKEN:
         return True
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1":
+        raw_headers = getattr(ws, "scope", {}).get("headers")
+        if raw_headers is not None:
+            import _agentsdock_journal_scan as native
+            return native.identity_websocket_authorized(
+                AGENT_TOKEN, list(raw_headers), ws.query_params.get("token"),
+                websocket_requested_protocols(ws),
+            )
     return (
         token_matches(bearer_token(ws.headers.get("authorization")))
         or token_matches(ws.headers.get("x-agentsdock-token"))
@@ -6937,6 +6950,11 @@ def websocket_endpoint_subprotocol(
 ) -> str | None:
     """Select a fixed non-secret protocol, with token-only compatibility."""
 
+    if os.environ.get("AGENTSDOCK_RUST_IDENTITY") == "1" and AGENT_TOKEN:
+        import _agentsdock_journal_scan as native
+        return native.identity_websocket_endpoint_subprotocol(
+            AGENT_TOKEN, endpoint_protocol, websocket_requested_protocols(ws),
+        )
     if endpoint_protocol in websocket_requested_protocols(ws):
         return endpoint_protocol
     return websocket_token_subprotocol(ws)
@@ -32354,6 +32372,20 @@ def read_client_events_page(
     if not path.exists():
         return [], 0, 0, 0, 0
     limit = max(1, min(int(limit or 500), MAX_EVENT_RESPONSE_LIMIT))
+    if os.environ.get("AGENTSDOCK_RUST_EVENT_PAGE") == "1":
+        import _agentsdock_journal_scan as native
+
+        def project(event: dict[str, Any]) -> dict[str, Any] | None:
+            if (not event_files_belong_to_session(event, session_id)
+                    or not is_client_visible_event(event)):
+                return None
+            return client_safe_event(event)
+
+        events, latest, count, omitted_before, omitted_after = native.event_page(
+            str(path), str(after), str(before) if before is not None else None,
+            limit, tail, project,
+        )
+        return events, int(latest), count, omitted_before, omitted_after
     out: list[dict[str, Any]] = []
     tail_out: deque[dict[str, Any]] | None = deque(maxlen=limit) if tail else None
     latest_seq = 0
@@ -32436,6 +32468,51 @@ def read_event_catchup_batch(
     if not path.exists():
         return [], (0, 0, 0, 0, max(0, int(after))), False
     limit = max(1, min(int(limit or 500), MAX_EVENT_RESPONSE_LIMIT))
+    if os.environ.get("AGENTSDOCK_RUST_EVENT_CATCHUP") == "1":
+        import _agentsdock_journal_scan as native
+        internal_run_ids: set[str] | None = None
+
+        def project(event: dict[str, Any]) -> dict[str, Any] | None:
+            nonlocal internal_run_ids
+            if (not event_files_belong_to_session(event, session_id)
+                    or not is_client_visible_event(event)):
+                return None
+            safe = client_safe_event(event)
+            if visible and safe.get("forked") is True and internal_run_ids is None:
+                internal_run_ids = fork_internal_run_ids(session_id)
+            if visible and not is_visible_timeline_event(
+                safe, fork_internal_run_ids=internal_run_ids,
+            ):
+                return None
+            return safe
+
+        native_previous = (*previous[:4], str(previous[4])) if previous else None
+        if after > 0:
+            opened = path.stat()
+            reusable = bool(
+                previous is not None
+                and previous[1] == int(opened.st_dev)
+                and previous[2] == int(opened.st_ino)
+                and previous[3] <= int(opened.st_size)
+                and previous[0] <= int(opened.st_size)
+                and previous[4] == after
+            )
+            if not reusable:
+                indexed_offset = event_index_resume_offset(path, after)
+                current = path.stat()
+                # Rust rechecks this generation on open, closing the
+                # stat/index/replacement race before it seeks.
+                if (current.st_dev == opened.st_dev
+                        and current.st_ino == opened.st_ino
+                        and 0 <= indexed_offset <= current.st_size):
+                    native_previous = (
+                        indexed_offset, int(current.st_dev), int(current.st_ino),
+                        int(current.st_size), str(after),
+                    )
+        events, cursor, exhausted = native.event_catchup(
+            str(path), str(after), str(through), native_previous, limit, project,
+        )
+        return events, (*cursor[:4], int(cursor[4])), exhausted
     internal_run_ids: set[str] | None = None
     out: list[dict[str, Any]] = []
     highest_scanned_seq = max(0, int(after))
@@ -32629,6 +32706,26 @@ def read_visible_events_page(
     if not path.exists():
         return [], 0, 0, 0, 0
     limit = max(1, min(int(limit or 500), MAX_EVENT_RESPONSE_LIMIT))
+    if os.environ.get("AGENTSDOCK_RUST_EVENT_PAGE") == "1":
+        import _agentsdock_journal_scan as native
+        internal_run_ids = fork_internal_run_ids(session_id)
+
+        def project(event: dict[str, Any]) -> dict[str, Any] | None:
+            if (not event_files_belong_to_session(event, session_id)
+                    or not is_client_visible_event(event)):
+                return None
+            safe = client_safe_event(event)
+            if not is_visible_timeline_event(
+                safe, compact=compact, fork_internal_run_ids=internal_run_ids,
+            ):
+                return None
+            return safe
+
+        events, latest, count, omitted_before, omitted_after = native.event_page(
+            str(path), str(after), str(before) if before is not None else None,
+            limit, tail, project,
+        )
+        return events, int(latest), count, omitted_before, omitted_after
     out: list[dict[str, Any]] = []
     tail_out: deque[dict[str, Any]] | None = deque(maxlen=limit) if tail else None
     internal_run_ids = fork_internal_run_ids(session_id)
@@ -35814,7 +35911,11 @@ def _build_timeline_index_locked(session_id: str) -> dict[str, Any]:
     final_offset = scan_offset
     with path.open("rb") as source:
         source.seek(scan_offset)
-        for raw_line in source:
+        lines = source
+        if os.environ.get("AGENTSDOCK_RUST_SEMANTIC_FRAMING") == "1":
+            import _agentsdock_journal_scan as native
+            lines = native.event_lines_fd(source.fileno(), scan_offset)
+        for raw_line in lines:
             event_offset = final_offset
             # append_event() writes one complete newline-terminated JSON
             # record. Never advance the cached cursor past an incomplete tail
@@ -37389,7 +37490,11 @@ def collect_semantic_timeline_events(
 
     with path.open("rb") as source:
         source.seek(scan_offset)
-        for raw_line in source:
+        lines = source
+        if os.environ.get("AGENTSDOCK_RUST_SEMANTIC_FRAMING") == "1":
+            import _agentsdock_journal_scan as native
+            lines = native.event_lines_fd(source.fileno(), scan_offset, False)
+        for raw_line in lines:
             if not raw_line.strip():
                 continue
             try:

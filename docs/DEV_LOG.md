@@ -1,5 +1,831 @@
 # Public development log
 
+## Connect Electron to the loopback Rust Codex preview
+
+The explicit native desktop preview now connects without the general
+migration 503 on a loopback-only server. It advertises the implemented
+Codex provider controls and serves the native timeline index. Busy Send Now
+stops the exact active run before starting the selected queue item. Read
+cursors persist against committed native output.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated Linux Electron build connected through its normal setup UI,
+opened a disposable precreated chat, sent twice, rendered the replies,
+queued while busy, used Send Now, switched chats, and persisted read state.
+The server used the actual Codex CLI against a synthetic model. Real HTTP
+covered busy interruption, nonexistent queue IDs, and read cursor bounds.
+API and execution tests and the optimized build passed. Default native health
+still rejects desktop bootstrap, and live-model and full production desktop
+acceptance remain open. Availability is local source and builds.
+
+## Persist the native Codex text queue
+
+Busy opt-in Codex chats now durably queue ordinary text. An accepted queue
+receipt survives retries and promotion. The queue supports edits with a
+revision, adjacent moves, cancellation, idle Run Now, and automatic FIFO
+promotion. Stopping an active turn leaves the pending queue paused across
+server restart.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+Real authenticated HTTP and the isolated actual Codex CLI with a synthetic
+model verified busy admission, de-duplication, FIFO promotion, editing and
+moving with stale-state rejection, cancellation, Stop isolation and manual
+launch of the retained edited prompt after restart. API and execution
+tests, the optimized build and public health/session regressions passed.
+An isolated Linux Electron connection to the opt-in server still reached
+the 503 readiness gate. Busy Run Now/steer, runtime unread projection,
+and desktop acceptance remain open. Availability is local source and builds.
+
+## Native Codex runtime list, detail and Stop
+
+Opt-in native Codex chats now appear in the session list while running.
+Session detail projects the committed timeline and pages supported output
+by turn. Public Stop targets the exact owned run. A Stop received before
+native input dispatch can settle without inventing a provider turn ID.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI and synthetic model verified active list and
+detail, semantic page boundaries, and reopening after restart. With two model
+requests held in different chats, Stop settled the selected chat and the other
+completed normally. The deterministic stdio fixture verified pre-dispatch
+Stop without any native input and subsequent admission. API and execution
+checks and the optimized build passed. Isolated Linux Electron still reached
+the expected 503. Durable queue admission, unread state and desktop acceptance
+remain open. Availability is local source and builds.
+
+## Deliver native Codex events while running and after reconnect
+
+The opt-in Codex send route now delivers committed output to the authenticated
+session WebSocket. Reconnecting clients catch up to a pinned committed
+sequence and receive subsequent events without duplicates. Live event
+delivery no longer depends on a reader that accepts only chat creation and
+metadata events.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI and synthetic model exercised authenticated
+HTTP send and the desktop's WebSocket subprotocol. The journey checked a
+live start, reconnect during a held response, live output and terminal,
+follow-up and replay after restarting the server without another model
+request. API and journal tests, the application-event WebSocket regression
+and the optimized build passed. Isolated Linux Electron still receives 503
+at bootstrap. Runtime REST list/detail, Stop, queueing and desktop acceptance
+remain open. Availability is local source and builds.
+
+## Opt-in native public Codex text send
+
+The standalone server now accepts ordinary text via the public turns route
+for newly created read-only Codex chats in isolated opt-in mode. It applies
+the saved model and effort, persists acceptance independently of model
+completion, and rejects routed references and unsupported controls.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+Authenticated HTTP through the optimized server drove an actual Codex CLI
+against a synthetic model. The journey verified Unicode receipt fingerprint
+compatibility with Python, rejection of unauthorized and unsupported input,
+same-ID retry, changed-prompt rejection, busy rejection and a follow-up on
+the same native thread. API tests, session and health regressions, and the
+optimized build passed. Isolated Linux Electron reached the expected 503.
+Runtime timeline delivery, Stop, queueing and desktop acceptance remain open.
+Availability is local source and builds.
+
+## Recover completed reasoning from an interrupted Codex turn
+
+Terminal recovery can now restore completed reasoning items recorded by Codex
+before Stop. It compares existing events in order, preserves any matching
+partial reasoning at the end, and only appends missing output and the stopped
+terminal. It leaves a gap unresolved when filling it would reorder an existing
+partial event.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI with a synthetic model exercised shutdown after a
+complete summary and after a complete summary followed by partial reasoning.
+Authenticated HTTP verified missing-item recovery, prefix retention, gap
+rejection, idempotent retry and a successor. The partial-only and completed
+command regressions, execution and API tests, and optimized build passed.
+Isolated Linux Electron reached the expected 503 readiness gate. Interrupted
+tool and answer recovery, public send and desktop acceptance remain open.
+Availability is local source and builds.
+
+## Retain partial Codex reasoning during interruption recovery
+
+Terminal recovery can now restore a verified interrupted turn when its journal
+already contains partial reasoning from that same native turn. It validates the
+run, thread, turn, reasoning channel and anchors, preserves the original rows
+byte-for-byte, and appends only the stopped terminal.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI received a synthetic model's reasoning delta
+before Stop. After restart, authenticated HTTP preserved the partial summary
+and anchor, rejected conflicting run and turn identities and an invalid
+anchor, and permitted a successor without replaying the stopped turn.
+The no-output interruption and completed reasoning journeys, API and
+execution tests, and optimized build also passed. Isolated Linux Electron
+still reached the 503 readiness gate. Interrupted turns with completed native
+output and desktop recovery remain open. Availability is local source and builds.
+
+## Recover a stopped Codex turn before output
+
+The native terminal recovery endpoint can now restore a stopped terminal when
+the exact latest Codex turn is interrupted and both histories record no
+output. It preserves the original run identity and stopped outcome. Existing
+partial output keeps the run fenced for further reconciliation.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI was stopped while a synthetic model response was
+held. After reopening with a missing terminal, the optimized server recovered
+it through authenticated HTTP, rejected conflicting partial output, and returned
+idle on retry. A subsequent turn completed without replaying the interrupted
+request. API and execution tests and the optimized build passed. Isolated
+Linux Electron still reached the 503 readiness gate. Interrupted turns with
+output and desktop recovery remain open. Availability is local source and builds.
+
+## Recover a persisted Codex terminal command
+
+Completed-turn recovery now supports one completed terminal command followed
+by a final answer. It compares the journal prefix against the native command,
+working directory, output and exit code, then writes only missing events.
+It never invokes the command during recovery.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI with a synthetic model exercised authenticated
+HTTP recovery at each point in the output, conflicting command output, repeat
+recovery and a successor. Changing the disposable command's input file after
+completion did not change recovered output. The original fixture read used
+an isolated permission override because this runner cannot start bubblewrap.
+Rust execution tests, the reasoning recovery regression and the optimized
+build passed. Isolated Linux Electron still reached the 503 readiness gate.
+Other tools, interrupted turns and desktop recovery remain open.
+Availability is local source and builds.
+
+## Recover persisted Codex reasoning summaries
+
+Completed-turn recovery now verifies the existing journal as an ordered
+prefix of the Codex reasoning and final-answer projection. It then writes
+only the missing suffix and terminal. Existing live anchors and timestamps
+stay intact, and recovered rows do not manufacture a live anchor.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated actual Codex CLI with a synthetic model exercised authenticated
+HTTP recovery with and without a reasoning summary, including recovery of
+the whole output suffix, inconsistent text, reordered output, repeat
+requests and a successor turn. Execution tests and the optimized build
+passed. Isolated Linux Electron reached the expected 503 readiness gate.
+Tool output, interrupted turns, live-model parity and desktop recovery
+remain open. Availability is local source and builds.
+
+## Authenticated native Codex recovery endpoint
+
+The standalone Rust listener now exposes explicit recovery for a completed
+plain-text Codex run through its native operational API. It returns an
+unresolved status for conflicting history and remains idle on a repeated
+request after recovery.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated optimized server served real authenticated HTTP and consulted an
+actual Codex CLI with a synthetic model. The journey verified missing answer
+and terminal recovery, conflict handling, browser and credential rejection,
+repeat recovery, and a successor run. The API tests and optimized build passed.
+Isolated Linux Electron reached the real listener's 503 readiness gate, so
+public send and desktop recovery are still unaccepted. Availability is local
+source and builds.
+
+## Recover a completed plain-text Codex run
+
+The native recovery operation now publishes a missing final answer and terminal
+when the newest Codex turn proves a completed ordinary prompt. It preserves
+an identical durable answer and leaves conflicting output fenced. New rows
+carry recovery-time timestamps.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated real Codex CLI with a synthetic model exercised terminal-only
+recovery, answer-plus-terminal recovery, mismatched text, and idempotent retry.
+No model request was replayed. Focused execution and optimized build checks
+passed. Isolated Linux Electron reached the real listener's 503 readiness gate.
+Tool and thinking output, interrupted runs, and public desktop recovery remain
+open. Availability is local source and builds.
+
+## Identify a recoverable Codex turn after restart
+
+The native recovery probe now verifies a pending run against bounded history
+from its registered Codex thread. It correlates the original user-message ID
+and returns the native turn ID and status. Missing or ambiguous history cannot
+release the admission fence.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+An isolated real Codex CLI with a synthetic model recovered the exact completed
+turn after restart with the application's terminal row removed from disposable
+state. The probe sent no new model request and did not append an event.
+Focused execution tests and the optimized server build passed. Rebuilding
+missing outputs and terminal publication remain open. This internal path has
+no desktop entry point and the standalone listener remains gated.
+Availability is local source and builds.
+
+## Fence a new native Codex run after an uncertain shutdown
+
+Native run admission now checks the verified journal under the writer it will
+use for the next turn. If the previous accepted run lacks a matching native
+terminal, a new request is rejected before SDK startup. Repeating the original
+request ID can still recover its acceptance receipt. A matching terminal
+releases the fence for subsequent sends.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+Real process tests exercised SIGKILL after dispatch, receipt recovery, successor
+rejection before SDK startup, and another send after a terminal. Rust chat and
+execution tests and the optimized server build passed. An isolated real Codex
+CLI with a synthetic model exercised normal completion and receipt replay.
+Isolated Electron reached the real server's 503 readiness gate. Recovery of
+actual upstream terminal state, the public send route, live model parity and
+desktop acceptance remain open. Availability is local source and builds.
+
+## Native local working-directory completion
+
+On Unix, the standalone Rust listener now provides authenticated server-local
+directory suggestions for the New Chat picker. It resolves paths against the
+server's configured workspace, returns only directory names, and bounds the
+scan and number of suggestions. Remote-host completion remains pending.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+The real HTTP test failed on the previous build and passed on the optimized
+candidate. Results matched the maintained Python helper for local path cases,
+and unauthenticated and invalid requests were rejected. API tests and optimized
+compilation passed. An isolated Linux Electron connection reached the real
+listener and received its expected 503, so picker UI acceptance remains open.
+Availability is local source and builds.
+
+## Native session detail pagination
+
+Session detail on the standalone Rust server now honors sequence boundaries,
+visible and compact views, and semantic counts and older-page cursors for
+verified creation and backend-change events. Runtime-bound journals still
+require native provider source proof.
+
+Validation: source changes on `e30152ea`, server version `1.0.12-beta.8`.
+The pagination regression failed on the prior binary and passed over real
+authenticated HTTP on the debug and optimized builds. The focused API crate
+tests, session creation, restart, public health, and application WebSocket
+checks passed. An isolated Linux Electron build reached the real server and
+displayed its expected 503 readiness rejection. Desktop timeline interaction
+and live providers remain unaccepted. Availability is local source and builds.
+
+## Native send acceptance connected to owned Codex execution
+
+The Codex execution port now commits an application `turn_started` before native
+turn input and hands its durable evidence to the send receipt coordinator. Send
+acceptance can return while the model is still running; dropped waiters do not
+cancel that run. Actual native completion commits ordered error/terminal events,
+retaining provider identity, result, interrupted thinking and authorized run
+provenance. Trusted display/provenance maps cannot replace the event envelope.
+The started event captures its exact native thread and the native user message
+uses the application run ID, allowing later correlation without prompt guessing.
+
+Validation: real stdio/private-storage process checks cover receipt coalescing,
+conflicts, acceptance before completion, lost waiters, corrupt-journal rejection,
+native success/failure, uncertain output and restart reuse. SIGKILL after native
+dispatch but before receipt completion recovers the pending receipt without
+dispatching again or fabricating a terminal. Actual isolated Codex CLI plus a
+synthetic Responses peer exercises durable acceptance, output, terminal and
+restart receipt reuse. This remains source application wiring: public request
+policy, active-run recovery, queue/live streaming, other provider contracts and
+complete desktop acceptance remain required. Readiness stays gated; no deployment
+or public release has occurred.
+
+## Owned native Codex turn consumption and Stop
+
+The production execution layer now consumes native notifications concurrently
+with turn acceptance under a retained manager lease. Output can settle from a
+native terminal before a delayed or missing start ACK, without resending input.
+Journal events use real timestamps and committed anchors. An independent,
+idempotent Stop issues one guarded interrupt and retains interrupted thinking;
+an interrupt ACK alone never establishes completion. Manager shutdown joins the
+run and journal, with a bounded drain for unresponsive native control or output
+backpressure. Uncertain outcomes retain native recovery ownership.
+
+Validation: real isolated stdio/private-storage tests exercise missing ACKs,
+partial thinking, caller loss, cooperative/unresponsive shutdown, definite
+rejection and uncertain-stream fencing. The actual isolated Codex CLI also
+completes through the production port against a synthetic Responses model,
+including durable thread reuse/restart checks. This is not live-model or desktop
+acceptance. Public send/queue/lifecycle event composition, live snapshot delivery,
+other provider contracts and full desktop validation remain pending. Source only;
+readiness remains gated, with no release or deployment.
+
+## Durable native send receipts and coalesced admission
+
+Native send acceptance now coalesces the same request ID/fingerprint into one
+owned callback, rejects conflicting messages and retains accepted work after
+waiter loss. The compatible private receipt store returns accepted IDs with a
+fresh-session projection left to the API. It recovers pending acceptance from a
+bounded journal suffix; queued-to-running transitions retain the original queue
+receipt. Uncertain/corrupt/replaced records preserve evidence and block replay.
+
+Successful callbacks must supply an actual durable journal publication. Its
+opaque origin, session/request identity, file generation and byte boundary are
+verified before caching success. This avoids rescanning a hot journal on the
+normal path and prevents an invented run ID from becoming an accepted receipt.
+Private role ownership, bounded tasks, lifecycle gates and joined shutdown keep
+receipt actions owned independently of their original caller.
+
+Validation: targeted native contracts cover cross-root/stale evidence, journal
+growth beyond the recovery scan budget, conflicts, coalescing, dropped waiters,
+legacy records, uncertain recovery and shutdown. Real isolated processes verify
+SIGKILL after durable admission but before receipt completion, followed by
+restart without executing the admission action again. The fixture action does
+not dispatch a model. Affected tests/builds, strict Clippy and pinned attribution
+checks pass. Public request/queue/run assembly and real desktop/live-provider
+acceptance remain pending. Source only; no release or deployment, health gated.
+
+## Shared native event admission and shutdown under backpressure
+
+Native event journals now share process-wide admission for 64 MiB of serialized
+event credits and 64 open writers. Credits follow the actual shared publication
+through queue, disk, broadcast and receipt references, including references
+retained after a journal closes. Event JSON keeps its existing array shape;
+budget metadata is internal. Preflight counts bytes without a second encoded
+payload allocation. This quota does not claim to bound all provider/caller RAM.
+
+Codex output publication waits on byte and queue capacity before admission,
+using notifications rather than polling or write replay. Close wakes unadmitted
+waiters and drains accepted writes. A pending/unpolled reservation cannot hold
+shutdown open or append an event after the close fence. Storage failure still
+preserves conflicting bytes, fails accepted requests and releases writer/byte
+ownership correctly. Permanently oversized batches fail before admission.
+
+Validation: targeted native contracts cover shared credits across chats and
+publication clones, retention after close, event-driven resume, capacity/failure
+fences and unpolled queue reservations. Affected package tests, strict Clippy,
+development builds and pinned attribution checks pass. Public turn/lifecycle
+assembly, desktop/live-provider acceptance and deployment remain pending. Source
+only; health remains gated and no release/deployment was performed.
+
+## Native Codex output projection and ordered publication
+
+The execution package now projects already-owned Codex notifications into
+application events. Provider-exposed summary and plaintext reasoning remain
+independent, with original section ordering, live anchors and partial retention
+on interruption. Completed text remains authoritative and encrypted reasoning is
+never read. Commentary, final answers and phase-less messages retain their
+native lifecycle; Stop cannot promote buffered final text. Structured native
+tool families retain names, arguments, results and failure flags. Retry notices
+are distinct from actual terminal errors, and late prior-turn packets cannot
+replace successor output.
+
+Ordered publication assigns event IDs/timestamps through the native journal.
+The record bound is now 16 MiB so large multi-byte thinking is not constrained
+by the live snapshot display budget. A full million-plus-character Unicode
+completion survives actual commit/reopen unchanged. Pure helper differentials
+compare maintained source functions. Actual isolated Codex 0.177.1 additionally
+crosses the production manager lease, durable creation, typed native turn,
+projection and real journal against a deterministic Responses model. Normal
+synthetic auth/config remains unchanged. Targeted tests, strict Clippy, affected
+builds and pinned license checks pass.
+
+Availability: source only. Public request/idempotency/queue assembly, stop/steer
+failure recovery, global retained-byte admission, desktop live snapshot delivery,
+provider source proof and remaining runtime hooks are pending. No actual desktop
+or live Codex/Claude content-parity acceptance is claimed. Health remains gated;
+no deployment or release.
+
+## Native streaming journal ownership and failure recovery
+
+The chat package now has a separate append/delivery port for provider events.
+It retains the state lease and an exclusively locked private file descriptor,
+scans the journal once, assigns sequences and appends without rewriting prior
+history. Bounded queues own admitted writes after waiter loss; fsync precedes
+broadcast. Joined shutdown drains accepted work and releases file ownership.
+Lag and uncertain publication fail explicitly. Complete corrupt records,
+foreign sessions, conflicting sequences, replaced files and links preserve
+existing bytes. Recovery repairs only valid delimiter loss or an incomplete
+crash tail; uncertain writes are never automatically replayed.
+
+Validation: native filesystem/delivery contracts cover ownership, replacement,
+tail framing, bounded admission, lag, dropped receipts and joined close. Real
+isolated processes verify durable receipt retention after SIGKILL and partial
+write failure using a process-local file-size limit, followed by fenced retry
+and restart recovery. Strict Clippy, affected package tests, the server build
+and pinned dependency attribution checks pass.
+
+Availability: source only. Public turn authorization, native provider event
+mapping/source proof, shared HTTP/WebSocket assembly and desktop/live-provider
+acceptance remain pending. The health gate stays closed; no deployment/release.
+
+## Durable application coordination for first native Codex threads
+
+The native execution manager now owns first-thread preparation and its complete
+leased callback. It persists a creation fence before SDK I/O, publishes the
+canonical provider binding into the recovery ledger, commits the application
+identity/backend lock and acknowledges adoption before invoking the callback.
+Concurrent preparation reuses the committed thread. Existing threads resume
+through their original native provider route; failure never creates a substitute
+thread. Definite rejection permits retry; an unknown creation outcome retains a
+durable fence across restart instead of replaying the SDK request. Native
+creation receipts cannot replace an already-known or concurrently claimed ID.
+
+Validation: seventeen manager cases cross real stdio and private storage,
+including waiter loss during SDK preparation, joined shutdown/publication,
+canonical/legacy selection, callback ordering, retry and restart fences. Actual
+isolated Codex 0.177.1 creates through this coordinator, completes a synthetic
+model turn and resumes the same native identity after process restart. The
+separate retained-owner Forget journey still completes, and synthetic normal
+auth/config bytes remain unchanged. Provider runtime/fork contracts, strict
+Clippy and affected development builds pass.
+
+Availability: source only. This trusted internal adapter does not yet accept
+public turn requests or publish provider timeline events. Unknown creation
+outcomes still require explicit recovery; successful desktop bootstrap, live
+provider parity and deployment remain pending. The health gate stays closed.
+
+## Retained native creation acknowledgements after Forget
+
+An already-admitted Codex owner can now acknowledge its newly-created thread
+after Forget revokes the saved connection. Identity acknowledgement checks the
+durable thread binding against the registered generation and its loaded native
+thread; it no longer reopens revoked credentials as if admitting another owner.
+New owners still fail the original credential-admission checks, and the existing
+generation/identity/replacement guards remain in place.
+
+Validation: fourteen real-stdio manager cases pass, including a targeted race
+between native creation and application binding. Actual isolated Codex 0.177.1
+creates a thread, forgets its synthetic connection, commits/adopts that thread,
+rejects another owner and completes one request on the original generation.
+Synthetic normal auth/config bytes remain unchanged. The model endpoint is a
+deterministic fixture; public turn admission and desktop/live-model parity remain
+pending. Clippy and affected builds pass. Source only; no release or deployment.
+
+## Durable fork ownership in managed native Codex generations
+
+Both initial and replacement native manager generations now attach the durable
+fork adapter before exposing their runtime. Its credential identity and accepted
+canonical/legacy aliases are frozen and revalidated against the exact SDK
+configuration. Source checks use one fenced metadata read. Newly returned child
+threads carry a canonical credential-revision binding and remain recovery-fenced
+until application adoption; an existing conflicting identity is preserved.
+Already-owned work keeps its frozen authority after Forget, while new generation
+admission still rejects revoked credentials.
+
+Validation: provider/execution unit checks, Clippy and server build pass.
+Thirteen real-stdio manager tests and two native HTTP lifecycle tests pass.
+Actual isolated Codex 0.177.1 journeys in both connection-switch directions
+verify replacement-generation fork persistence before its receipt, unchanged
+parent history and paused goal, unrelated old work completion and unchanged
+synthetic normal authentication/configuration. Model endpoints are deterministic
+fixtures. Public turn/fork admission, live-model content parity, successful
+desktop workflows and deployment remain unaccepted; readiness stays false and
+the overall goal remains active. Availability: source only.
+
+## Native custom Codex connection application routes
+
+The independent listener now serves strict native admin status, save, Forget,
+model inventory and isolated model compatibility checks for custom Codex
+connections. Successful credential-only checks are bound to their exact input;
+client-supplied verification flags cannot establish evidence. Accepted requests
+own their checks, settings transactions and temporary resource cleanup after
+an HTTP waiter disconnects. Credential changes schedule the existing manager's
+pending application path when a manager is configured.
+
+Custom Codex placeholders now capture an immutable credential revision under
+registry admission. List/detail, settings, sidebar metadata and event streams
+project their actual saved/pending/disconnected catalog state without starting
+a provider process. Historical creation snapshots preserve their public catalog
+after Forget; nested metadata is whitelisted and never includes API keys.
+Other providers' custom API connections and native history imports remain open.
+
+Validation: real native HTTP with synthetic loopback endpoints exercises strict
+admin authorization, credential checks, save/catalog/create/open/rename,
+replacement after HTTP waiter loss, pending revision visibility, Forget and
+restart. An actual isolated Codex 0.177.1 CLI driven through the new HTTP route
+completes native tool round trips, continuation and summary checks against a
+deterministic model fixture; a failed model request is not replayed, temporary
+workspaces are removed and unrelated synthetic normal auth stays unchanged.
+Eleven private-store differential tests compare saved/archived/revoked selection
+and public projections with the maintained host. These checks are not live-model
+content parity or successful desktop settings acceptance. Desktop TypeScript
+and production compilation pass; native readiness remains false. Source only;
+the full desktop/deployment goal remains active.
+
+## Native session settings, backend changes and application event streams
+
+The independent listener now creates never-started chats for each supported
+backend and returns summary/detail projections checked independently against
+the maintained host. It persists rename, folder, pin/archive, model, prompt and
+permission edits through native registry transactions. Switching an unbound
+chat's backend records a durable `backend_changed` event and resets inherited
+model/effort. Read/unread acknowledgements and sidebar ordering use the same
+native transaction boundary and survive restart. Private event fields are
+excluded from REST/WebSocket responses.
+
+A descriptor-rooted private event intent joins creation/backend-change journals
+to the registry decision. Startup and explicit mutation retries resolve an
+aborted event write or finish its committed publication. The maintained host
+refuses an outstanding event intent. This journal is for bounded application
+events; it does not implement provider streaming or import source proof.
+
+The ordinary event WebSocket now implements legacy header/query and desktop
+subprotocol authentication, bounded subscriptions, sequence-based catch-up and
+live deduplication. Slow/gapped delivery closes for reconnect. Opt-in heartbeats
+do not scan history or rewrite state. Graceful service shutdown closes streams.
+
+Verification: real native HTTP exercises five-backend create/list/detail,
+settings, repeated backend changes, write failures/retry and restart retention.
+Real child processes are killed before/after registry commit for both creation
+and backend switching; startup rolls back or retains the recorded decision.
+Real WebSockets exercise authentication, history/live/reconnect ordering,
+cross-chat isolation, private-field filtering, a real heartbeat without writes
+and shutdown. Rust unit checks, Clippy, service builds and desktop TypeScript
+checks pass. Dependency license notices were regenerated from the lockfile.
+
+An isolated native Electron was personally operated through its manual Connect
+button and production HTTP transport. It truthfully displays the service's 503
+readiness rejection; successful desktop bootstrap and live-provider acceptance
+remain pending. Runtime-bound chats, custom-provider application integration,
+imports, task execution and the full desktop contract are still migration work.
+The overall goal remains active and `client_api_ready` remains false. Source
+only; no production service, public release or deployment was changed.
+
+## Native creation of unbound Codex chats
+
+The independent Rust listener validates authenticated creation requests, assigns
+random IDs and UTC timestamps, prepares session records under the registry
+mutation barrier, durably writes the initial `session_created` event, and
+atomically commits the registry before returning the public desktop session
+shape. Newly created chats can immediately be listed in summary or full mode
+and opened without a service restart. Event evidence is revalidated on reads.
+Unsupported provider binding, history import and subagent admission fail closed.
+
+Validation: source-built native listener exercised through real authenticated
+HTTP with disposable state: invalid/unauthorized requests, event-directory and
+snapshot write failures with retry, concurrent creation, default-title creation,
+list/detail and initial-event agreement, graceful restart and forced process
+termination/recovery. API/session unit tests (69), API Clippy with warnings denied
+and native service build passed. Existing public HTTP contracts (4) passed.
+This is server HTTP acceptance, not desktop UI or live-provider acceptance:
+the incomplete service still reports `client_api_ready:false`, so the desktop
+cannot connect normally. Availability: source only; no deployment or release.
+
+## Native REST detail for pristine Codex sessions
+
+The independent Rust listener now reads bounded event journals through the
+private descriptor-rooted storage API and returns the initial creation event
+for a verified pristine Codex placeholder. Missing event directories produce
+an empty page. Provider-bound sessions and events without the narrowly
+verified creation provenance remain unavailable; public health still reports
+`client_api_ready:false`.
+
+Validation: isolated native-process HTTP coverage exercises empty pages,
+semantic paging, the initial creation event, projection comparison and
+fail-closed cases. Four tests passed; the Rust service builds. Availability:
+source only.
+
+## Native detail for untouched Codex chats
+
+The independent Rust listener now serves `GET /api/sessions/{id}` for a
+verified journal-free, unbound Codex placeholder. It returns the public session
+projection, empty events and queue, and empty semantic paging fields when
+requested. Other chats remain unavailable until event and runtime facts are
+owned by the Rust service. Public health still reports
+`client_api_ready:false`.
+
+Validation: the isolated native HTTP test exercised authenticated detail,
+semantic paging, private-field exclusion and fail-closed behavior for a chat
+with an event. It compared the detail session projection with the maintained
+Python host. Rust API tests, Clippy and the server build passed. The desktop
+cannot yet connect to the independent listener because the health gate remains
+closed; real-app acceptance of this route is pending. Availability: source
+only.
+
+## Native semantic timeline record framing
+
+The maintained server can opt into Rust complete-line framing while building
+the semantic timeline index with `AGENTSDOCK_RUST_SEMANTIC_FRAMING=1`. The
+native iterator duplicates the Python reader's open descriptor, so a log
+replacement cannot switch generations between index setup and scanning. It
+stops before an incomplete tail in the index pass. The selected-event pass
+uses the same native iterator and retains its existing ability to read a final
+row without a newline. Both passes keep their existing cursor semantics.
+Semantic grouping, source proof, event selection and WebSocket delivery remain
+on the existing host.
+
+Validation: descriptor replacement, both incomplete-tail modes and
+semantic-page differential tests passed; the test confirmed both passes invoke
+the native iterator. Sixty-one maintained timeline tests passed with the flag.
+An isolated offscreen desktop opened and switched disposable chats through
+real semantic session-detail HTTP requests, with the flag enabled; it also
+reopened the inbox, changed read/order state and verified restart persistence.
+This accepts the native framing slice through the app and existing server,
+not the independent Rust listener. The standalone session/event APIs and
+full provider parity remain pending; `client_api_ready` stays false.
+Availability: source only.
+
+## Opt-in Rust REST event page through the maintained host
+
+`AGENTSDOCK_RUST_EVENT_PAGE=1` now moves ordinary and visible session-detail
+event scanning/counting into Rust while the maintained host supplies its
+source proof and client-safe event projection. The flag is off by default.
+The Rust page result retains head/tail boundaries, latest sequence, selected
+count and omitted counts.
+
+Validation: differential fixtures compared Python and Rust results for raw,
+visible and compact pages across head/tail and cursor boundaries. Sixty-one
+maintained timeline tests and 18 WebSocket catch-up tests passed with the flag.
+An isolated real HTTP server accepted an authenticated session-detail request,
+rejected an unauthenticated one and returned correctly redacted events.
+Chat/bridge Clippy and independent server build passed. An isolated desktop
+run completed the normal chat/mail journey, but its current timeline request
+uses semantic paging; that UI did not exercise this new reader. Semantic
+indexing, native provider-history proof and the standalone Rust session route
+remain pending. No desktop acceptance of this page reader or native client
+cutover is claimed; `client_api_ready` stays false. Availability: source only.
+
+## Native session event page reader
+
+The Rust chat crate now computes the session-detail REST event window and
+counts: `after`, `before`, head or tail page, latest persisted sequence, total
+selected count and omitted counts. The public reader entry point always runs
+the shared client projection. Its timeline modes match ordinary, visible and
+compact event filtering; malformed rows do not invent events. Decimal
+sequences remain unbounded by machine word size.
+
+Validation: four focused page cases, including a page with internal events and
+private notification fields, passed with the 17 chat unit tests. Chat Clippy
+and the independent server build passed. This is source-only work. The
+provider-history proof port, full session response and public HTTP handler are
+not wired, so no independent-service desktop acceptance is claimed and
+`client_api_ready` remains false.
+
+## Native WebSocket identity policy
+
+The Rust identity crate now recognizes the desktop's base64url token
+subprotocol, ordinary header/URL token compatibility, and selection of the
+fixed event protocol when offered. The maintained server's optional Rust
+identity path now authorizes event sockets through the native policy using
+real ASGI headers. The strict native control realm remains separate.
+
+Validation: Rust identity tests and 5 Python identity tests passed, including
+canonical desktop-offer differential checks. An isolated offscreen desktop
+connected through the production WebSocket transport with native identity
+enabled; the server accepted event sockets for two disposable chats with the
+fixed protocol and no token in the URL. The same app journey exercised native
+session/mail adapters and restart persistence. This validates the maintained
+host's native identity slice. The independent Rust listener still lacks the
+event socket and complete client API; `client_api_ready` remains false.
+Availability: source only.
+
+## Native client event projection
+
+The Rust chat crate now shares one client egress policy for future REST pages
+and WebSocket catch-up. It filters internal cross-chat admission, hidden fork
+and raw timeline rows; checks file origin; removes durable route snapshots and
+private notification identifiers; and normalizes job prompts and bounded tool
+output. Provider-history source proof and non-string output conversion remain
+explicit required ports, so the public route is not enabled yet.
+
+Validation: four focused egress cases and a two-page reader/egress composition
+case passed with chat tests and Clippy. The independent server build passed.
+No real app event flow uses this module yet. Public WebSocket/live registration,
+full provider-history repair and desktop acceptance remain pending;
+`client_api_ready` stays false. Availability: source only.
+
+## Native event retry cursor and isolated desktop check
+
+The Rust catch-up reader now uses a byte continuation only when its scanned
+sequence equals the caller's `after` cursor. Retrying an interrupted send from
+an older sequence rescans the file and cannot silently skip rows. A regression
+covers a same-inode retry, alongside replacement and shrinkage tests.
+
+Validation: eight catch-up unit cases, 18 maintained WebSocket catch-up tests,
+chat Clippy, API tests and the current native extension/server builds passed.
+An isolated offscreen desktop used the production
+HTTP transport through the maintained server with the native session and mail
+adapters; it opened a chat, expanded the inbox twice, deleted its disposable
+message, changed read/order state and observed persistence after restart. The
+independent Rust process then read an unchanged copy of that app-generated
+snapshot. A separate isolated offscreen desktop attempted to connect directly
+to `agentsd` and displayed its real HTTP 503 migration error. This confirms
+the readiness gate works in the app, not that the independent service is ready:
+the event reader is not wired to public WebSocket/REST routes, session and task
+handlers remain incomplete, and native app cutover is still blocked. Source
+only; no installed service or user data was changed.
+
+## Native public health gate and ordinary HTTP authentication
+
+The independent Rust service now separates ordinary desktop/mobile token
+authentication from its strict native control realm. Its public `/api/health`
+route reports HTTP 503, `ok:false` and `client_api_ready:false` while the
+session, event and task contracts are incomplete. This prevents the desktop
+from treating the partial service as connected.
+
+Validation: an isolated real `agentsd` HTTP process accepted Bearer, current
+and legacy token headers, and a URL token on health, while rejecting missing
+credentials. The strict admin route continued to reject Bearer and URL tokens.
+Rust API tests and the independent server build passed. The desktop workflow
+was not exercised because this gate intentionally cannot pass connection
+acceptance. Availability: source only; no client cutover.
+
+## Native event catch-up reader
+
+The Rust chat crate now reads forward event pages through a fixed sequence
+boundary. Its continuation records the open file's identity and size. When a
+log is replaced or shrinks between pages, the next page scans by sequence so
+a stale byte offset cannot skip events. Hidden raw rows still advance scanned
+sequence progress; the caller supplies the client projection and must deliver
+the page before acknowledging that progress. Decimal cursors are not limited
+to a machine integer.
+
+Validation: Rust chat tests covered pagination with hidden rows, an atomic
+replacement between pages and during projection, same-inode shrinkage, a later event beyond the
+fixed boundary, and a 101-digit sequence. Chat tests and the independent
+server build passed. This is a source-only persistence component. No public
+event WebSocket or desktop workflow was exercised: client-safe filtering,
+gap-free live registration, health and session endpoints are still pending,
+and `client_api_ready` remains false.
+
+## Native Codex goals admin routes
+
+The independent Rust HTTP service now serves legacy
+`GET /api/admin/codex/goals` and `PUT /api/admin/codex/goals` under exact
+native admin token rules. The retired server-wide goals switch remains
+enabled. PUT accepts the legacy boolean forms and rejects attempts to disable
+goals; malformed and oversized bodies receive bounded errors before mutation.
+A HEAD request returns 405, matching the registered method. The rest of the
+client API remains on the maintained host; native client readiness is false.
+
+Validation: a fresh isolated `agentsd` process answered authenticated GET and
+PUT with the expected complete JSON document, rejected missing and URL tokens
+with 401, a browser Origin with 403, HEAD with 405, disable with 409, and
+selected transport/schema errors with their existing bodies. The 23 maintained
+legacy Codex goals admin tests passed. Rust API/server build and tests passed.
+No actual desktop workflow can use this independent server yet,
+because health, sessions and event routes have not cut over. Availability:
+source only.
+
+## Native ordinary client authentication policy
+
+The Rust identity crate now implements the existing ordinary client token
+sources: Bearer, current and legacy token headers, and URL token. This is kept
+separate from the strict native control realm. The Python bridge exposes the
+policy for differential verification. No public HTTP route has cut over yet.
+
+Validation: Rust identity tests passed. An isolated freshly built extension
+matched the maintained Python `request_authorized` policy across empty,
+ASCII and Unicode tokens, normalized HTTP header combinations, duplicate
+headers and URL tokens. This tests the policy, not a desktop request to a
+Rust public route. Availability: source only.
+
+## Native Codex manager host lifetime
+
+The execution manager now owns a full task callback and its SDK lease after
+admission. Lease selection completes before admission; a shutdown race either
+refuses the new task or joins its complete callback. Isolated real-stdio tests
+drop the waiter and close the manager while the admitted callback is held,
+then verify the SDK operation completed. Twelve focused manager cases and
+execution all-target checks passed. Public turn/event adapters remain pending.
+
+The authenticated internal HTTP lease check now uses that owned callback for
+an actual native `config/read` RPC. An isolated cross-boundary test disconnects
+the HTTP client after the SDK receives the request, signals server shutdown,
+confirms shutdown still waits, then releases the SDK response and observes clean
+exit. The route returns no provider configuration. This verifies accepted
+request retention through the native server/SDK boundary, not public app turn
+handling or provider content parity.
+
+The independent Rust server can now own the native Codex manager from completed
+startup recovery through process shutdown when given explicit absolute Codex
+binary and home paths. It closes the manager before its session registry. The
+existing client readiness gate remains false while public lease routing and
+event projection are pending.
+
+An authenticated native internal lease-check route now crosses HTTP
+authorization, persisted session lookup, manager selection and real SDK stdio
+startup without creating a user turn. Its response contains only session ID
+and process generation. The original public Codex and turn routes have not
+cut over.
+
+Validation: the API/server Rust tests and build passed. A focused cross-boundary
+test started a fresh isolated `agentsd` and native Codex peer, verified 401 for
+an unauthenticated request, then two successful requests selecting the same SDK
+generation, followed by clean SIGTERM. No Codex turn or public
+desktop workflow was exercised through this host, so app and live provider
+acceptance remain pending. Availability: source only.
+
+## Native Codex manager retirement ownership
+
+The internal Rust manager now retains accepted unused-generation retirement
+after its waiter disappears. Eviction fences admission before removing routing
+entries; shutdown joins the owned cleanup worker. Cleanup attempts every evicted
+generation even if an earlier close reports an error. No public API cutover or
+release is included.
+
+Validation on the source worktree: ten real-stdio/private-storage manager cases,
+three execution unit tests, execution all-target checks and the fixture driver
+build passed. A regression discards the retirement handle after revoked startup
+admission and observes actual child exit before manager shutdown. Test private
+state permissions no longer depend on the invoking shell's umask. Actual isolated
+Codex SDK journeys passed normal-to-custom and custom-to-normal routing, shared
+generation reuse, borrower-triggered handoff, retained tool/goal/history context,
+unrelated busy completion and unchanged normal configuration. Model endpoints
+and credentials were synthetic. These are internal service checks; public app
+transport, live-model/native-client parity and signed upgrades remain untested
+for this manager. Availability: source only; no installed service changed.
+
 ## Native cross-chat ledger transaction ownership
 
 Added a Rust cross-chat feature split into schema/migrations, envelope
@@ -16042,3 +16868,185 @@ host-crash supervision, other providers/features, whole-service performance and
 signed upgrade/rollback remain active migration work. Native client readiness
 stays false; the full migration goal remains active. No release, artifact upload,
 deployment or user's working application/service was operated.
+
+## Rust event WebSocket history reader bridge
+
+The maintained server can opt into Rust scanning for event WebSocket history
+catch-up with `AGENTSDOCK_RUST_EVENT_CATCHUP=1`. Rust owns fixed-boundary
+paging and generation-bound byte continuations. The host retains sparse-index
+lookup, client visibility/redaction, the delivery lock and live subscription;
+Rust revalidates an indexed offset when opening the event file. This changes
+no public route or default behavior.
+
+Verification on development source/native crates 0.1.0: 23 focused Python
+catch-up, index and differential checks and the chat/bridge Rust tests passed.
+An isolated offscreen Electron app used real server HTTP and event WebSocket
+connections for chat navigation, unread state and restart with the flag on.
+That app run did not establish a historical gap requiring Rust catch-up; the
+direct WebSocket catch-up tests cover that branch. The provider was synthetic.
+The independent Rust event WebSocket and complete client API remain pending;
+`client_api_ready` stays false. Availability is source only, with no release
+or deployment.
+
+## Native session-list readiness boundary
+
+The standalone Rust listener now authenticates `GET /api/sessions` and returns
+`{"sessions":[]}` for an empty owned registry. With any persisted session it
+returns 503 until Rust can provide the runtime facts required by the existing
+public-session projection; it never serializes raw private registry rows.
+The public health gate remains 503 and `client_api_ready:false`.
+
+Two isolated real-HTTP checks covered ordinary authorization, empty-list
+response, nonempty refusal and private-field non-disclosure. The API crate
+tests and server build passed. This is source-only work. The desktop could not
+use the standalone listener because its required health and remaining session,
+event and task contracts are still unavailable; no app acceptance is claimed.
+
+## Native pristine Codex session summary
+
+The standalone `GET /api/sessions?summary=true` now serves nonempty lists only
+when every row is an unbound, event-free default Codex placeholder with no
+pending provider change, alert, fork or runtime state. It uses the Rust public
+session whitelist and ordering, with static facts derived from those strict
+conditions. A mixed list fails as a whole with 503. Detail mode and other
+session states remain unavailable; the health gate stays 503.
+
+An isolated real-HTTP test compared every returned field for two sessions
+against the maintained Python `public_session` projection and checked
+ordering and private-field exclusion. A mixed pristine/active fixture returned
+503 without partial data. Three focused HTTP checks, API Clippy and server
+build passed. Availability is source only; no desktop cutover or release.
+
+## Native creation-event proof for session summaries
+
+Standalone Rust startup now checks candidate unbound Codex placeholders'
+event files through the retained private-directory descriptors. A missing
+journal or exactly one matching `session_created` row can support the static
+summary facts; an extra, foreign, malformed or unsafe journal leaves the
+session unavailable. The real new-chat `_empty_chat_cleanup` marker is accepted
+only when no client dismissal is stored. Event evidence is captured before the
+listener opens and is scoped to candidate placeholders.
+
+An isolated real-HTTP fixture with one creation event matched the maintained
+Python public summary field for field. Missing, extra and foreign events each
+returned 503. Four focused HTTP checks, API/storage tests and the server build
+passed. The standalone listener still lacks active-session fact recovery,
+event streams and task routes; public health and `client_api_ready` remain
+unavailable. Source only, with no desktop cutover, release or deployment.
+
+## Local server and desktop build verification
+
+Source base: `e30152ea` with uncommitted changes. Maintained Python server
+version 0.1.6; native Rust crate and wheel version 0.1.0.
+
+The maintained Rust workspace passed locked tests, all-feature Clippy with
+warnings denied, release server/bridge builds and all-feature release binary
+and example builds. A native wheel and source archive were built from an
+isolated staged copy of the current source; the wheel imported in a clean
+environment. The standalone HTTP health, Codex API, goals and manager tests
+passed (19 cases). The maintained Python server's isolated native bridge/event
+and session domain groups passed (363 and 532 cases, with one domain skip).
+
+Desktop version 1.0.12-beta.8 (build 1278) passed TypeScript checking,
+production compilation, 6,361 Vitest cases (six skipped), and 15 Node tests.
+The local Linux unpacked Electron package contains the compiled app and
+resources. Root script suites passed 422 Node and 198 Python cases; CLI and
+packaging checks passed another 58 Node and 25 Python cases. The API contract
+and native-license inventory checks passed. Packaging now uses deterministic
+file modes for staged npm metadata, and historical signed installer checks use
+the pinned archived installer bytes. The desktop updater metadata points at
+the canonical repository. No release was published.
+
+An isolated offscreen Electron run exercised session list, unread/read state,
+reordering, restart, inbox deletion and real HTTP/WebSocket transport against
+an isolated maintained server with the built native extension. The provider
+was synthetic. The standalone Rust listener still lacks the active-session,
+task and event contracts needed for desktop cutover; `client_api_ready` remains
+false. Live-provider parity, old-installation signed-update replay and a full
+standalone Rust desktop journey remain unaccepted. Availability: local build
+only, with no installation or deployment.
+
+### Local Rust preview deployment and desktop installation
+
+Installed the loopback-only Rust preview as a separate local user service and
+updated the existing Linux desktop installation, retaining its previous package
+for rollback. A separate launcher opens the Rust profile. The maintained Python
+service continues to own existing chats. The preview Codex process uses the
+machine's existing outbound proxy and Codex authentication.
+
+Fixed desktop chat creation on servers without per-chat sub-agent limits.
+An inherited limit is omitted when the server lacks that capability. Explicit
+limits and reset requests on existing chats still require capability support.
+Type checking, the production build and 84 focused tests passed. From the
+installed Folio package, opened the preview profile, created a chat in the
+sidebar, sent a prompt, saw a live Codex reply and verified the persisted read
+cursor. Packaged Electron also exercised busy Send Now and chat switching
+against an isolated Rust instance with a synthetic model endpoint.
+
+Restarting the preview during an unfinished turn can leave that chat busy and
+prevent queued work from starting. The affected disposable data was archived.
+Full provider parity and migration of existing data remain unverified. This
+installation is a local preview and does not authorize a public release.
+
+### Rust preview queue recovery after a server restart
+
+Before accepting requests, the Rust service now records an interruption for a
+verified application run still open in the journal. The original prompt is not
+replayed and committed output is retained. Shutdown-driven stops resume pending
+messages in FIFO order after startup. A user Stop still leaves the queue
+paused. Folio shows a server interruption separately from a user stop.
+
+Reproduced the blocked queue on the previous binary. The rebuilt Linux Folio
+package reconnected to an isolated Rust service after both SIGKILL and SIGTERM
+mid-turn, displayed the interruption, rendered the queued successor's reply,
+and persisted its read state. The journey used the actual Codex CLI with a
+synthetic Responses endpoint. The Rust unit suites, public HTTP regressions,
+desktop typecheck, production build, and 190 targeted desktop tests passed.
+Updated the local Rust preview and existing Folio installation with rollback
+copies. The installed app rendered a live Codex reply through the redeployed
+preview. Existing preview chats were retained, and the incumbent Python
+service continues serving the main profile.
+
+### Rust preview workspace files and IDE Side chat
+
+The local Rust preview now advertises and serves workspace files for the
+selected chat root. Folio's Files panel and the Code OSS mapping share the
+relative file routes for listing, searching, opening and revision-checked
+UTF-8 saves. Absolute paths outside the chat root, additional mapped roots,
+binary previews, and file creation, rename and deletion remain outside the
+preview workspace contract.
+
+The Code OSS chat adds Folio's shared Side chat popover, controller and
+server-owned synchronization. The IDE keeps requests and notifications scoped
+to the selected chat on its bound server. Side chat requires the connected
+server's existing native provider capability.
+
+In isolated Folio and Code OSS, opened the Rust chat's mapped workspace and
+saved an existing text file through the real editor and Rust process. Through
+the maintained server and native Codex CLI with a controlled Responses endpoint,
+opened the IDE side chat, confirmed that the parent tool result reached the
+native fork, followed up and cancelled, and verified the main chat did not
+start another turn. A separate live Codex check confirmed that Side chat could
+recall a marker from the parent conversation. Claude was not exercised.
+
+### IDE image and video previews in the local Folio installation
+
+The IDE shared gallery now updates when its scoped media transport receives
+preview bytes, including attachments discovered in timeline events. The bridge
+uses Folio's authenticated preview response so the IDE receives compatible video
+formats and normalized images. Opening another chat discards the previous chat's
+preview sources.
+
+An isolated run reproduced the original HEVC playback failure in Code OSS
+while Folio could open the same attachment. The replacement package rendered
+PNG and HEVC fixtures in both Folio and Code OSS, and the IDE player advanced
+and sought through the compatible video. Type checking, production packaging
+and 234 focused tests passed. Installed the verified Linux package at the
+existing launcher path and retained the previous package for rollback.
+
+The installed desktop already contained the workspace client changes, while
+the running local Rust preview still returned 404 for workspace files. Updated
+that preview service in place and retained its previous executable for
+rollback. All four existing preview chats passed authenticated workspace root
+and listing checks. The installed Folio opened a file in a disposable chat
+through the redeployed preview. The maintained Python service stayed online.

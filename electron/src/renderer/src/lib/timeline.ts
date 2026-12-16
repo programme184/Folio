@@ -61,6 +61,7 @@ export interface ProgressItem {
   startedAt?: string
   finishedAt?: string
   stoppedAt?: string
+  interruptedByServer?: boolean
   /** Explicit terminal arrival, including stops with no assistant output. */
   terminalSeq?: number
   /** Lifecycle rows embedded chronologically in the one live progress surface. */
@@ -96,6 +97,7 @@ export interface TurnItem {
   startedAt?: string
   finishedAt?: string
   stoppedAt?: string
+  interruptedByServer?: boolean
   /** Presentation boundary only; never changes provider/run ownership. */
   terminalSeq?: number
   purpose?: string | null
@@ -788,6 +790,9 @@ export class TimelineProjector {
       if (event.type === 'turn_finished') {
         if (event.stopped) {
           turn.stoppedAt ||= event.ts
+          if (event.recovered_after_restart === true || event.interrupted_by_shutdown === true) {
+            turn.interruptedByServer = true
+          }
         }
         turn.finishedAt = event.ts
         turn.terminalSeq = event.seq
@@ -2210,6 +2215,7 @@ function renderTimelineItem(item: TimelineItem): RenderTimelineItem[] {
         startedAt: segment.after ? activityEvents[0]?.ts ?? segment.after.ts : item.startedAt,
         finishedAt: last ? item.finishedAt : segment.finals.at(-1)?.ts,
         stoppedAt: last ? item.stoppedAt : undefined,
+        interruptedByServer: last ? item.interruptedByServer : undefined,
         terminalSeq: last && item.finishedAt ? item.terminalSeq : undefined
       })
     }
@@ -2360,6 +2366,7 @@ export function reconcileRenderTimelineItems(previous: RenderTimelineItem[], nex
       sameReferences(before.finalEvents ?? [], item.finalEvents ?? []) &&
       sameReferences(before.orderingFinalEvents ?? [], item.orderingFinalEvents ?? []) &&
       before.finishedAt === item.finishedAt && before.stoppedAt === item.stoppedAt &&
+      before.interruptedByServer === item.interruptedByServer &&
       before.terminalSeq === item.terminalSeq &&
       sameReferences(before.events, item.events) &&
       sameReferences(before.sourceEvents ?? [], item.sourceEvents ?? []) &&
@@ -2382,7 +2389,7 @@ function timelineItemEqual(a: TimelineItem, b: TimelineItem): boolean {
   }
   if (a.kind === 'turn' && b.kind === 'turn') {
     return a.user === b.user && a.startedAt === b.startedAt && a.finishedAt === b.finishedAt &&
-      a.stoppedAt === b.stoppedAt && a.terminalSeq === b.terminalSeq &&
+      a.stoppedAt === b.stoppedAt && a.interruptedByServer === b.interruptedByServer && a.terminalSeq === b.terminalSeq &&
       a.afterSeq === b.afterSeq && a.throughSeq === b.throughSeq &&
       a.providerThreadId === b.providerThreadId &&
       a.purpose === b.purpose && sameReferences(a.assistant, b.assistant) &&

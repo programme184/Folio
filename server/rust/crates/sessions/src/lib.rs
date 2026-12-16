@@ -1,4 +1,5 @@
 //! Session domain rules independent of HTTP, provider SDKs and Python.
+pub mod application_events;
 pub mod creation;
 pub mod deletion;
 pub mod identity;

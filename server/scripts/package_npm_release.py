@@ -71,7 +71,9 @@ def stage_package(root: Path, destination: Path) -> tuple[str, set[str]]:
     metadata["version"] = version
     metadata.pop("private")
     destination.mkdir(parents=True, exist_ok=False)
-    (destination / "package.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    staged_metadata = destination / "package.json"
+    staged_metadata.write_text(json.dumps(metadata, indent=2) + "\n")
+    staged_metadata.chmod(0o644)
     copy_regular(root / "npm" / "README.md", destination / "README.md")
     copy_regular(legal_root / "LICENSE", destination / "LICENSE")
     copy_regular(legal_root / "NOTICE", destination / "NOTICE")
@@ -97,7 +99,10 @@ def verify_archive(path: Path, expected: set[str], staged: Path) -> None:
             if stream is None or stream.read() != source.read_bytes():
                 raise ValueError(f"npm changed a staged payload: {member.name}")
             if member.mode != (source.stat().st_mode & 0o777):
-                raise ValueError(f"npm changed executable permissions: {member.name}")
+                raise ValueError(
+                    f"npm changed executable permissions: {member.name} "
+                    f"archive={member.mode:o} staged={source.stat().st_mode & 0o777:o}"
+                )
 
 
 def prepare(root: Path, output: Path, *, npm: str = "npm", minimum_server_api_contract: int = 8, require_clean_source: bool = False) -> dict:

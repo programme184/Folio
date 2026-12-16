@@ -1481,8 +1481,9 @@ def root_normalization_contract(bundle: Path, receipt: dict) -> str:
                      else BETA1101_ROOT_NORMALIZING_INSTALLER_SHA256 if version in {"1.0.10-beta.1", "1.0.10-beta.2", "1.0.10-beta.3", "1.0.10-beta.4", "1.0.10-beta.5", "1.0.10-beta.6", "1.0.10"}
                      else STABLE109_ROOT_NORMALIZING_INSTALLER_SHA256 if version == "1.0.9"
                      else ROOT_NORMALIZING_INSTALLER_SHA256)
-    need(installers[0] == installers[1] == read_regular(ROOT / "server/install.sh", 2 * 1024 * 1024)
-         and sha(installers[0]) == expected_hash,
+    # Historical signed candidates retain their reviewed bytes even after the
+    # source checkout advances. The two accepted archives must agree exactly.
+    need(installers[0] == installers[1] and sha(installers[0]) == expected_hash,
          "Signed installer root-normalization behavior is not the reviewed exact implementation.")
     return expected_hash
 

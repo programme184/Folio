@@ -117,8 +117,8 @@ describe('App split workspace files', () => {
     expect(useAppStore.getState().focusedChatPane).toBe('tertiary')
     fireEvent.keyDown(window, { key: 'ArrowLeft', ...modifiers })
     expect(useAppStore.getState().focusedChatPane).toBe('secondary')
-    fireEvent.click(screen.getByRole('button', { name: '3 panes' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Three columns' }))
+    act(() => useAppStore.getState().setChatThreePaneLayout('split'))
+    act(() => useAppStore.getState().setChatThreePaneLayout('columns'))
     expect(screen.getByRole('textbox', { name: 'Draft chat-b' })).toHaveValue('Keep center draft')
   })
 

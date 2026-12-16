@@ -15,6 +15,7 @@ import { useTransientClose } from '../lib/transient-close'
 import { requestOpenAgentFile, workspacePathForAgentFile } from '../lib/workspace-file-links'
 import { useAppStore } from '../store/app-store'
 import { NativeFileDragSurface } from './NativeFileDragSurface'
+import { useAgentMediaSource } from '../lib/agent-media-source'
 
 export const MediaGrid = memo(function MediaGrid({ files, sessionId, profileScope, onFind, compact = false, pinnedItemIds = EMPTY_PIN_IDS }: {
   files: AgentFile[]; sessionId: string; profileScope: WorkspaceProfileScope | null; onFind?: (file: AgentFile) => void; compact?: boolean; pinnedItemIds?: ReadonlySet<string>
@@ -49,9 +50,7 @@ const MediaTile = memo(function MediaTile({ file, sessionId, profileScope, works
   useLocale()
   const shared = window.agentsDock.sharedChat === true
   const type = effectiveFileContentType(file)
-  const source = profileScope
-    ? window.agentsDock.files.mediaURL(profileScope.profileId, profileScope.profileGeneration, sessionId, file.id)
-    : undefined
+  const source = useAgentMediaSource(profileScope?.profileId, profileScope?.profileGeneration ?? 0, sessionId, file)
   const media = (type.startsWith('image/') || type.startsWith('video/')) && (!shared || Boolean(source))
   const workspacePath = workspacePathForAgentFile(file, workspaceRoot)
   const canOpenInEditor = !shared && (Boolean(workspacePath) || isInternalViewerFile(file))
@@ -152,6 +151,7 @@ export function MediaPreviewDialog({ sessionId, file, files = EMPTY_MEDIA_FILES,
   useLocale()
   const activeProfileId = useAppStore(state => state.activeProfileId)
   const profileGeneration = useAppStore(state => state.profileGeneration)
+  const source = useAgentMediaSource(activeProfileId, profileGeneration, sessionId, file)
   const shared = window.agentsDock.sharedChat === true
   useTransientClose(Boolean(file), onClose)
   const gallery = useMemo(() => {
@@ -183,9 +183,6 @@ export function MediaPreviewDialog({ sessionId, file, files = EMPTY_MEDIA_FILES,
   }, [file, gallery.length, navigate, onSelect])
 
   if (!file) return null
-  const source = activeProfileId
-    ? window.agentsDock.files.mediaURL(activeProfileId, profileGeneration, sessionId, file.id)
-    : undefined
   const video = effectiveFileContentType(file).startsWith('video/')
   const canGoPrevious = Boolean(onSelect && index > 0)
   const canGoNext = Boolean(onSelect && index >= 0 && index < gallery.length - 1)

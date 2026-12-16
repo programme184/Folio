@@ -4,5 +4,23 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+fixture-tools = []
+
+[[example]]
+name = "event_delivery_driver"
+required-features = ["fixture-tools"]
+
 [dependencies]
 agentsdock-journal-scan = { path = "../journal_scan" }
+agentsdock-contracts = { path = "../contracts" }
+agentsdock-lifecycle = { path = "../lifecycle" }
+agentsdock-storage = { path = "../storage" }
+serde_json = { version = "1", features = ["arbitrary_precision"] }
+serde = "1"
+tokio = { version = "1", features = ["rt", "sync", "macros"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-std", "io-util"] }
+libc = "0.2"

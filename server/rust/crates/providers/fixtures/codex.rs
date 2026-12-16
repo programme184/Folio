@@ -32,12 +32,36 @@ fn main() {
     let mut scenario = runtime::Scenario::default();
     for line in std::io::stdin().lock().lines() {
         let message = agentsdock_contracts::json::parse(&line.unwrap()).unwrap();
+        let gated_config = message["method"] == "config/read"
+            && std::env::var_os("AGENTSDOCK_CODEX_RPC_CONFIG_GATE").is_some();
+        if gated_config {
+            let entered = std::env::var_os("AGENTSDOCK_CODEX_RPC_CONFIG_ENTERED").unwrap();
+            std::fs::write(entered, b"entered").unwrap();
+            let gate = std::env::var_os("AGENTSDOCK_CODEX_RPC_CONFIG_GATE").unwrap();
+            let _ = std::fs::read(gate).unwrap();
+        }
         let id = message["id"].clone();
         let params = &message["params"];
         if scenario.handle(&message, &output) {
+            if gated_config {
+                let completed = std::env::var_os("AGENTSDOCK_CODEX_RPC_CONFIG_COMPLETED").unwrap();
+                std::fs::write(completed, b"completed").unwrap();
+            }
             continue;
         }
         match message["method"].as_str().unwrap_or("") {
+            "initialize" if params["fixture"] == "gate" => {
+                use std::io::Read;
+                let mut signal = [0];
+                std::fs::File::open(params["gate"].as_str().unwrap())
+                    .unwrap()
+                    .read_exact(&mut signal)
+                    .unwrap();
+                emit(
+                    &output,
+                    json!({"id":id,"result":{"userAgent":"native-fixture"}}),
+                );
+            }
             "initialize" if params["fixture"] == "hang" => (),
             "initialize" if params["fixture"] == "scalar" => {
                 emit(&output, json!({"id":id,"result":false}))
@@ -128,13 +152,19 @@ fn main() {
                 // stdout stays inherited so EOF cannot supervise this case.
                 #[cfg(unix)]
                 {
-                    let child = std::process::Command::new(std::env::current_exe().unwrap())
+                    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
                         .arg("--descendant")
                         .env("AGENTSDOCK_CODEX_RPC_FIXTURE", "1")
                         .spawn()
                         .unwrap();
-                    emit(&output, json!({"id":id,"result":{"pid":child.id()}}));
-                    std::process::exit(0);
+                    let child_id = child.id();
+                    std::thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                    emit(&output, json!({"id":id,"result":{"pid":child_id}}));
+                    if params["holdLeader"] != true {
+                        std::process::exit(0);
+                    }
                 }
             }
             "" if !id.is_null() => emit(

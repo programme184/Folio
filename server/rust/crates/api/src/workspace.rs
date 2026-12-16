@@ -1,0 +1,512 @@
+//! Workspace file access confined to the selected chat's working directory.
+use super::ServiceState;
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, RawQuery, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use rustix::fd::OwnedFd;
+use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{File, Metadata},
+    io::{Read, Write},
+    os::unix::fs::MetadataExt,
+    path::{Component, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+const MAX_TEXT: usize = 2 * 1024 * 1024;
+const MAX_ENTRIES: usize = 20_000;
+const READ_FLAGS: OFlags = OFlags::RDONLY
+    .union(OFlags::CLOEXEC)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NONBLOCK);
+static WRITES: Mutex<()> = Mutex::new(());
+static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+type Failure = (StatusCode, Json<Value>);
+type Result<T> = std::result::Result<T, Failure>;
+
+pub fn routes() -> Router<Arc<ServiceState>> {
+    Router::new()
+        .route("/api/sessions/{id}/workspace", get(info))
+        .route("/api/sessions/{id}/workspace/entries", get(entries))
+        .route("/api/sessions/{id}/workspace/search", get(search))
+        .route(
+            "/api/sessions/{id}/workspace/file",
+            get(read)
+                .put(write)
+                .layer(DefaultBodyLimit::max(MAX_TEXT * 6 + 8192)),
+        )
+}
+
+pub fn capability() -> Value {
+    json!({
+        "available": true, "required": false, "version": 1,
+        "max_text_file_bytes": MAX_TEXT, "relative_paths_only": true,
+    })
+}
+
+fn fail(status: StatusCode, code: &str, message: &str) -> Failure {
+    (
+        status,
+        Json(json!({"detail":{"code":code,"message":message}})),
+    )
+}
+
+fn io_error(error: rustix::io::Errno) -> Failure {
+    use rustix::io::Errno;
+    match error {
+        Errno::NOENT => fail(
+            StatusCode::NOT_FOUND,
+            "workspace_file_not_found",
+            "Workspace path not found.",
+        ),
+        Errno::LOOP | Errno::ACCESS | Errno::PERM => fail(
+            StatusCode::FORBIDDEN,
+            "workspace_permission_denied",
+            "Workspace access denied.",
+        ),
+        Errno::NOTDIR | Errno::ISDIR | Errno::NAMETOOLONG => invalid_path(),
+        _ => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "workspace_io_error",
+            "Could not access workspace path.",
+        ),
+    }
+}
+
+fn std_io_error(error: std::io::Error) -> Failure {
+    io_error(rustix::io::Errno::from_io_error(&error).unwrap_or(rustix::io::Errno::IO))
+}
+
+fn invalid_path() -> Failure {
+    fail(
+        StatusCode::BAD_REQUEST,
+        "invalid_workspace_path",
+        "Use a path inside the chat working directory.",
+    )
+}
+
+fn too_large() -> Failure {
+    fail(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "workspace_file_too_large",
+        "File exceeds the workspace text limit.",
+    )
+}
+
+fn conflict() -> Failure {
+    fail(
+        StatusCode::CONFLICT,
+        "workspace_revision_conflict",
+        "The file changed on disk. Reload it before saving.",
+    )
+}
+
+fn parts(path: &str) -> Result<Vec<&str>> {
+    if path.len() > 4096 || path.contains(['\0', '\\']) || path.starts_with('/') {
+        return Err(invalid_path());
+    }
+    if path.is_empty() {
+        return Ok(Vec::new());
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    if parts.len() > 128
+        || parts
+            .iter()
+            .any(|p| p.is_empty() || matches!(*p, "." | "..") || p.len() > 255)
+    {
+        return Err(invalid_path());
+    }
+    Ok(parts)
+}
+
+struct Workspace {
+    root: PathBuf,
+    archived: bool,
+}
+
+impl Workspace {
+    fn open(&self) -> Result<OwnedFd> {
+        // Pin each directory from / so replacing a saved ancestor with a
+        // symlink cannot silently relocate the chat's workspace.
+        let mut fd =
+            fs::open("/", READ_FLAGS | OFlags::DIRECTORY, Mode::empty()).map_err(io_error)?;
+        for part in self.root.components() {
+            if let Component::Normal(name) = part {
+                fd = open_directory(&fd, name)?;
+            }
+        }
+        Ok(fd)
+    }
+
+    fn directory(&self, parts: &[&str]) -> Result<OwnedFd> {
+        let mut fd = self.open()?;
+        for part in parts {
+            fd = open_directory(&fd, *part)?;
+        }
+        Ok(fd)
+    }
+}
+
+fn open_directory(parent: &OwnedFd, name: impl rustix::path::Arg) -> Result<OwnedFd> {
+    fs::openat(parent, name, READ_FLAGS | OFlags::DIRECTORY, Mode::empty()).map_err(io_error)
+}
+
+async fn with_workspace<F>(state: Arc<ServiceState>, id: String, work: F) -> Response
+where
+    F: FnOnce(Workspace) -> Result<Value> + Send + 'static,
+{
+    let result = async {
+        let unavailable = || {
+            fail(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "workspace_unavailable",
+                "Workspace temporarily unavailable.",
+            )
+        };
+        if !state.native_desktop_preview || state.ownership.validate().is_err() {
+            return Err(unavailable());
+        }
+        let permit = WORKERS.try_acquire().map_err(|_| unavailable())?;
+        let rows = state.sessions.snapshot().await.map_err(|_| unavailable())?;
+        let row = rows.records.get(&id).ok_or_else(|| {
+            fail(
+                StatusCode::NOT_FOUND,
+                "session_not_found",
+                "Chat not found.",
+            )
+        })?;
+        let root = row["cwd"]
+            .as_str()
+            .map(PathBuf::from)
+            .filter(|p| {
+                p.is_absolute()
+                    && !p
+                        .components()
+                        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+            })
+            .ok_or_else(unavailable)?;
+        let archived = agentsdock_sessions::scalar::truth(&row["archived"]);
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            work(Workspace { root, archived })
+        })
+        .await
+        .map_err(|_| unavailable())?
+    }
+    .await;
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(failure) => failure.into_response(),
+    }
+}
+
+type Query = std::collections::HashMap<String, String>;
+
+fn query(raw: Option<String>) -> Query {
+    form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes())
+        .into_owned()
+        .collect()
+}
+
+fn number(query: &Query, name: &str, default: usize, min: usize, max: usize) -> Result<usize> {
+    query.get(name).map_or(Ok(default), |value| {
+        value
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (min..=max).contains(n))
+            .ok_or_else(invalid_path)
+    })
+}
+
+async fn info(State(state): State<Arc<ServiceState>>, Path(id): Path<String>) -> Response {
+    with_workspace(state, id, |ws| {
+        ws.open()?;
+        Ok(json!({
+            "root":ws.root,"name":ws.root.file_name().and_then(|name| name.to_str()).unwrap_or("/"),
+            "read_only":ws.archived,"capability_version":1,"max_text_file_bytes":MAX_TEXT,
+        }))
+    })
+    .await
+}
+
+fn directory_entries(fd: &OwnedFd, prefix: &str, archived: bool) -> Result<Vec<Value>> {
+    let mut entries = Vec::new();
+    for (index, item) in Dir::read_from(fd).map_err(io_error)?.enumerate() {
+        if index >= MAX_ENTRIES + 2 {
+            return Err(fail(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "workspace_directory_too_large",
+                "Workspace directory has too many entries.",
+            ));
+        }
+        let item = item.map_err(io_error)?;
+        let c_name = item.file_name();
+        let Ok(name) = c_name.to_str() else {
+            continue;
+        };
+        if matches!(name, "." | "..") || name.contains('\\') {
+            continue;
+        }
+        let meta = match fs::statat(fd, c_name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => stat,
+            Err(rustix::io::Errno::NOENT) => continue,
+            Err(error) => return Err(io_error(error)),
+        };
+        let kind = match FileType::from_raw_mode(meta.st_mode) {
+            FileType::RegularFile => "file",
+            FileType::Directory => "directory",
+            FileType::Symlink => "symlink",
+            _ => continue,
+        };
+        let path = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let mtime_ns = i128::from(meta.st_mtime) * 1_000_000_000 + i128::from(meta.st_mtime_nsec);
+        entries.push(json!({
+            "name":name,"path":path,"kind":kind,"hidden":name.starts_with('.'),
+            "size":(kind=="file").then_some(meta.st_size),
+            "mtime_ns":i64::try_from(mtime_ns).ok(),
+            "writable":kind=="file" && !archived && meta.st_nlink==1 && meta.st_mode & 0o222 != 0,
+        }));
+    }
+    entries.sort_by_cached_key(|entry| {
+        let name = entry["name"].as_str().expect("workspace entry name");
+        (
+            entry["kind"] != "directory",
+            name.to_lowercase(),
+            name.to_owned(),
+        )
+    });
+    Ok(entries)
+}
+
+async fn entries(
+    State(state): State<Arc<ServiceState>>,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    with_workspace(state, id, |ws| {
+        let q = query(raw);
+        let path = q.get("path").map_or("", String::as_str);
+        let offset = number(&q, "offset", 0, 0, usize::MAX)?;
+        let limit = number(&q, "limit", 500, 1, 1000)?;
+        let fd = ws.directory(&parts(path)?)?;
+        let entries = directory_entries(&fd, path, ws.archived)?;
+        let total = entries.len();
+        let entries: Vec<_> = entries.into_iter().skip(offset).take(limit).collect();
+        Ok(json!({"root":ws.root,"path":path,"entries":entries,"total":total,"offset":offset,"limit":limit,"has_more":offset.saturating_add(entries.len())<total}))
+    }).await
+}
+
+async fn search(
+    State(state): State<Arc<ServiceState>>,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    with_workspace(state, id, |ws| {
+        let q = query(raw);
+        let query = q.get("q").map_or("", String::as_str);
+        if query.len() > 500 { return Err(invalid_path()); }
+        let needle = query.to_lowercase();
+        let limit = number(&q, "limit", 100, 1, 200)?;
+        let mut paths = vec![String::new()];
+        let mut scanned = 0;
+        let mut matches = Vec::new();
+        while let Some(path) = paths.pop() {
+            let fd = ws.directory(&parts(&path)?)?;
+            for entry in directory_entries(&fd, &path, ws.archived)? {
+                scanned += 1;
+                let path = entry["path"].as_str().expect("workspace entry path");
+                if entry["kind"] == "directory" && entry["name"] != ".git" {
+                    paths.push(path.to_owned());
+                }
+                if path.to_lowercase().contains(&needle) {
+                    matches.push(entry);
+                }
+                if matches.len() > limit || scanned >= MAX_ENTRIES {
+                    matches.truncate(limit);
+                    return Ok(json!({"root":ws.root,"query":query,"entries":matches,"scanned":scanned,"limit":limit,"truncated":true}));
+                }
+            }
+        }
+        Ok(json!({"root":ws.root,"query":query,"entries":matches,"scanned":scanned,"limit":limit,"truncated":false}))
+    }).await
+}
+
+struct TextFile {
+    metadata: Metadata,
+    text: String,
+    revision: String,
+}
+
+impl TextFile {
+    fn open(parent: &OwnedFd, name: &str) -> Result<Self> {
+        let file =
+            File::from(fs::openat(parent, name, READ_FLAGS, Mode::empty()).map_err(io_error)?);
+        let metadata = file.metadata().map_err(std_io_error)?;
+        if !metadata.is_file() {
+            return Err(invalid_path());
+        }
+        if metadata.len() > MAX_TEXT as u64 {
+            return Err(too_large());
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_TEXT as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(std_io_error)?;
+        if bytes.len() > MAX_TEXT {
+            return Err(too_large());
+        }
+        let mut digest = Sha256::new();
+        digest.update(metadata.dev().to_le_bytes());
+        digest.update(metadata.ino().to_le_bytes());
+        digest.update(metadata.ctime().to_le_bytes());
+        digest.update(metadata.ctime_nsec().to_le_bytes());
+        digest.update(&bytes);
+        let revision = format!("{:x}", digest.finalize());
+        let text = String::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.contains('\0'))
+            .ok_or_else(|| {
+                fail(
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                    "workspace_binary_file",
+                    "This workspace file is not UTF-8 text.",
+                )
+            })?;
+        Ok(Self {
+            metadata,
+            text,
+            revision,
+        })
+    }
+
+    fn writable(&self) -> bool {
+        self.metadata.nlink() == 1 && self.metadata.mode() & 0o222 != 0
+    }
+
+    fn response(&self, ws: &Workspace, path: &str, name: &str) -> Value {
+        json!({
+            "root":ws.root,"path":path,"name":name,"content":self.text,"revision":self.revision,
+            "size":self.text.len(),"mtime_ns":self.metadata.mtime().saturating_mul(1_000_000_000).saturating_add(self.metadata.mtime_nsec()),
+            "writable":!ws.archived && self.writable(),"scope":"workspace",
+        })
+    }
+}
+
+async fn read(
+    State(state): State<Arc<ServiceState>>,
+    Path(id): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> Response {
+    with_workspace(state, id, |ws| {
+        let q = query(raw);
+        let path = q.get("path").map_or("", String::as_str);
+        let parts = parts(path)?;
+        let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
+        let fd = ws.directory(dirs)?;
+        Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+    })
+    .await
+}
+
+async fn write(
+    State(state): State<Arc<ServiceState>>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    with_workspace(state, id, move |ws| {
+        if ws.archived {
+            return Err(fail(
+                StatusCode::CONFLICT,
+                "workspace_read_only",
+                "Archived chats have read-only workspaces.",
+            ));
+        }
+        let path = body["path"].as_str().ok_or_else(invalid_path)?;
+        let parts = parts(path)?;
+        let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
+        let expected = body["expected_revision"]
+            .as_str()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(conflict)?;
+        let text = body["content"]
+            .as_str()
+            .filter(|s| !s.contains('\0'))
+            .ok_or_else(invalid_path)?;
+        if text.len() > MAX_TEXT {
+            return Err(too_large());
+        }
+        let _guard = WRITES.lock().expect("workspace writer");
+        let fd = ws.directory(dirs)?;
+        let old = TextFile::open(&fd, name)?;
+        if !old.revision.eq_ignore_ascii_case(expected) {
+            return Err(conflict());
+        }
+        if !old.writable() {
+            return Err(fail(
+                StatusCode::FORBIDDEN,
+                "workspace_read_only",
+                "This file cannot be replaced safely.",
+            ));
+        }
+        let temp = format!(".agentsdock-{}.tmp", uuid::Uuid::new_v4().simple());
+        let mut file = File::from(
+            fs::openat(
+                &fd,
+                &temp,
+                OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .map_err(io_error)?,
+        );
+        let result = (|| {
+            file.write_all(text.as_bytes()).map_err(std_io_error)?;
+            let created = file.metadata().map_err(std_io_error)?;
+            if (created.uid(), created.gid()) != (old.metadata.uid(), old.metadata.gid()) {
+                fs::fchown(
+                    &file,
+                    Some(rustix::process::Uid::from_raw(old.metadata.uid())),
+                    Some(rustix::process::Gid::from_raw(old.metadata.gid())),
+                )
+                .map_err(io_error)?;
+            }
+            fs::fchmod(&file, Mode::from_raw_mode(old.metadata.mode() & 0o777))
+                .map_err(io_error)?;
+            file.sync_all().map_err(std_io_error)?;
+            let latest = TextFile::open(&fd, name)?;
+            if !latest.writable()
+                || latest.revision != old.revision
+                || (
+                    latest.metadata.dev(),
+                    latest.metadata.ino(),
+                    latest.metadata.ctime(),
+                    latest.metadata.ctime_nsec(),
+                ) != (
+                    old.metadata.dev(),
+                    old.metadata.ino(),
+                    old.metadata.ctime(),
+                    old.metadata.ctime_nsec(),
+                )
+            {
+                return Err(conflict());
+            }
+            fs::renameat(&fd, &temp, &fd, *name).map_err(io_error)?;
+            fs::fsync(&fd).map_err(io_error)?;
+            Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+        })();
+        if result.is_err() {
+            let _ = fs::unlinkat(&fd, &temp, AtFlags::empty());
+        }
+        result
+    })
+    .await
+}

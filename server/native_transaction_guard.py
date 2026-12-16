@@ -11,6 +11,7 @@ from pathlib import Path
 def require_recovered_sessions(path: Path, *, sync_absence: bool = False) -> None:
     admin = path.parent / 'admin'
     for name, kind in (('session-transaction.json', 'session transaction'),
+                       ('session-event-transaction.json', 'session event transaction'),
                        ('session-cleanups.json', 'session cleanup'),
                        ('provider-fork-transaction.json', 'provider fork transaction'),
                        ('provider-settings-transaction.json', 'provider settings transaction'),

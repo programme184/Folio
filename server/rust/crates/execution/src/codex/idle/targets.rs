@@ -116,21 +116,40 @@ impl Idle {
         let check_store = store.clone();
         let evidence = started.evidence().clone();
         let checked =
-            tokio::task::spawn_blocking(move || check_store.validate_bound_route(&evidence)).await;
-        let failure = match checked {
-            Ok(Ok(())) => None,
-            Ok(Err(e)) => Some(error(e.status, e.message)),
-            Err(_) => Some(error(503, "native adopted route validation stopped")),
+            tokio::task::spawn_blocking(move || check_store.resolve_bound_route(&evidence)).await;
+        let selected = match checked {
+            Ok(Ok(selected)) => selected,
+            other => {
+                started.close().await;
+                return Err(match other {
+                    Ok(Err(e)) => error(e.status, e.message),
+                    _ => error(503, "native adopted route validation stopped"),
+                });
+            }
         };
-        if let Some(failure) = failure {
-            started.close().await;
-            return Err(failure);
-        }
+        let aliases = selected.aliases();
+        let persistence_store = store.clone();
+        let persistence = match tokio::task::spawn_blocking(move || {
+            persistence_store.runtime_persistence(&selected)
+        })
+        .await
+        {
+            Ok(Ok(persistence)) => persistence,
+            failure => {
+                started.close().await;
+                return Err(match failure {
+                    Ok(Err(e)) => error(e.status, e.message),
+                    _ => error(503, "native persistence preparation stopped"),
+                });
+            }
+        };
         let scope = started.evidence().authority().clone();
+        let route_identity = started.evidence().route_identity();
         let provider = started.evidence().provider().to_owned();
         let runtime = Runtime::attach(
             started.into_client(),
             Options {
+                fork_persistence: Some(persistence),
                 preserved_provider_id: Some(provider.clone()),
                 protected_environment_keys:
                     agentsdock_providers::codex::credentials::PROTECTED_ENVIRONMENT_KEYS
@@ -152,6 +171,8 @@ impl Idle {
         ) {
             Ok(mut service) => {
                 service.provider = Some(provider);
+                service.aliases = aliases;
+                service.route_identity = Some(route_identity);
                 Ok(service)
             }
             Err(e) => {

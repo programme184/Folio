@@ -1,4 +1,3 @@
-import { normalizeProjectWorkspaces, PROJECT_WORKSPACES_PREFERENCE_KEY } from '../shared/project-workspaces'
 import { app, dialog } from 'electron'
 import { spawn } from 'node:child_process'
 import { cp, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
@@ -162,10 +161,8 @@ export async function openSessionIde(service: AppService, sessionId: string): Pr
     const extensions = join(root, 'extensions')
     const userData = join(root, 'user-data')
     await prepareIdeProfile(extensionSource, extensions, userData, true)
-    const configured = normalizeProjectWorkspaces(service.scopedPreference(scope, PROJECT_WORKSPACES_PREFERENCE_KEY, {}))[session.folder || '']?.directories
-    const directories = configured?.length ? configured : [session.cwd]
     const workspace = join(root, 'project.code-workspace')
-    await writeFile(workspace, JSON.stringify({ folders: directories.map(path => ({ uri: `folio-remote:${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F')}` })) }), { mode: 0o600 })
+    await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: `folio-remote:${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F')}` })) }), { mode: 0o600 })
     const args = [bridge.reused ? '--reuse-window' : '--new-window', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
     const testDebugPort = Number(process.env.FOLIO_IDE_TEST_CDP_PORT)
     if (Number.isSafeInteger(testDebugPort) && testDebugPort >= 1024 && testDebugPort <= 65535) {

@@ -3,6 +3,9 @@ use agentsdock_unread_projection as unread;
 use pyo3::prelude::*;
 mod chat_journal;
 mod cross_chat;
+mod event_catchup;
+mod event_lines;
+mod event_page;
 mod identity;
 mod journal_scan;
 mod lifecycle;
@@ -21,6 +24,9 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
         module
     )?)?;
     module.add_function(wrap_pyfunction!(chat_journal::journal_repair_tail, module)?)?;
+    module.add_function(wrap_pyfunction!(event_page::event_page, module)?)?;
+    module.add_function(wrap_pyfunction!(event_lines::event_lines_fd, module)?)?;
+    module.add_function(wrap_pyfunction!(event_catchup::event_catchup, module)?)?;
     module.add_class::<lifecycle::NativeStateLease>()?;
     module.add_class::<cross_chat::NativeCrossChatStore>()?;
     module.add_function(wrap_pyfunction!(
@@ -41,6 +47,22 @@ fn _agentsdock_journal_scan(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         identity::identity_exact_native_header_authorized,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_ordinary_request_authorized,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_websocket_authorized,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_websocket_token_subprotocol,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        identity::identity_websocket_endpoint_subprotocol,
         module
     )?)?;
     module.add_function(wrap_pyfunction!(storage::write_session_snapshot, module)?)?;

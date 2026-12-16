@@ -15,6 +15,7 @@ import { applyPatch, parsePatch, reversePatch } from 'diff'
 import { runtimeEffortOptions, runtimeCatalogOptions } from '../shared/runtime-catalog'
 import type { AgentFile, AppEventMap, ChatReference, Event, Session } from '../shared/types'
 import type { TerminalConnection } from './server-client'
+import { eventFileForSession } from '../shared/session-files'
 
 export interface IdeBridgeHandle {
   address: string
@@ -23,6 +24,7 @@ export interface IdeBridgeHandle {
   profileGeneration: number
   instanceId: string
   reused: boolean
+  directories: string[]
   close(): void
 }
 
@@ -97,14 +99,30 @@ export function ideReviewPatches(source: string, selectedPath?: string, cwd?: st
 /** A single-session local bridge; no AgentsServer credential enters Code OSS. */
 export async function startIdeBridge(service: AppService, session: Session, onClose?: () => void): Promise<IdeBridgeHandle> {
   const scope = service.teamHubServerScope()
+  const relativeOnly = service.ideRendererContext().health?.capabilities?.workspace_files?.relative_paths_only === true
   const configured = normalizeProjectWorkspaces(service.scopedPreference(scope, PROJECT_WORKSPACES_PREFERENCE_KEY, {}))[session.folder || '']?.directories
-  const directories = configured?.length ? configured : [session.cwd!].filter(Boolean)
+  const directories = !relativeOnly && configured?.length ? configured : [session.cwd!].filter(Boolean)
   const absolutePath = (value: unknown): string => {
     const raw = stringArg(value || '', 4096).replace(/\\/g, '/')
     const path = /^(\/|[A-Za-z]:\/)/.test(raw) ? raw : `${session.cwd}/${raw}`
     if (path.split('/').some(part => part === '..' || part === '.') || !directories.some(root => projectDirectoryContains(root, path))) throw new Error('Path is outside the IDE project.')
     return path
   }
+  const relativePath = (path: string): string => {
+    const root = session.cwd!.replace(/\\/g, '/').replace(/\/+$/, '')
+    if (path === root || (!root && path === '/')) return ''
+    if (!path.startsWith(root + '/')) throw new Error('Path is outside the IDE project.')
+    return path.slice(root.length + 1)
+  }
+  const assertMountedRoot = <T extends { root: string }>(result: T): T => {
+    if (result.root !== session.cwd) throw new Error('The chat working directory changed. Reopen this IDE project.')
+    return result
+  }
+  const entriesIn = (id: string, path: string, offset: number) => relativeOnly
+    ? service.workspaceEntries(id, relativePath(path), offset, 500).then(assertMountedRoot)
+    : service.absoluteWorkspaceEntries(id, path, offset, 500)
+  const fileIn = (id: string, path: string) => relativeOnly
+    ? service.workspaceFile(id, relativePath(path)).then(assertMountedRoot) : service.absoluteFile(id, path)
   const key = `${scope.profileId}:${session.id}`
   const existing = bridges.get(key)
   if (existing?.profileGeneration === scope.profileGeneration && bridgeServices.get(existing) === service) return { ...existing, reused: true }
@@ -153,7 +171,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
       if (!authenticated || !valid()) return
       if (!('profileId' in payload) || payload.profileId !== scope.profileId
         || !('profileGeneration' in payload) || payload.profileGeneration !== scope.profileGeneration) return
-      if (['server:event', 'server:runtime', 'server:provider-runtime', 'server:sessions', 'server:sync'].includes(name) && (!('sessionId' in payload) || payload.sessionId === currentSession.id) && (!('event' in payload) || payload.event?.session_id === currentSession.id)) send({ event: 'renderer.event', data: { name, payload } })
+      if (['server:event', 'server:runtime', 'server:provider-runtime', 'server:sessions', 'server:sync', 'side-chat:changed'].includes(name) && (!('sessionId' in payload) || payload.sessionId === currentSession.id) && (!('event' in payload) || payload.event?.session_id === currentSession.id)) send({ event: 'renderer.event', data: { name, payload } })
       if (name === 'server:runtime' && 'runtimeCatalog' in payload) send({ event: 'composer.runtime', data: { sessionId: currentSession.id, runtime: composerRuntimeChoices(payload.runtimeCatalog, currentSession) } })
       if (name === 'server:event' && 'event' in payload && payload.event?.session_id === currentSession.id) {
         const event = payload.event
@@ -178,6 +196,13 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
     const chatFile = async (fileId: string): Promise<AgentFile> => {
       const owner = currentSession.id
       let file = knownFiles.get(fileId)
+      if (!file) {
+        for (const event of knownEvents.values()) {
+          if (event.session_id !== owner) continue
+          const attached = eventFileForSession(event)
+          if (attached?.id === fileId) { file = attached; break }
+        }
+      }
       for (let offset = 0; !file && offset < 2000;) {
         const page = await service.listFiles(owner, offset, 200)
         if (currentSession.id !== owner) throw new Error('The selected chat changed.')
@@ -354,7 +379,14 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           if (data.sessionId !== owner) throw new Error('The selected chat changed.')
           const args = Array.isArray(data.args) ? data.args : []
           switch (data.method) {
-            case 'context': return { ...service.ideRendererContext(owner), session: currentSession, sessions: await routeTargets(), profileId: scope.profileId, profileGeneration: scope.profileGeneration, draft: service.scopedPreference(scope, 'draft:' + owner, ''), chatReferences: service.scopedPreference(scope, 'draft-chat-references:' + owner, []) }
+            case 'context': return { ...service.ideRendererContext(owner), session: currentSession, sessions: await routeTargets(), profileId: scope.profileId, profileGeneration: scope.profileGeneration, serverIdentity: scope.serverIdentity, draft: service.scopedPreference(scope, 'draft:' + owner, ''), chatReferences: service.scopedPreference(scope, 'draft-chat-references:' + owner, []) }
+            case 'sideChat.read': return service.readSyncedSideChat(scope, owner)
+            case 'sideChat.submit': return service.submitSyncedSideChat(scope, owner, args[0] as Parameters<AppService['submitSyncedSideChat']>[2])
+            case 'sideChat.stop': return service.stopSyncedSideChat(scope, owner, stringArg(args[0], 128))
+            case 'sideChat.clear': return service.clearSyncedSideChat(scope, owner, stringArg(args[0], 128))
+            case 'sideChat.ask': return service.askSideQuestion(scope, owner, args[0] as Parameters<AppService['askSideQuestion']>[2])
+            case 'sideChat.cancel': return service.cancelSideQuestion(scope, owner, stringArg(args[0], 128))
+            case 'sideChat.close': return service.closeSideChat(scope, owner, stringArg(args[0], 128))
             case 'preference.get':
             case 'preference.set': {
               const key = stringArg(args[0], 256)
@@ -476,16 +508,16 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           send({ event: 'session', data: currentSession })
           return currentSession
         }
-        case 'entries': return service.absoluteWorkspaceEntries(session.id, absolutePath(data.path), Number(data.offset) || 0, 500)
+        case 'entries': return entriesIn(session.id, absolutePath(data.path), Number(data.offset) || 0)
         case 'file.resolve': {
           const owner = currentSession.id
           const ensureFile = async (path: string): Promise<void> => {
-            if (!/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(path)) { await service.absoluteFile(owner, path); return }
+            if (!/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(path)) { await fileIn(owner, path); return }
             const slash = path.lastIndexOf('/')
             const parent = path.slice(0, slash) || '/'
             const name = path.slice(slash + 1)
             for (let offset = 0; ; ) {
-              const page = await service.absoluteWorkspaceEntries(owner, parent, offset, 500)
+              const page = await entriesIn(owner, parent, offset)
               if (page.entries.some(entry => entry.kind === 'file' && entry.name === name)) return
               if (!page.has_more || !page.entries.length) throw new Error('Workspace file not found.')
               offset += page.entries.length
@@ -519,8 +551,13 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           if (!valid()) throw new Error('The Folio server changed.')
           return { data: Buffer.from(bytes).toString('base64') }
         }
-        case 'file': return service.absoluteFile(session.id, absolutePath(data.path))
-        case 'write': return service.writeAbsoluteFile(session.id, absolutePath(data.path), stringArg(data.content), stringArg(data.revision, 128))
+        case 'file': return fileIn(session.id, absolutePath(data.path))
+        case 'write': {
+          const path = absolutePath(data.path)
+          const content = stringArg(data.content), revision = stringArg(data.revision, 128)
+          return relativeOnly ? service.writeWorkspaceFile(session.id, relativePath(path), content, revision).then(assertMountedRoot)
+            : service.writeAbsoluteFile(session.id, path, content, revision)
+        }
         case 'create': return service.createAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), data.kind === 'directory' ? 'directory' : 'file')
         case 'rename': return service.renameAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), stringArg(data.name, 255), stringArg(data.revision, 128))
         case 'delete': return service.removeAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), stringArg(data.revision, 128), data.recursive === true)
@@ -555,8 +592,12 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           })
         }
         case 'media.read': {
+          const owner = currentSession.id
+          if (data.sessionId !== owner) throw new Error('The selected chat changed.')
           const file = await chatFile(stringArg(data.fileId, 128))
-          return service.ideMediaChunk(currentSession.id, file, Number(data.offset))
+          const chunk = await service.ideMediaChunk(owner, file, Number(data.offset))
+          if (currentSession.id !== owner || !valid()) throw new Error('The selected chat changed.')
+          return chunk
         }
         case 'media.save': {
           const file = await chatFile(stringArg(data.fileId, 128))
@@ -645,7 +686,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
   })
   if (process.platform !== 'win32') await chmod(address, 0o600)
   let stopScopeWatch: (() => void) | null = null
-  const handle: IdeBridgeHandle = { address, secret, profileId: scope.profileId, profileGeneration: scope.profileGeneration, instanceId: randomUUID().slice(0, 8), reused: false, close: () => {
+  const handle: IdeBridgeHandle = { address, secret, profileId: scope.profileId, profileGeneration: scope.profileGeneration, instanceId: randomUUID().slice(0, 8), reused: false, directories, close: () => {
     if (closed) return
     closed = true
     app.off('before-quit', handle.close)

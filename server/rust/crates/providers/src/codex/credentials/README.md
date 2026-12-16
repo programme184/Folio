@@ -1,5 +1,21 @@
 # Native credential selection
 
+`Store::runtime_persistence` revalidates the opaque resolved route identity and
+freezes a key-free fork adapter for that exact generation. Canonical/legacy
+aliases share source validation under one metadata fence, while new children
+are recorded with the canonical credential revision. A retained adapter never
+reopens secrets revoked by Forget; creating another adapter remains subject to
+fresh credential admission. Production initial/replacement manager factories
+install this port; public fork/session adoption and live parity remain separate.
+
+`public` adds secret-free status, per-session selection, immutable revision
+catalog and active/requested control projections. These synchronous ports run on
+the execution service's blocking workers. Model overrides stay on the chat;
+picker defaults describe the saved revision. Archived identities and Forget
+remain subject to the original epoch/binding validation. The native admin
+connection service and unbound session application now consume these ports;
+complete runtime-bound projection and public turn admission remain pending.
+
 This adapter understands the maintained `codex-provider/settings.json`,
 `credential-<revision>.json` and hashed thread-binding records. It shares the
 fork ledger's private descriptor-rooted directory, dual process ownership,
@@ -90,3 +106,12 @@ content/native parity remains pending. Opaque evidence binds exact target,
 thread, model and credentials; publication checks it under the private writer,
 and later adoption separately checks the committed thread binding. No new
 transaction schema or compatibility-marker bypass is introduced.
+
+Verified selections now expose frozen canonical/legacy binding aliases and an
+opaque exact route identity for native manager indexing. Route identity includes
+endpoint/key/model/revision but has no Debug/Serialize projection. It is not
+persisted, logged or an authorization token. New-owner cache lookup separately
+revalidates the private selection and revocation epoch; a live generation can
+retain its original credentials only for its existing owners. Bound-route
+validation can return that same verified selection under one directory guard,
+so candidate adoption does not reopen a different credential snapshot.

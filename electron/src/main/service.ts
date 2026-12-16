@@ -3134,6 +3134,9 @@ export class AppService {
     this.assertCurrentScope(scope)
     this.requirePerChatCodexProvider(input.codex_provider)
     this.requirePerChatProviderConnection(input.provider_connection)
+    if (input.subagent_limit === null && this.health?.capabilities?.subagent_limit_v1?.version !== 1) {
+      input = { ...input, subagent_limit: undefined }
+    }
     this.requirePerChatSubagentLimit(input.subagent_limit)
     const session = await scope.client.createSession(input)
     this.assertCurrentScope(scope)
@@ -5137,8 +5140,12 @@ export class AppService {
     const request = new Request('https://agentsdock.invalid/ide-media', {
       headers: { Range: `bytes=${offset}-${offset + chunkBytes - 1}` }
     })
-    const response = await scope.client.fileRequest(sessionId, file.id, request)
-    const bytes = await readLimitedPreview(response, chunkBytes)
+    const response = await this.mediaResponse(scope.profileId, scope.generation, sessionId, file.id, request)
+    // TIFF previews are converted by the shared media path and describe a
+    // complete PNG, so their bytes do not use the original TIFF range.
+    const contentType = response.headers.get('Content-Type') || file.content_type || 'application/octet-stream'
+    const fullImage = response.status === 200 && offset === 0 && contentType.startsWith('image/')
+    const bytes = await readLimitedPreview(response, fullImage ? 32 * 1024 * 1024 : chunkBytes)
     this.assertCurrentScope(scope)
     const range = response.status === 206 ? parseArtifactContentRange(response.headers.get('Content-Range')) : null
     if (response.status === 206 && (!range || range.start !== offset || range.end - range.start + 1 !== bytes.byteLength)) {
@@ -5147,7 +5154,7 @@ export class AppService {
     if (response.status !== 206 && offset !== 0) throw new Error('Media server did not honor the byte range.')
     const total = range?.total ?? bytes.byteLength
     if (total > maxMediaBytes) throw new Error('Media is too large for IDE inline preview.')
-    return { data: Buffer.from(bytes).toString('base64'), total, contentType: file.content_type || response.headers.get('Content-Type') || 'application/octet-stream' }
+    return { data: Buffer.from(bytes).toString('base64'), total, contentType }
   }
 
   async fileEvent(sessionId: string, fileId: string): Promise<Event | null> {

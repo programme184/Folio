@@ -124,6 +124,10 @@ impl Settings {
             .registry
             .committed_workflow(Box::new(move |snapshot| {
                 Box::pin(async move {
+                    agentsdock_sessions::application_events::Store::open(
+                        this.store.state_directory(),
+                    )?
+                    .recover(&snapshot)?;
                     let store = this.store.clone();
                     let change = Arc::new(disk(move || store.begin_change(input, verified)).await?);
                     this.checkpoint(SettingsStage::Intent);

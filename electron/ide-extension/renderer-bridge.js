@@ -6,8 +6,10 @@ export function createIdeRendererBridge(vscode) {
   const views = new Map()
   const staged = new Map()
   const media = new Map()
-  const mediaLoading = new Map()
+  const mediaLoading = new Set()
+  const mediaListeners = new Map()
   let sessionId = ''
+  let mediaGeneration = 0
   let serial = 0
   const listeners = new Map()
   const emit = (name, value) => { for (const listener of listeners.get(name) || []) listener(value) }
@@ -41,6 +43,15 @@ export function createIdeRendererBridge(vscode) {
     native: group({ analyticsDisabled: true, confirm: message => rpc('confirm', { message }), log: async () => {}, writeClipboard: text => call('clipboard.write', text), openExternal: async url => vscode.postMessage({ kind: 'openExternal', url }) }),
     runtime: { catalog: refresh => call('runtime', refresh) },
     sessions: group({ update: scoped('session.update'), reloadProvider: scoped('session.reload'), markRead: scoped('session.read') }),
+    sideQuestions: {
+      read: (_scope, id) => scoped('sideChat.read')(id),
+      submit: (_scope, id, input) => scoped('sideChat.submit')(id, input),
+      stop: (_scope, id, requestId) => scoped('sideChat.stop')(id, requestId),
+      clear: (_scope, id, sideChatId) => scoped('sideChat.clear')(id, sideChatId),
+      ask: (_scope, id, input) => scoped('sideChat.ask')(id, input),
+      cancel: (_scope, id, requestId) => scoped('sideChat.cancel')(id, requestId),
+      close: (_scope, id, sideChatId) => scoped('sideChat.close')(id, sideChatId),
+    },
     providerCommands: { list: scoped('commands') },
     agentRoutes: group({ list: (_scope, id) => { exact(id); return call('routes') } }),
     turns: { send: input => { exact(input.sessionId); return rpc('send', { ...input, requestId: crypto.randomUUID() }) }, revise: input => { exact(input.sessionId); return rpc('revise', input) }, stop: id => { exact(id); return rpc('stop') } },
@@ -67,10 +78,20 @@ export function createIdeRendererBridge(vscode) {
         exact(id)
         const result = await call('file.upload', native.map(file => file.path))
         for (const path of paths) staged.delete(path)
-        await preloadMedia(result)
         return result
       },
       mediaURL: (_profile, _generation, id, fileId) => id === sessionId ? media.get(fileId) : undefined,
+      subscribeMediaURL: (_profile, _generation, id, file, listener) => {
+        if (id !== sessionId) return () => {}
+        const bucket = mediaListeners.get(file.id) || new Set()
+        mediaListeners.set(file.id, bucket)
+        bucket.add(listener)
+        void loadMedia(file)
+        return () => {
+          bucket.delete(listener)
+          if (!bucket.size && mediaListeners.get(file.id) === bucket) mediaListeners.delete(file.id)
+        }
+      },
       findEvent: scoped('file.event'),
       previewBytes: async (id, fileId) => { exact(id); return bytes(await call('file.preview', fileId)) },
       save: async (id, file) => { exact(id); return rpc('media.save', { fileId: file.id }) },
@@ -78,37 +99,41 @@ export function createIdeRendererBridge(vscode) {
       openLinked: async (id, path) => { exact(id); vscode.postMessage({ kind: 'file.open', reference: { path } }) }
     })
   }
-  async function preloadMedia(files) {
-    const owner = sessionId
-    await Promise.all(files.filter(file => /^(image|video)\//.test(effectiveFileContentType(file)) && !media.has(file.id)).map(file => {
-      const key = owner + ':' + file.id
-      if (mediaLoading.has(key)) return mediaLoading.get(key)
-      const task = (async () => {
-        try {
-          const type = effectiveFileContentType(file)
-          const chunks = []
-          if (type.startsWith('video/')) {
-            let offset = 0, total = 0
-            do {
-              if (sessionId !== owner) return
-              const part = await rpc('media.read', { fileId: file.id, offset })
-              const data = bytes(part.data)
-              if (!Number.isSafeInteger(part.total) || part.total > 100 * 1024 * 1024 || !data.length || offset + data.length > part.total || (total && total !== part.total)) throw new Error('Invalid IDE video byte range.')
-              chunks.push(data); offset += data.length; total = part.total
-            } while (offset < total)
-          } else chunks.push(bytes(await call('file.preview', file.id)))
-          if (sessionId === owner) media.set(file.id, URL.createObjectURL(new Blob(chunks, { type })))
-        } catch (error) { if (sessionId === owner) emit('ide:error', String(error)) }
-        finally { mediaLoading.delete(key) }
-      })()
-      mediaLoading.set(key, task)
-      return task
-    }))
+  async function loadMedia(file) {
+    const owner = mediaGeneration
+    const key = owner + ':' + file.id
+    if (media.has(file.id) || mediaLoading.has(key)) return
+    mediaLoading.add(key)
+    try {
+      const chunks = []
+      let offset = 0, total = 0, type = ''
+      do {
+        const part = await rpc('media.read', { fileId: file.id, offset })
+        if (owner !== mediaGeneration) return
+        const data = bytes(part.data)
+        if (!Number.isSafeInteger(part.total) || part.total > 100 * 1024 * 1024 || !data.length
+          || offset + data.length > part.total || (total && total !== part.total)) throw new Error('Invalid IDE media byte range.')
+        const delivered = part.contentType?.split(';', 1)[0].trim().toLowerCase()
+        const format = /^(image|video)\//.test(delivered) ? delivered : effectiveFileContentType(file)
+        if (type && format !== type) throw new Error('IDE media type changed during the download.')
+        type = format
+        chunks.push(data)
+        offset += data.length
+        total = part.total
+      } while (offset < total)
+      media.set(file.id, URL.createObjectURL(new Blob(chunks, { type })))
+      for (const listener of mediaListeners.get(file.id) || []) listener()
+    } catch (error) {
+      if (owner === mediaGeneration) emit('ide:error', String(error))
+    } finally {
+      mediaLoading.delete(key)
+    }
   }
-  return { api, rpc, call, emit, preloadMedia,
-    select(id) { if (id !== sessionId) { sessionId = id; for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('The selected chat changed.')) } pending.clear(); for (const url of media.values()) URL.revokeObjectURL(url); media.clear() } },
+  return { api, rpc, call, emit,
+    select(id) { if (id !== sessionId) { sessionId = id; mediaGeneration++; for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('The selected chat changed.')) } pending.clear(); for (const url of media.values()) URL.revokeObjectURL(url); media.clear(); mediaListeners.clear() } },
     receive(data) { const request = pending.get(data.requestId); if (!request) return; clearTimeout(request.timer); pending.delete(data.requestId); if (data.error || data.sessionId !== request.owner || request.owner !== sessionId) request.reject(new Error(data.error || 'The selected chat changed.')); else request.resolve(data.result) },
     cancelPending() { for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new Error('Folio disconnected.')) } pending.clear() },
+    mediaFileId: source => [...media].find(([, url]) => url === source)?.[0],
     copyImage: fileId => call('file.copyImage', fileId)
   }
 }
