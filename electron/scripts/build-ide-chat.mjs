@@ -8,7 +8,10 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 for (const directory of ['../../dist/Folio-IDE-Code-OSS/resources/app', '../../dist/Folio-local/linux-unpacked/Folio-IDE-Code-OSS/resources/app']) {
   const app = path.resolve(root, directory)
   if (existsSync(path.join(app, 'out/vs/workbench/workbench.desktop.main.js'))) await patchWorkbench(app)
-  const linuxIcon = path.join(app, 'resources/linux/code.png')
+  // Code OSS resolves its Linux window icon from the bundled product resources,
+  // not the outer application directory. Updating the latter has no effect on
+  // the icon registered by the running IDE window.
+  const linuxIcon = path.join(app, 'resources/app/resources/linux/code.png')
   if (existsSync(linuxIcon)) copyFileSync(path.join(root, '../ide-extension/folio-ide-icon.png'), linuxIcon)
 }
 for (const [entry, bundle] of [['chat-webview.jsx', 'chat-webview'], ['workspace-video-webview.jsx', 'workspace-video']]) await build({

@@ -17162,3 +17162,7 @@ build. The application launcher now points to the updated local package.
 - Replaced the Folio IDE icon with a single rounded-canopy tree on a genuinely transparent RGBA canvas; the IDE extension, Code OSS native icon copy step, and local icon cache now use the same asset.
 - Verification: `pnpm typecheck`; 39 focused Vitest tests; IDE activation/navigation tests; `pnpm build` and Electron compile-output verification all passed. The packaged IDE icon path and alpha channel were checked after the build.
 - Availability: source and local installed icon updated; no release or deployment performed.
+
+## 2026-12-17 — IDE window icon path correction
+
+- Corrected the IDE icon patch target from the unused outer `resources/linux` path to Code OSS's actual `resources/app/resources/linux/code.png` path. Updated the running local package and relaunched the IDE from `folio-ide.desktop` to exercise the real window path.
