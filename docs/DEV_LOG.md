@@ -1,5 +1,22 @@
 # Public development log
 
+## Apply Nord colors to dark PDF reading
+
+Folio uses a blue-gray page and pale text in dark appearance, inspired by
+[Zotero Night](https://github.com/tefkah/zotero-night). The filter applies to
+the rendered page, so it also tints figures. Selection and annotation overlays
+retain their own colors, and light appearance still uses sepia paper.
+
+Validation on `8e7d0eb2` with these changes, Linux Electron
+`1.0.12-beta.8` and an isolated Python AgentsServer from the same checkout.
+Opened a workspace PDF twice through a chat link, changed appearance in
+Settings, scrolled, and selected text to display the passage toolbar.
+The native client fetched the PDF through the authenticated server. The
+Paper Shelf entry point was not separately exercised. Sixteen focused tests,
+the Electron type check, production build, and local packaging passed.
+Installed and relaunched the local Linux desktop build. No server update is
+required.
+
 ## Connect Electron to the loopback Rust Codex preview
 
 The explicit native desktop preview now connects without the general

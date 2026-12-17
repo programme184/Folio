@@ -532,7 +532,7 @@ button.paper-outline-link {
   overflow: auto;
   overflow-anchor: none;
   scrollbar-gutter: stable;
-  background: #2b2b2b;
+  background: #252a33;
 }
 
 .paper-document-scroll:focus {
@@ -554,7 +554,7 @@ button.paper-outline-link {
   --total-scale-factor: calc(var(--scale-factor, 1) * var(--user-unit));
   --scale-round-x: 1px;
   --scale-round-y: 1px;
-  --paper-sheet: white;
+  --paper-sheet: #2e3440;
   position: relative;
   margin: 12px auto;
   background: var(--paper-sheet);
@@ -568,6 +568,11 @@ button.paper-outline-link {
 .paper-page canvas {
   display: block;
   pointer-events: none;
+}
+
+/* Nord-inspired reading colors. Keep selection and annotation overlays outside the filter. */
+:root:not([data-theme="light"]) .paper-page > canvas {
+  filter: invert(.86) sepia(.42) hue-rotate(180deg) saturate(1.4) contrast(.9);
 }
 
 .paper-page .textLayer {
