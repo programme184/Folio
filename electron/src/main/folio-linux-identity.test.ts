@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import {
   folioLinuxNeedsLaunchShim,
   installElectronLaunchShim,
   installFolioLinuxIcon,
+  removeLegacyFolioLinuxEntry,
   sandboxHelperIsReady,
   shouldInstallFolioLinuxDesktopEntry,
   unprivilegedNamespacesFromSysctl
@@ -18,6 +19,29 @@ import {
 const file = (uid: number, mode: number) => ({ uid, mode, isFile: () => true })
 
 describe('Folio linux launcher', () => {
+  it('removes a generated old Folio entry while preserving a customized launcher', () => {
+    const applications = mkdtempSync(join(tmpdir(), 'folio-launchers-'))
+    const legacy = join(applications, 'folio.desktop')
+    const generated = folioLinuxDesktopEntry('"/opt/Folio/folio"', 'folio')
+    writeFileSync(legacy, generated.replace('Icon=folio', 'Icon=custom'))
+    removeLegacyFolioLinuxEntry(applications)
+    expect(existsSync(legacy)).toBe(true)
+    writeFileSync(legacy, generated)
+    removeLegacyFolioLinuxEntry(applications)
+    expect(existsSync(legacy)).toBe(false)
+  })
+
+  it('changes the IDE desktop icon path when the image changes', () => {
+    const home = mkdtempSync(join(tmpdir(), 'folio-ide-icon-'))
+    const icon = join(home, 'icon.png')
+    writeFileSync(icon, 'old')
+    const previous = installFolioLinuxIcon(icon, home, 'folio-ide')
+    writeFileSync(icon, 'new')
+    const current = installFolioLinuxIcon(icon, home, 'folio-ide')
+    expect(current).not.toBe(previous)
+    expect(readFileSync(current, 'utf8')).toBe('new')
+  })
+
   it('keeps an installed menu command when a development or second app instance starts', () => {
     expect(shouldInstallFolioLinuxDesktopEntry(false, false, true)).toBe(true)
     expect(shouldInstallFolioLinuxDesktopEntry(true, false, true)).toBe(false)

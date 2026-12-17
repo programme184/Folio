@@ -17166,3 +17166,9 @@ build. The application launcher now points to the updated local package.
 ## 2026-12-17 — IDE window icon path correction
 
 - Corrected the IDE icon patch target from the unused outer `resources/linux` path to Code OSS's actual `resources/app/resources/linux/code.png` path. Updated the running local package and relaunched the IDE from `folio-ide.desktop` to exercise the real window path.
+
+### Folio application menu and IDE Dock icon
+
+- Resolved the Code OSS icon relative to its app resource directory and ran the IDE build in Linux packaging. IDE launcher icons now use content-specific filenames. Folio removes the old generated desktop entry after writing the current one.
+- Built and installed an unpacked Linux candidate. Opened Code OSS from the packaged Folio client in an isolated X11 session with an authenticated local test server. The resulting window class matched the generated desktop entry, whose icon bytes matched the transparent rounded tree. The host desktop application registry exposed one visible Folio entry. The live GNOME Dock pixels were not observed in that isolated run.
+- TypeScript, 14 focused tests and production packaging passed. No server update is required.

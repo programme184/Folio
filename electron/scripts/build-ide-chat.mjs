@@ -11,7 +11,7 @@ for (const directory of ['../../dist/Folio-IDE-Code-OSS/resources/app', '../../d
   // Code OSS resolves its Linux window icon from the bundled product resources,
   // not the outer application directory. Updating the latter has no effect on
   // the icon registered by the running IDE window.
-  const linuxIcon = path.join(app, 'resources/app/resources/linux/code.png')
+  const linuxIcon = path.join(app, 'resources/linux/code.png')
   if (existsSync(linuxIcon)) copyFileSync(path.join(root, '../ide-extension/folio-ide-icon.png'), linuxIcon)
 }
 for (const [entry, bundle] of [['chat-webview.jsx', 'chat-webview'], ['workspace-video-webview.jsx', 'workspace-video']]) await build({

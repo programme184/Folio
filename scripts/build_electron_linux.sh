@@ -49,8 +49,7 @@ fi
 
 node node_modules/typescript/bin/tsc --noEmit
 node_modules/.bin/vitest run
-node_modules/.bin/electron-vite build
-node "$ROOT/scripts/verify_electron_compile_output.mjs" "$PROJECT"
+pnpm build
 
 rm -rf "$OUTPUT"
 mkdir -p "$OUTPUT"
