@@ -15,6 +15,7 @@ it('routes language availability through the authenticated socket with the captu
   const workspaceIntelligenceStatus = vi.fn().mockResolvedValue({ root_uri: 'file:///project', languages: [] })
   const service = { scopedPreference: () => ({}),
     teamHubServerScope: () => scope, matchesProfileScope: () => true,
+    ideRendererContext: () => ({ health: { capabilities: {} } }),
     observeIdeEvents: () => () => {}, workspaceIntelligenceStatus }
   const bridge = await startIdeBridge(service as never, { id: 'project-chat', title: 'Project', backend: 'codex', cwd: '/project' })
   const socket = connect(bridge.address)

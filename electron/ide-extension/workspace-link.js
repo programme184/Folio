@@ -1,3 +1,5 @@
+const { isWorkspaceVideo, workspaceVideoEditor } = require('./workspace-video.js')
+
 /** Open only server-resolved workspace URIs, never a local file:// path. */
 async function openWorkspaceLink(vscode, bridge, reference, isCurrent) {
   const paths = await bridge.request('file.resolve', { path: reference.path })
@@ -5,6 +7,10 @@ async function openWorkspaceLink(vscode, bridge, reference, isCurrent) {
   const path = paths.length === 1 ? paths[0] : await vscode.window.showQuickPick(paths, { title: 'Choose workspace file', placeHolder: reference.path })
   if (!path || !isCurrent()) return
   const uri = vscode.Uri.from({ scheme: 'folio-remote', path: path.startsWith('/') ? path : '/' + path })
+  if (isWorkspaceVideo(uri.path)) {
+    await vscode.commands.executeCommand('vscode.openWith', uri, workspaceVideoEditor, { viewColumn: vscode.ViewColumn.One, preview: false })
+    return
+  }
   if (/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(uri.path)) {
     await vscode.commands.executeCommand('vscode.open', uri, { viewColumn: vscode.ViewColumn.One, preview: false })
     return

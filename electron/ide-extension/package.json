@@ -23,6 +23,14 @@
     "onView:folio.chat"
   ],
   "contributes": {
+    "customEditors": [
+      {
+        "viewType": "folio.workspaceVideo",
+        "displayName": "Folio Video Preview",
+        "selector": [{ "filenamePattern": "**/*.{[mM][pP]4,[mM]4[vV],[mM][oO][vV],[wW][eE][bB][mM]}" }],
+        "priority": "default"
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         { "id": "folio", "title": "Folio Chats", "icon": "icon.svg" }

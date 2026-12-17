@@ -6,3 +6,4 @@ dist-*/
 *.log
 ide-extension/chat-webview.bundle.js
 ide-extension/chat-webview.bundle.css
+ide-extension/workspace-video.bundle.js

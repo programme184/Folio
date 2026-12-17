@@ -114,9 +114,9 @@ export function folioLinuxNeedsLaunchShim(noSandbox: boolean, packaged: boolean,
  * Copy it to a normal per-user icon path before referencing it from the
  * generated desktop entry.
  */
-export function installFolioLinuxIcon(sourcePath: string, homePath: string): string {
+export function installFolioLinuxIcon(sourcePath: string, homePath: string, name: 'folio' | 'folio-ide' | 'folio-leaf' = 'folio'): string {
   const iconDirectory = join(homePath, '.local', 'share', 'icons', 'hicolor', '512x512', 'apps')
-  const iconPath = join(iconDirectory, 'folio.png')
+  const iconPath = join(iconDirectory, `${name}.png`)
   mkdirSync(iconDirectory, { recursive: true })
   writeFileSync(iconPath, readFileSync(sourcePath), { mode: 0o644 })
   chmodSync(iconPath, 0o644)

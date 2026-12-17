@@ -352,12 +352,14 @@ function errorDetails(error: unknown): { message: string; stack?: string } {
 function installFolioLinuxIdentity(iconPath: string | undefined): void {
   if (process.platform !== 'linux') return
   // The dock matches this name. Without a desktop entry it shows a gear labeled agentsdock.
-  app.setDesktopName('folio.desktop')
+  const entryName = 'folio-leaf.desktop'
+  app.setDesktopName(entryName)
   if (!iconPath) return
   try {
     const applications = join(app.getPath('home'), '.local', 'share', 'applications')
+    const entryPath = join(applications, entryName)
     if (!shouldInstallFolioLinuxDesktopEntry(
-      existsSync(join(applications, 'folio.desktop')),
+      existsSync(entryPath),
       app.isPackaged,
       process.defaultApp === true
     )) return
@@ -377,8 +379,8 @@ function installFolioLinuxIdentity(iconPath: string | undefined): void {
       noSandbox,
       defaultApp: process.defaultApp === true
     })
-    installFolioLinuxIcon(iconPath, app.getPath('home'))
-    writeFileSync(join(applications, 'folio.desktop'), folioLinuxDesktopEntry(command, 'folio'))
+    const installedIcon = installFolioLinuxIcon(iconPath, app.getPath('home'), 'folio-leaf')
+    writeFileSync(entryPath, folioLinuxDesktopEntry(command, installedIcon))
   } catch (error) {
     appLog('main', 'could not install the Folio desktop entry', errorDetails(error))
   }

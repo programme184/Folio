@@ -16,6 +16,7 @@ import { runtimeEffortOptions, runtimeCatalogOptions } from '../shared/runtime-c
 import type { AgentFile, AppEventMap, ChatReference, Event, Session } from '../shared/types'
 import type { TerminalConnection } from './server-client'
 import { eventFileForSession } from '../shared/session-files'
+import { inferredFileContentType } from '../shared/file-content-type'
 
 export interface IdeBridgeHandle {
   address: string
@@ -179,7 +180,11 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
         send({ event: 'timelineEvent', data: event })
       }
       if (name === 'server:timeline' && 'sessionId' in payload && payload.sessionId === currentSession.id) send({ event: 'timeline', data: (payload as AppEventMap['server:timeline']).snapshot })
-      if (name === 'server:files' && 'sessionId' in payload && payload.sessionId === currentSession.id) send({ event: 'files.changed', data: true })
+      if (name === 'server:files' && 'sessionId' in payload && payload.sessionId === currentSession.id && 'files' in payload) {
+        const { sessionId, files } = payload as AppEventMap['server:files']
+        for (const file of files) knownFiles.set(file.id, file)
+        send({ event: 'files.changed', data: { sessionId, files } })
+      }
       if (name === 'server:sessions' && 'sessions' in payload) {
         const current = payload.sessions.find(item => item.id === currentSession.id)
         if (current) { currentSession = current; send({ event: 'session', data: current }) }
@@ -512,7 +517,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
         case 'file.resolve': {
           const owner = currentSession.id
           const ensureFile = async (path: string): Promise<void> => {
-            if (!/\.(?:png|jpe?g|gif|webp|bmp|ico|svg|avif|tiff?)$/i.test(path)) { await fileIn(owner, path); return }
+            if (!/^(image|video)\//.test(inferredFileContentType(path))) { await fileIn(owner, path); return }
             const slash = path.lastIndexOf('/')
             const parent = path.slice(0, slash) || '/'
             const name = path.slice(slash + 1)
@@ -550,6 +555,14 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           const bytes = await service.ideWorkspaceImageBytes(scope, session.id, absolutePath(data.path))
           if (!valid()) throw new Error('The Folio server changed.')
           return { data: Buffer.from(bytes).toString('base64') }
+        }
+        case 'workspace.video': {
+          const path = absolutePath(data.path)
+          if (!inferredFileContentType(path).startsWith('video/')) throw new Error('Expected a workspace video.')
+          if (relativeOnly) throw new Error('This AgentsServer does not support workspace video previews.')
+          const chunk = await service.ideWorkspaceVideoChunk(scope, session.id, path, Number(data.offset))
+          if (!valid()) throw new Error('The Folio server changed.')
+          return chunk
         }
         case 'file': return fileIn(session.id, absolutePath(data.path))
         case 'write': {

@@ -1,5 +1,6 @@
 const { registerCodeNavigation } = require('./code-navigation.js')
 const { openWorkspaceLink } = require('./workspace-link.js')
+const { registerWorkspaceVideo } = require('./workspace-video.js')
 const { openChatTab, closeChatTab } = require('./chat-tabs.js')
 const vscode = require('vscode')
 const net = require('node:net')
@@ -77,11 +78,10 @@ class FolioFileSystem {
     this.changes = new vscode.EventEmitter()
     this.onDidChangeFile = this.changes.event
     bridge.on('timelineEvent', event => {
-      if (typeof event?.type === 'string' && /file|patch|edit|tool/.test(event.type)) {
+      if (['code_diff', 'tool_finished', 'turn_finished', 'turn_stopped'].includes(event?.type)) {
         this.changes.fire(workspaceDirectories.map(path => ({ type: vscode.FileChangeType.Changed, uri: vscode.Uri.from({ scheme: 'folio-remote', path }) })))
       }
     })
-    bridge.on('files.changed', () => this.changes.fire(workspaceDirectories.map(path => ({ type: vscode.FileChangeType.Changed, uri: vscode.Uri.from({ scheme: 'folio-remote', path }) }))))
   }
   async entries(path) {
     let offset = 0
@@ -186,16 +186,20 @@ class AgentView {
     this.selection = 0
     bridge.on('timelineEvent', event => {
       if (event.session_id !== this.session.id) return
-      this.events.set(event.id || String(event.seq), event); this.publish()
+      this.merge([event])
     })
     bridge.on('timeline', snapshot => {
       if (snapshot.session?.id === this.session.id) this.merge(snapshot.events || [], snapshot.hasMoreEvents, snapshot.files || [])
     })
-    bridge.on('files.changed', () => { void this.refresh().catch(() => undefined) })
+    bridge.on('files.changed', ({ sessionId, files }) => {
+      if (sessionId !== this.session.id) return
+      // A timeline refresh also fetches files and can emit this notification again.
+      this.merge([], undefined, files)
+    })
     bridge.on('sessions', sessions => { this.sessions = sessions; this.publishList() })
     bridge.on('renderer.event', data => this.view?.webview.postMessage({ kind: 'renderer.event', ...data }))
     bridge.on('composer.runtime', data => { if (data.sessionId === this.session.id) this.view?.webview.postMessage({ kind: 'composer.runtime', ...data }) })
-    bridge.on('routeTargets', targets => { this.routeTargets = targets; this.publish() })
+    bridge.on('routeTargets', targets => { this.routeTargets = targets; this.publish({ routeTargets: targets }) })
     bridge.on('session', session => {
       if (session.id !== this.session.id) return
       this.session = session
@@ -209,7 +213,7 @@ class AgentView {
     for (const event of events) this.events.set(event.id || String(event.seq), event)
     for (const file of files) this.files.set(file.id, file)
     if (typeof hasMore === 'boolean') this.hasMore = hasMore
-    this.publish()
+    this.publish({ events, files, hasMore })
   }
   publishTabs() {
     const available = new Map(this.sessions.filter(session => !session.archived).map(session => [session.id, session]))
@@ -232,8 +236,21 @@ class AgentView {
     this.tabIds = next.ids
     this.publishTabs()
   }
-  publish() { this.view?.webview.postMessage({ kind: 'events', session: this.session, events: [...this.events.values()], files: [...this.files.values()], routeTargets: this.routeTargets, capabilities: this.capabilities, pins: this.pins, hasMore: this.hasMore }); this.publishTabs() }
-  publishList() { this.listView?.webview.postMessage({ kind: 'sessions', sessions: this.sessions, selectedId: this.session.id }); this.publishTabs() }
+  publish(update = {}) {
+    this.view?.webview.postMessage({ kind: 'events', session: this.session, capabilities: this.capabilities, pins: this.pins, ...update })
+    this.publishTabs()
+  }
+  publishList() {
+    if (this.listView) {
+      const message = { kind: 'sessions', sessions: this.sessions, selectedId: this.session.id }
+      const signature = JSON.stringify(message)
+      if (this.lastListSignature !== signature) {
+        this.lastListSignature = signature
+        this.listView.webview.postMessage(message)
+      }
+    }
+    this.publishTabs()
+  }
   async refreshList() { this.sessions = await this.bridge.request('sessions'); this.publishList() }
   async flushDraft() {
     if (!this.viewReady || !this.view) return
@@ -273,7 +290,7 @@ class AgentView {
     this.pins = []
     this.hasMore = false
     this.publishList()
-    this.publish()
+    this.publish({ routeTargets: this.routeTargets, hasMore: false })
     await this.refresh()
     await this.refreshPins()
   }
@@ -299,7 +316,7 @@ class AgentView {
     view.webview.html = chatsHtml(this.context.session.cwd)
     view.webview.onDidReceiveMessage(async message => {
       try {
-        if (message?.kind === 'ready') this.publishList()
+        if (message?.kind === 'ready') { this.lastListSignature = null; this.publishList() }
         if (message?.kind === 'refresh') await this.refreshList()
         if (message?.kind === 'select' && typeof message.sessionId === 'string') await this.select(message.sessionId)
         if (message?.kind === 'create') await this.createChat()
@@ -376,7 +393,13 @@ class AgentView {
         }
         if (message?.kind === 'selectChat' && typeof message.sessionId === 'string') { await this.select(message.sessionId); return }
         if (message?.kind === 'closeChatTab' && typeof message.sessionId === 'string') { await this.closeTab(message.sessionId); return }
-        if (message?.kind === 'ready') { this.viewReady = true; this.lastTabSignature = null; this.publish(); await this.refresh(); await this.refreshPins() }
+        if (message?.kind === 'ready') {
+          this.viewReady = true
+          this.lastTabSignature = null
+          this.publish({ events: [...this.events.values()], files: [...this.files.values()], routeTargets: this.routeTargets, hasMore: this.hasMore })
+          await this.refresh()
+          await this.refreshPins()
+        }
         if (message?.kind === 'refresh') { await this.refresh(); await this.refreshPins() }
         if (message?.kind === 'older') await this.older()
         if (message?.kind === 'terminal') await vscode.commands.executeCommand('folio.openTerminal')
@@ -513,7 +536,8 @@ async function activate(extensionContext) {
   // host restart. Chat restoration must not delay registration of the provider.
   extensionContext.subscriptions.push(
     { dispose: () => bridge.dispose() },
-    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true })
+    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true }),
+    registerWorkspaceVideo(vscode, bridge, workspacePath)
   )
   const roots = directories.map(path => ({ uri: vscode.Uri.from({ scheme: 'folio-remote', path: path.replace(/\\/g, '/') }), name: path.split(/[\\/]/).filter(Boolean).pop() || path }))
   if (vscode.workspace.workspaceFolders?.map(folder => folder.uri.path).join('\n') !== roots.map(folder => folder.uri.path).join('\n')) {

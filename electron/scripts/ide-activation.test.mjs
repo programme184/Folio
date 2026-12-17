@@ -17,10 +17,13 @@ test('registers remote filesystem before workspace changes and restores both cha
   const calls = [], handlers = new Map(), disposables = []
   const noop = () => ({ dispose() {} })
   const context = { session: { id: 'one', cwd: '/project', title: 'One' }, directories: ['/project', '/other'] }
+  let socket
+  const requests = []
   class Socket extends EventEmitter {
-    constructor() { super(); queueMicrotask(() => this.emit('connect')) }
+    constructor() { super(); socket = this; queueMicrotask(() => this.emit('connect')) }
     write(text) {
       const request = JSON.parse(text)
+      requests.push(request.op)
       const result = request.op === 'context' ? context : true
       queueMicrotask(() => this.emit('data', Buffer.from(JSON.stringify({ id: request.id, ok: true, result }) + '\n')))
     }
@@ -28,6 +31,7 @@ test('registers remote filesystem before workspace changes and restores both cha
   }
   const vscode = {
     EventEmitter: class { event = () => {}; fire() {}; dispose() {} },
+    FileChangeType: { Changed: 1 },
     Uri: { from: value => value },
     workspace: {
       isTrusted: false, workspaceFolders: [], requestWorkspaceTrust: async () => { calls.push('trust'); return false },
@@ -36,22 +40,43 @@ test('registers remote filesystem before workspace changes and restores both cha
       registerTextDocumentContentProvider: noop
     },
     window: {
-      registerWebviewViewProvider: id => { calls.push(id); return noop() },
+      registerCustomEditorProvider: noop,
+      registerWebviewViewProvider: (id, provider) => { calls.push(id); handlers.set(id, provider); return noop() },
       showErrorMessage: error => { throw new Error(error) }, setStatusBarMessage() {},
       createTerminal: () => { throw new Error('Terminal must not start in Restricted Mode') }
     },
     languages: { registerDefinitionProvider: (_selector, provider) => { handlers.set('definitions', provider); return noop() } },
     commands: { registerCommand: (id, handler) => { handlers.set(id, handler); return noop() }, executeCommand: async id => { calls.push(id) } }
   }
-  const sandbox = { module: { exports: {} }, Buffer, console, process: { env: { FOLIO_IDE_BRIDGE_ADDRESS: 'test', FOLIO_IDE_BRIDGE_SECRET: 'test' } },
-    require: id => id === 'vscode' ? vscode : id === 'node:net' ? { createConnection: () => new Socket() } : id.startsWith('./') ? require('../ide-extension/' + id.slice(2)) : require(id) }
+  const sandbox = { module: { exports: {} }, Buffer, console, __dirname: '.', process: { env: { FOLIO_IDE_BRIDGE_ADDRESS: 'test', FOLIO_IDE_BRIDGE_SECRET: 'test' } },
+    require: id => {
+      if (id === 'vscode') return vscode
+      if (id === 'node:net') return { createConnection: () => new Socket() }
+      if (id === 'node:fs') return { readFileSync: () => '' }
+      return id.startsWith('./') ? require('../ide-extension/' + id.slice(2)) : require(id)
+    } }
   vm.runInNewContext(source, sandbox)
-  await sandbox.module.exports.activate({ subscriptions: disposables, workspaceState: { get: (_key, fallback) => fallback } })
+  await sandbox.module.exports.activate({ subscriptions: disposables, workspaceState: { get: (_key, fallback) => fallback, update: async () => {} } })
   assert(calls.includes('folio.chats')); assert(calls.includes('folio.chat'))
   assert(calls.includes('workbench.view.extension.folio-chat'))
   for (const command of ['folio.toggleTerminal', 'folio.openTerminal']) await handlers.get(command)()
   const definitions = await handlers.get('definitions').provideDefinition({}, {}, { isCancellationRequested: false })
   assert.equal(definitions.length, 0)
   assert.equal(calls.filter(c => c === 'trust').length, 3)
+  const updates = []
+  handlers.get('folio.chat').resolveWebviewView({
+    onDidDispose: noop,
+    webview: { onDidReceiveMessage: noop, postMessage: message => updates.push(message) }
+  })
+  const receiveFiles = (sessionId, files) => socket.emit('data', Buffer.from(JSON.stringify({
+    event: 'files.changed', data: { sessionId, files }
+  }) + '\n'))
+  const file = { id: 'attachment', session_id: 'one', filename: 'notes.txt' }
+  receiveFiles('other', [{ ...file, id: 'foreign' }])
+  receiveFiles('one', [file])
+  assert.equal(requests.includes('timeline'), false)
+  const timelineUpdates = updates.filter(message => message.kind === 'events')
+  assert.equal(timelineUpdates.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(timelineUpdates[0].files)), [file])
   for (const item of disposables) item.dispose()
 })

@@ -21,8 +21,9 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     matchesProfileScope: () => true, observeIdeEvents: () => () => {},
     listSessions: async () => [session], ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
     ideRendererContext: () => ({}),
-    absoluteWorkspaceEntries: vi.fn(async () => ({ entries: [], has_more: false })),
+    absoluteWorkspaceEntries: vi.fn(async () => ({ entries: [{ kind: 'file', name: 'clip.MP4' }], has_more: false })),
     ideWorkspaceImageBytes: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
+    ideWorkspaceVideoChunk: vi.fn(async () => ({ data: 'AAAA', total: 3, contentType: 'video/mp4' })),
     openIdeTerminal: vi.fn(() => ({ close() {} })),
     scopedPreference: () => ({ General: { directories: ['/first', '/second'] } }), sendTurn, putScopedPreference
   }
@@ -46,6 +47,11 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
     expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
     expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)
+    expect((await request('file.resolve', { path: '/second/clip.MP4' })).result).toEqual(['/second/clip.MP4'])
+    expect((await request('workspace.video', { path: '/second/clip.MP4', offset: 0 })).result.contentType).toBe('video/mp4')
+    expect((await request('workspace.video', { path: '/outside/clip.MP4', offset: 0 })).ok).toBe(false)
+    expect((await request('workspace.video', { path: '/second/clip.txt', offset: 0 })).ok).toBe(false)
+    expect(service.ideWorkspaceVideoChunk).toHaveBeenCalledExactlyOnceWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/clip.MP4', 0)
     expect((await request('entries', { path: '/second/nested' })).ok).toBe(true)
     expect(service.absoluteWorkspaceEntries).toHaveBeenCalledWith(session.id, '/second/nested', 0, 500)
     expect((await request('entries', { path: '/outside' })).ok).toBe(false)
@@ -145,11 +151,13 @@ it('keeps an opened IDE socket attached to its own service when the desktop swit
   const bridge = await startIdeBridge(ideService as never, session)
   const socket = connect(bridge.address)
   let input = ''
+  const fileUpdates: unknown[] = []
   const responses = new Map<number, (value: any) => void>()
   socket.on('data', chunk => {
     input += chunk.toString()
     for (let end; (end = input.indexOf('\n')) >= 0;) {
       const packet = JSON.parse(input.slice(0, end)); input = input.slice(end + 1)
+      if (packet.event === 'files.changed') fileUpdates.push(packet.data)
       responses.get(packet.id)?.(packet); responses.delete(packet.id)
     }
   })
@@ -160,7 +168,11 @@ it('keeps an opened IDE socket attached to its own service when the desktop swit
   })
   try {
     expect((await request('hello', bridge.secret)).ok).toBe(true)
+    const files = [{ id: 'attachment', session_id: session.id, filename: 'notes.txt' }]
+    observer?.('server:files', { ...scope, sessionId: 'another-chat', files: [], total: 0 })
+    observer?.('server:files', { ...scope, sessionId: session.id, files, total: 1 })
     expect((await request('context')).result.session.id).toBe('chat-a')
+    expect(fileUpdates).toEqual([{ sessionId: session.id, files }])
     desktopProfile = 'b'
     observer?.('server:profiles', {})
     expect(desktopProfile).toBe('b')

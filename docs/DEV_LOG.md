@@ -17050,3 +17050,115 @@ that preview service in place and retained its previous executable for
 rollback. All four existing preview chats passed authenticated workspace root
 and listing checks. The installed Folio opened a file in a disposable chat
 through the redeployed preview. The maintained Python service stayed online.
+
+### Workspace video playback in Folio IDE
+
+Opening a workspace video from an IDE chat link or the Explorer now opens
+Folio's workspace video player. Both surfaces use the authenticated AgentsServer
+workspace preview and compatible video conversion. The IDE keeps preview reads
+scoped to the mounted workspace.
+
+Verified a Folio 1.0.12-beta.8 source build with the separate Code OSS 1.151.0
+window and an isolated maintained AgentsServer. Folio opened a workspace HEVC
+fixture. The IDE opened it from a chat link, played it and sought to a new
+position. The Explorer also opened a second MP4 with an uppercase extension.
+The server returned authenticated partial video responses. The focused suite
+passed 245 tests, and TypeScript and the production build passed.
+
+Installed the verified Linux package at the ordinary Folio launcher and kept
+the previous build available for rollback. Repeated the same playback, seek
+and Explorer checks with an isolated profile launched from the installed
+package. The text-only Rust preview still lacks workspace binary preview
+support.
+
+### Folio IDE chat refresh loop
+
+Attachment updates now apply directly to the selected IDE chat. This prevents
+a timeline reload from triggering another reload through its own file update.
+
+Verified the 1.0.12-beta.8 source build based on c72af1a5 in an isolated,
+offscreen Code OSS 1.151.0 window connected to a local maintained Python
+AgentsServer with seeded history and attachments. Before the fix, three
+refreshes produced 246 timeline snapshots during the observation window.
+Afterward, three refreshes produced three history requests, and idle periods
+produced none. The rendered image stayed mounted with the same source.
+The Linux IDE now registers a desktop entry matching Code OSS's window
+class so the dock can resolve the bundled icon. An isolated packaged launch
+confirmed the X11 window class, desktop entry and PNG asset. The packaged
+IDE again made three history requests for three refreshes, with no idle
+requests and a stable image element.
+
+The IDE navigation and image-copy fixtures were corrected. All 6,364 tests
+in the full retry passed, with six skipped. TypeScript and production
+compilation also passed. The local installation was
+updated through the existing Folio launchers with the previous package kept
+for rollback. Installed verification used an isolated profile and seeded
+history. The user's active desktop and native provider turns were outside
+the verification run.
+
+### Wooden Folio and IDE icons
+
+Folio uses an open wooden notebook with a leaf bookmark. Folio IDE uses
+maple code brackets in a walnut tile. The Linux build carries both icons,
+and the dock uses the new IDE icon through its existing desktop entry.
+
+Verified the 1.0.12-beta.8 package based on c72af1a5 with an isolated Folio
+profile, Code OSS 1.151.0 and a local AgentsServer. Both installed icon
+files matched the bundled assets, and the IDE window class matched its
+desktop entry. The assets stayed distinct at 48 pixels. TypeScript, 14
+focused tests and the production build passed. Updated both local Folio
+launchers and retained the previous package and desktop resources.
+
+### Green botanical icons
+
+Folio now uses a mint leaf on a forest-green background, and Folio IDE uses
+a matching evergreen tree. The simple silhouettes remain legible at 48 pixels.
+The rebuilt Linux package passed isolated app and Code OSS launch checks,
+including desktop icon asset and window identity verification. Updated the
+local launchers and installed both icon assets, retaining the previous package.
+
+### Incremental IDE chat updates
+
+Folio IDE now sends incremental timeline updates and shares the desktop's
+snapshot merge, preserving existing history references across metadata
+changes, duplicate pages and ordinary live events. The Explorer refreshes
+on completed tools and turns, and identical chat lists keep their rows.
+
+Verified the 1.0.12-beta.8 local Linux package in isolated Folio and Code OSS
+windows connected to a local AgentsServer. For one real attachment upload,
+the previous build sent three six-event packets containing history. The new
+build sent one single-event packet. Three refresh actions made three history
+requests, with no further idle reads and an unchanged rendered image.
+Focused tests, TypeScript and production compilation passed. The local
+launchers were updated and the previous package was retained. The currently
+running desktop windows received the new X11 icons. Provider-native streaming
+and the user's original flicker sequence remain outside this verification.
+
+### Local Folio install at the original launcher path
+
+The previous installation still had an executable at the original GNOME
+launcher path that restored its old icon on startup. Replaced the package
+at that path after Folio closed normally, and kept the prior package and
+desktop entries for rollback. Launched Folio through the system menu entry
+and verified the new process and green icon. Starting that same package with
+an isolated profile also opened Code OSS and verified the matching desktop
+entry, new icon assets and incremental IDE event delivery.
+
+The Ubuntu Dock still displayed earlier icons after the package replacement.
+Refreshed Folio's desktop entry and assigned Folio IDE its own desktop
+entry. The bundled Code OSS now uses the Folio IDE icon for its native
+window as well. Opened an isolated Code OSS window on the local desktop
+and visually confirmed the green leaf and evergreen in the actual Dock.
+
+### Transparent Folio leaf and application entry
+
+Folio now uses a single green leaf on a transparent background. The local
+application grid shows one Folio entry, and the old launchers and fallback
+registration were removed. Verified the actual GNOME application search,
+the isolated Linux package, TypeScript, 11 focused tests and the production
+build. The application launcher now points to the updated local package.
+## 2026-12-17 — IDE icon transparency
+
+- Replaced the Folio IDE icon with a single rounded-canopy tree on a genuinely transparent RGBA canvas; the IDE extension, Code OSS native icon copy step, and local icon cache now use the same asset.
+- Verification: `pnpm typecheck`; 39 focused Vitest tests; IDE activation/navigation tests; `pnpm build` and Electron compile-output verification all passed. The packaged IDE icon path and alpha channel were checked after the build.
+- Availability: source and local installed icon updated; no release or deployment performed.

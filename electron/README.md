@@ -358,6 +358,10 @@ files inside the chat's working directory, and its IDE mounts that single root.
 The IDE also shares Folio's chat image and video gallery and its authenticated
 format-compatible previews. The Code OSS webview reads preview bytes through
 the scoped Folio bridge.
+Workspace videos opened from a chat link or the IDE Explorer use the same
+player as Folio's Files panel. MP4, M4V, MOV and WebM previews require an
+AgentsServer that supports workspace binary previews. The IDE assembles a
+preview of up to 100 MiB in the webview before playback.
 Its project chat list can create chats from the header. Right-click a chat
 to rename, pin, mark read or unread, fork, archive, restore or delete it;
 deletion requires confirmation.
@@ -367,8 +371,8 @@ source-built Linux Code OSS binary at
 development; set `FOLIO_IDE_EXECUTABLE` to use another executable. Code OSS
 keeps its own user data and extensions under Folio's application data directory.
 The remote filesystem currently supports UTF-8 text and revision-checked saves;
-binary files, remote language servers, debugging and full extension-host behavior
-are still pending. The chat header has one **Show chat list** control: when the
+general binary editing, remote language servers, debugging and full extension-host
+behavior are still pending. The chat header has one **Show chat list** control: when the
 sidebar is hidden it reveals the sidebar, and in a visible multi-pane layout
 it opens the current pane's session browser.
 

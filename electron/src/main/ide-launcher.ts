@@ -1,12 +1,14 @@
 import { app, dialog } from 'electron'
 import { spawn } from 'node:child_process'
-import { cp, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { AppService } from './service'
 import { startIdeBridge } from './ide-bridge-server'
 import {
   chromeSandboxHelperReady,
+  folioLinuxDesktopCommand,
+  installFolioLinuxIcon,
   folioDesktopNeedsNoSandbox,
   readSysctl,
   unprivilegedNamespacesFromSysctl
@@ -88,6 +90,43 @@ async function launchIde(executable: string, args: string[], root: string, extra
   )
   for (const key of Object.keys(environment)) {
     if (/^(AGENTSDOCK_|ZENITHDOCK_|ZENITHBOT_)/.test(key) || /TOKEN|API_KEY|SECRET|PASSWORD|CREDENTIAL/i.test(key)) delete environment[key]
+  }
+  if (process.platform === 'linux') {
+    const iconSource = join(bundledExtensionSource(), 'folio-ide-icon.png')
+    if (existsSync(iconSource)) {
+      // The unpacked Code OSS build uses this WM_CLASS but ships no desktop entry.
+      const applications = join(app.getPath('home'), '.local', 'share', 'applications')
+      const entry = join(applications, 'folio-ide.desktop')
+      const command = folioLinuxDesktopCommand({ packaged: true, execPath: executable, appPath: '', noSandbox: launchArgs.includes('--no-sandbox') })
+      try {
+        await mkdir(applications, { recursive: true })
+        const existing = await readFile(entry, 'utf8').catch(error => {
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+          throw error
+        })
+        if (existing === null || /^Name=Folio IDE$/m.test(existing)) {
+          const icon = installFolioLinuxIcon(iconSource, app.getPath('home'), 'folio-ide')
+          await writeFile(entry, `[Desktop Entry]
+Type=Application
+Name=Folio IDE
+Exec=${command}
+Icon=${icon}
+StartupWMClass=code-oss
+NoDisplay=true
+`, { flag: existing === null ? 'wx' : 'w' })
+          const legacyEntry = join(applications, 'code-oss.desktop')
+          const legacy = await readFile(legacyEntry, 'utf8').catch(error => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+            throw error
+          })
+          if (legacy && /^Name=Folio IDE$/m.test(legacy) && /^NoDisplay=true$/m.test(legacy)) {
+            await unlink(legacyEntry)
+          }
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') console.warn('Could not register the Folio IDE dock icon', error)
+      }
+    }
   }
   await new Promise<void>((resolve, reject) => {
     const child = spawn(executable, developmentBuild ? [sourceRoot, ...launchArgs] : launchArgs, {

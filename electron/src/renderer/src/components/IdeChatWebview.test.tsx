@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../store/app-store'
 // jsdom has no layout; only the virtualization shell is substituted.
@@ -39,7 +39,7 @@ const postMessage = vi.fn((message: any) => {
   if (message.op === 'confirm') result = confirmAnswer
   if (message.op === 'stop') result = { stopped: true, pending: false }
   if (message.op === 'revise') result = { event: { id: 'revision', seq: 10, session_id: session.id, type: 'prompt_revised', prompt: message.data.prompt, replaces_prompt_event_id: message.data.eventId }, replyStarted: true }
-  if (message.op === 'media.read') result = { data: message.data.offset ? 'AwQ=' : 'AQI=', total: 4, contentType: 'video/mp4' }
+  if (message.op === 'media.read') result = { data: message.data.offset ? 'AwQ=' : 'AQI=', total: 4, contentType: message.data.fileId === 'image' ? 'image/png' : 'video/mp4' }
   if (message.op === 'review.summary') result = { complete: true, targets: [{ sessionId: session.id, runId: 'older', files: [{ path: 'earlier.ts', additions: 2, deletions: 0 }] }, { sessionId: session.id, runId: 'run', files: [{ path: 'current.ts', additions: 1, deletions: 1 }] }] }
   queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', { data: { kind: 'rpc.response', requestId: message.requestId, sessionId: message.sessionId, result } })))
 })
@@ -47,7 +47,7 @@ beforeEach(() => {
   confirmAnswer = true
   postMessage.mockClear(); vi.stubGlobal('acquireVsCodeApi', () => ({ postMessage }))
   HTMLElement.prototype.scrollIntoView = vi.fn()
-  URL.createObjectURL = vi.fn(() => 'blob:shared-image'); URL.revokeObjectURL = vi.fn()
+  URL.createObjectURL = vi.fn((blob: Blob) => `blob:${blob.type}`); URL.revokeObjectURL = vi.fn()
   useAppStore.setState({ sessions: [], snapshots: {}, selectedSessionId: null, health: null, runtimeCatalog: null, profiles: [], activeProfileId: null, drafts: {}, error: null, connected: false, activeSessionIds: new Set(), stoppingSessionIds: new Set(), syncBySession: {}, syncStatus: 'idle' })
 })
 it('stops a live IDE turn through the shared store without a sandbox modal', async () => {
@@ -95,6 +95,28 @@ async function open(events: any[] = [], files: any[] = [], details = events) {
   window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session, events, files, routeTargets: [] } }))
   await waitFor(() => expect(useAppStore.getState().runtimeCatalog).toEqual(catalog))
 }
+it('keeps the history projection stable across metadata and live updates', async () => {
+  const event = { id: 'first-answer', seq: 2, session_id: session.id, type: 'assistant_text', text: 'First answer' }
+  await open([event])
+  const snapshot = () => useAppStore.getState().snapshots[session.id]
+  const original = snapshot()
+  const receive = (update: object) => act(() => {
+    window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session: { ...session }, ...update } }))
+  })
+  receive({ routeTargets: [] })
+  receive({ events: [{ ...event }] })
+  expect(snapshot()).toBe(original)
+  const appended = { ...event, id: 'second-answer', seq: 3, text: 'Second answer' }
+  receive({ events: [appended] })
+  expect(snapshot().events[0]).toBe(original.events[0])
+  expect(snapshot().events).toEqual([event, appended])
+  expect(snapshot().generation).toBe(original.generation)
+  receive({ events: [{ ...event, id: 'older-answer', seq: 1, text: 'Older answer' }] })
+  expect(snapshot().events.map(item => item.seq)).toEqual([1, 2, 3])
+  receive({ events: [{ ...event, text: 'Corrected answer' }] })
+  expect(await screen.findByText('Corrected answer')).toBeInTheDocument()
+  expect(snapshot().timelineListGeneration ?? 0).toBe(original.timelineListGeneration ?? 0)
+})
 it('uses the main Composer draft and shared Markdown file navigation', async () => {
   await open([{ id: 'answer', seq: 1, session_id: session.id, type: 'assistant_text', text: '[Replay](src/replay.py:42:7)' }])
   expect(document.querySelector('.composer')).toBeInTheDocument()
@@ -151,7 +173,7 @@ it('loads video bytes through bounded media ranges and provides a playable sourc
   await waitFor(() => expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'media.read', data: { fileId: file.id, offset: 2 } })))
   const preview = await screen.findByTitle('Preview')
   fireEvent.click(preview)
-  await waitFor(() => expect(document.querySelector('video[controls]')).toHaveAttribute('src', 'blob:shared-image'))
+  await waitFor(() => expect(document.querySelector('video[controls]')).toHaveAttribute('src', 'blob:video/mp4'))
 })
 it('loads cumulative history on request and keeps the owning run for each file', async () => {
   await open()
@@ -197,7 +219,7 @@ it('lists changed files at the end and requests the native editor diff', async (
 it('renders shared media tiles and delegates Copy image to the native clipboard', async () => {
   const file = { id: 'image', session_id: session.id, filename: 'figure.png', content_type: 'image/png', size: 5 }
   await open([{ id: 'upload', seq: 1, session_id: session.id, type: 'file_uploaded', file }, { id: 'prompt', seq: 2, session_id: session.id, run_id: 'image-run', type: 'turn_started', prompt: 'See this image', file_ids: ['image'], provider_user_authored: true }, { id: 'finish-image', seq: 3, session_id: session.id, run_id: 'image-run', type: 'turn_finished' }], [file])
-  const image = await waitFor(() => { const image = document.querySelector('img[src="blob:shared-image"]'); expect(image).toBeInTheDocument(); return image! })
+  const image = await waitFor(() => { const image = document.querySelector('img[src="blob:image/png"]'); expect(image).toBeInTheDocument(); return image! })
   fireEvent.contextMenu(image, { clientX: 10, clientY: 10 })
   fireEvent.click(await screen.findByText('Copy Image'))
   expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ op: 'renderer.api', data: { method: 'file.copyImage', args: ['image'] } }))

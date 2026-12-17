@@ -1,15 +1,17 @@
 import { build } from 'vite'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
 import { patchWorkbench } from './patch-ide-workbench.mjs'
 
 const root = path.dirname(fileURLToPath(import.meta.url))
 for (const directory of ['../../dist/Folio-IDE-Code-OSS/resources/app', '../../dist/Folio-local/linux-unpacked/Folio-IDE-Code-OSS/resources/app']) {
   const app = path.resolve(root, directory)
   if (existsSync(path.join(app, 'out/vs/workbench/workbench.desktop.main.js'))) await patchWorkbench(app)
+  const linuxIcon = path.join(app, 'resources/linux/code.png')
+  if (existsSync(linuxIcon)) copyFileSync(path.join(root, '../ide-extension/folio-ide-icon.png'), linuxIcon)
 }
-await build({
+for (const [entry, bundle] of [['chat-webview.jsx', 'chat-webview'], ['workspace-video-webview.jsx', 'workspace-video']]) await build({
   configFile: false,
   root: path.resolve(root, '..'),
   logLevel: 'warn',
@@ -21,9 +23,9 @@ await build({
   build: {
     emptyOutDir: false,
     outDir: 'ide-extension',
-    lib: { entry: 'ide-extension/chat-webview.jsx', formats: ['iife'], name: 'FolioIdeChat', fileName: () => 'chat-webview.bundle.js' },
+    lib: { entry: `ide-extension/${entry}`, formats: ['iife'], name: 'FolioIdeWebview', fileName: () => `${bundle}.bundle.js` },
     cssCodeSplit: false,
     minify: true,
-    rollupOptions: { output: { inlineDynamicImports: true, assetFileNames: 'chat-webview.bundle.[ext]' } }
+    rollupOptions: { output: { inlineDynamicImports: true, assetFileNames: `${bundle}.bundle.[ext]` } }
   }
 })

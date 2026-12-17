@@ -9,7 +9,7 @@ import { SideChatController } from '@/lib/side-chat'
 import { ChatChangesSummary, CodeChangesAtEndContext } from '@/components/CodeChangesList'
 import { CodexRuntimeProvider } from '@/components/CodexRuntimeContext'
 import { ClaudeRuntimeProvider } from '@/components/ClaudeRuntimeContext'
-import { useAppStore, pendingTurnSubmissionAccepted, updateActiveSessions, flushActiveWorkspace } from '@/store/app-store'
+import { useAppStore, mergeSnapshots, pendingTurnSubmissionAccepted, updateActiveSessions, flushActiveWorkspace } from '@/store/app-store'
 import { setLocale, t } from '@shared/i18n'
 import { nativeFileRefsFromFiles } from '@/lib/native-files'
 import { appendComposerDraft } from '@/lib/composer-draft-append'
@@ -29,17 +29,46 @@ function hydrate(data) {
   const session = data.session
   bridge.select(session.id)
   useAppStore.setState(previous => {
-    const pendingTurnSubmissions = { ...previous.pendingTurnSubmissions }
-    if (pendingTurnSubmissions[session.id] && pendingTurnSubmissionAccepted(pendingTurnSubmissions[session.id], data.events || [])) delete pendingTurnSubmissions[session.id]
-    return ({ pendingTurnSubmissions,
-    initialized: true, connected: true, activeProfileId: previous.activeProfileId || 'ide', profileGeneration: previous.profileGeneration || 1,
-    sessions: [...(data.routeTargets || []).filter(target => target.id !== session.id), session],
-    selectedSessionId: session.id, chatPanes: { primary: session.id, secondary: null }, focusedChatPane: 'primary',
-    activeSessionIds: (data.events || []).reduce((active, event) => updateActiveSessions(active, event), previous.activeSessionIds),
-    selectSession: async id => { vscode.postMessage({ kind: 'selectChat', sessionId: id }) },
-    selectSessionInPane: async id => { vscode.postMessage({ kind: 'selectChat', sessionId: id }) },
-    snapshots: { ...previous.snapshots, [session.id]: { ...previous.snapshots[session.id], session, events: data.events || [], files: data.files || [], queuedTurns: previous.snapshots[session.id]?.queuedTurns || [], hasMoreEvents: data.hasMore, historyVerified: true, cachedAt: Date.now(), generation: (previous.snapshots[session.id]?.generation || 0) + 1 } }
-  }) })
+    const before = previous.snapshots[session.id]
+    const events = data.events?.slice().sort((left, right) => left.seq - right.seq) ?? []
+    const files = data.files ?? []
+    const snapshot = mergeSnapshots(before, {
+      ...before,
+      session,
+      events,
+      files,
+      queuedTurns: before?.queuedTurns ?? [],
+      filesTotal: Math.max(before?.filesTotal ?? 0, files.length),
+      hasMoreEvents: data.hasMore ?? before?.hasMoreEvents ?? false,
+      historyVerified: true,
+      cachedAt: Date.now()
+    })
+    const update = {}
+    if (snapshot !== before) update.snapshots = { ...previous.snapshots, [session.id]: snapshot }
+    const pending = previous.pendingTurnSubmissions[session.id]
+    if (pending && pendingTurnSubmissionAccepted(pending, events)) {
+      update.pendingTurnSubmissions = { ...previous.pendingTurnSubmissions }
+      delete update.pendingTurnSubmissions[session.id]
+    }
+    const switched = previous.selectedSessionId !== session.id
+    if (switched || data.routeTargets || snapshot.session !== before?.session) {
+      update.sessions = [...(data.routeTargets ?? previous.sessions).filter(target => target.id !== session.id), snapshot.session]
+    }
+    if (switched) Object.assign(update, {
+      initialized: true, connected: true, activeProfileId: previous.activeProfileId || 'ide', profileGeneration: previous.profileGeneration || 1,
+      selectedSessionId: session.id, chatPanes: { primary: session.id, secondary: null }, focusedChatPane: 'primary',
+      selectSession: async id => { vscode.postMessage({ kind: 'selectChat', sessionId: id }) },
+      selectSessionInPane: async id => { vscode.postMessage({ kind: 'selectChat', sessionId: id }) }
+    })
+    if (snapshot.events !== before?.events && events.some(event => (
+      event.type === 'turn_started' || event.type === 'turn_finished' || event.type === 'turn_stopped'
+    ))) {
+      // A late older page must not apply its terminal event over the live tail.
+      const active = snapshot.events.reduce(updateActiveSessions, previous.activeSessionIds)
+      if (active.has(session.id) !== previous.activeSessionIds.has(session.id)) update.activeSessionIds = active
+    }
+    return Object.keys(update).length ? update : previous
+  })
 }
 
 export function Chat() {

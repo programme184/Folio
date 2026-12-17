@@ -5131,29 +5131,47 @@ export class AppService {
   /** Bounded, authenticated chunks for the IDE webview's chat media preview. */
   async ideMediaChunk(sessionId: string, file: AgentFile, offset: number): Promise<{ data: string; total: number; contentType: string }> {
     requireSessionFile(sessionId, file)
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid media offset.')
-    const maxMediaBytes = PREVIEW_BYTE_LIMIT
-    const chunkBytes = 256 * 1024
-    if (typeof file.size === 'number' && file.size > maxMediaBytes) throw new Error('Media is too large for IDE inline preview.')
+    if (typeof file.size === 'number' && file.size > PREVIEW_BYTE_LIMIT) throw new Error('Media is too large for IDE inline preview.')
     const scope = this.captureScope()
-    await this.ensureValidatedScope(scope)
+    const chunk = await this.idePreviewChunk(offset, request =>
+      this.mediaResponse(scope.profileId, scope.generation, sessionId, file.id, request), file.content_type)
+    this.assertCurrentScope(scope)
+    return chunk
+  }
+
+  async ideWorkspaceVideoChunk(expected: WorkspaceProfileScope, sessionId: string, path: string, offset: number) {
+    const scope = this.requireWorkspaceScope(expected)
+    const chunk = await this.idePreviewChunk(offset, async request => {
+      const response = await this.workspaceMediaResponse(scope.profileId, scope.generation, sessionId, path, request)
+      if (response.ok && !response.headers.get('Content-Type')?.startsWith('video/')) {
+        await response.body?.cancel()
+        throw new Error('The server did not return a video preview.')
+      }
+      return response
+    })
+    this.assertCurrentScope(scope)
+    return chunk
+  }
+
+  private async idePreviewChunk(offset: number, load: (request: Request) => Promise<Response>, fallbackType?: string | null) {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= PREVIEW_BYTE_LIMIT) throw new Error('Invalid media offset.')
+    const chunkBytes = 256 * 1024
     const request = new Request('https://agentsdock.invalid/ide-media', {
       headers: { Range: `bytes=${offset}-${offset + chunkBytes - 1}` }
     })
-    const response = await this.mediaResponse(scope.profileId, scope.generation, sessionId, file.id, request)
+    const response = await load(request)
     // TIFF previews are converted by the shared media path and describe a
     // complete PNG, so their bytes do not use the original TIFF range.
-    const contentType = response.headers.get('Content-Type') || file.content_type || 'application/octet-stream'
+    const contentType = response.headers.get('Content-Type') || fallbackType || 'application/octet-stream'
     const fullImage = response.status === 200 && offset === 0 && contentType.startsWith('image/')
     const bytes = await readLimitedPreview(response, fullImage ? 32 * 1024 * 1024 : chunkBytes)
-    this.assertCurrentScope(scope)
     const range = response.status === 206 ? parseArtifactContentRange(response.headers.get('Content-Range')) : null
     if (response.status === 206 && (!range || range.start !== offset || range.end - range.start + 1 !== bytes.byteLength)) {
       throw new Error('Invalid media byte range.')
     }
     if (response.status !== 206 && offset !== 0) throw new Error('Media server did not honor the byte range.')
     const total = range?.total ?? bytes.byteLength
-    if (total > maxMediaBytes) throw new Error('Media is too large for IDE inline preview.')
+    if (total > PREVIEW_BYTE_LIMIT) throw new Error('Media is too large for IDE inline preview.')
     return { data: Buffer.from(bytes).toString('base64'), total, contentType }
   }
 
