@@ -1,6 +1,6 @@
 import { app, dialog } from 'electron'
 import { spawn } from 'node:child_process'
-import { cp, mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { AppService } from './service'
@@ -114,14 +114,6 @@ Icon=${icon}
 StartupWMClass=code-oss
 NoDisplay=true
 `, { flag: existing === null ? 'wx' : 'w' })
-          const legacyEntry = join(applications, 'code-oss.desktop')
-          const legacy = await readFile(legacyEntry, 'utf8').catch(error => {
-            if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-            throw error
-          })
-          if (legacy && /^Name=Folio IDE$/m.test(legacy) && /^NoDisplay=true$/m.test(legacy)) {
-            await unlink(legacyEntry)
-          }
         }
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') console.warn('Could not register the Folio IDE dock icon', error)

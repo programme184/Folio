@@ -36,7 +36,6 @@ import {
   installElectronLaunchShim,
   installFolioLinuxIcon,
   readSysctl,
-  removeLegacyFolioLinuxEntry,
   shouldInstallFolioLinuxDesktopEntry,
   unprivilegedNamespacesFromSysctl
 } from './folio-linux-identity'
@@ -382,7 +381,6 @@ function installFolioLinuxIdentity(iconPath: string | undefined): void {
     })
     const installedIcon = installFolioLinuxIcon(iconPath, app.getPath('home'), 'folio-leaf')
     writeFileSync(entryPath, folioLinuxDesktopEntry(command, installedIcon))
-    removeLegacyFolioLinuxEntry(applications)
   } catch (error) {
     appLog('main', 'could not install the Folio desktop entry', errorDetails(error))
   }
@@ -522,7 +520,6 @@ function createWindow(cascade = 0): BrowserWindow {
     : null
 
   if (process.platform !== 'darwin') window.setMenuBarVisibility(false)
-  if (windowIcon) window.setIcon(windowIcon)
   window.once('ready-to-show', () => {
     if (windowIcon) window.setIcon(windowIcon)
     if (cascade > 0) {

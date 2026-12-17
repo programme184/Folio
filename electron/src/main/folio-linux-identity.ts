@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 const LAUNCH_SHIM_MARK = '# folio-electron-shim'
@@ -96,17 +96,6 @@ Categories=Office;
 `
 }
 
-export function removeLegacyFolioLinuxEntry(applications: string): void {
-  const legacy = join(applications, 'folio.desktop')
-  try {
-    const content = readFileSync(legacy, 'utf8')
-    const command = /^Exec=(.+)$/m.exec(content)?.[1]
-    if (command && content === folioLinuxDesktopEntry(command, 'folio')) unlinkSync(legacy)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-  }
-}
-
 /** A development launch must not replace the installed Folio menu command. */
 export function shouldInstallFolioLinuxDesktopEntry(
   entryExists: boolean,
@@ -126,7 +115,7 @@ export function folioLinuxNeedsLaunchShim(noSandbox: boolean, packaged: boolean,
  * Copy it to a normal per-user icon path before referencing it from the
  * generated desktop entry.
  */
-export function installFolioLinuxIcon(sourcePath: string, homePath: string, name: 'folio' | 'folio-ide' | 'folio-leaf' = 'folio'): string {
+export function installFolioLinuxIcon(sourcePath: string, homePath: string, name: 'folio-ide' | 'folio-leaf'): string {
   const iconDirectory = join(homePath, '.local', 'share', 'icons', 'hicolor', '512x512', 'apps')
   const image = readFileSync(sourcePath)
   // GNOME can retain the pixbuf for a running app when the icon path stays the same.

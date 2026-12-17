@@ -17172,3 +17172,8 @@ build. The application launcher now points to the updated local package.
 - Resolved the Code OSS icon relative to its app resource directory and ran the IDE build in Linux packaging. IDE launcher icons now use content-specific filenames. Folio removes the old generated desktop entry after writing the current one.
 - Built and installed an unpacked Linux candidate. Opened Code OSS from the packaged Folio client in an isolated X11 session with an authenticated local test server. The resulting window class matched the generated desktop entry, whose icon bytes matched the transparent rounded tree. The host desktop application registry exposed one visible Folio entry. The live GNOME Dock pixels were not observed in that isolated run.
 - TypeScript, 14 focused tests and production packaging passed. No server update is required.
+
+### Folio Linux icon on additional windows
+
+- Removed the redundant window icon assignment, the obsolete default icon name, and the old Folio and Code OSS launcher migration code. Replaced the running legacy local installation at its original path and removed its generated menu entry.
+- Opened another window through the packaged app’s Linux second-instance flow. Both windows advertised the same leaf icon and the GNOME Dock displayed a single Folio icon. After removing the migration code, TypeScript, 21 focused tests, the production build and the isolated native IDE launcher check passed.

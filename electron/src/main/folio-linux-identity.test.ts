@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -10,7 +10,6 @@ import {
   folioLinuxNeedsLaunchShim,
   installElectronLaunchShim,
   installFolioLinuxIcon,
-  removeLegacyFolioLinuxEntry,
   sandboxHelperIsReady,
   shouldInstallFolioLinuxDesktopEntry,
   unprivilegedNamespacesFromSysctl
@@ -19,18 +18,6 @@ import {
 const file = (uid: number, mode: number) => ({ uid, mode, isFile: () => true })
 
 describe('Folio linux launcher', () => {
-  it('removes a generated old Folio entry while preserving a customized launcher', () => {
-    const applications = mkdtempSync(join(tmpdir(), 'folio-launchers-'))
-    const legacy = join(applications, 'folio.desktop')
-    const generated = folioLinuxDesktopEntry('"/opt/Folio/folio"', 'folio')
-    writeFileSync(legacy, generated.replace('Icon=folio', 'Icon=custom'))
-    removeLegacyFolioLinuxEntry(applications)
-    expect(existsSync(legacy)).toBe(true)
-    writeFileSync(legacy, generated)
-    removeLegacyFolioLinuxEntry(applications)
-    expect(existsSync(legacy)).toBe(false)
-  })
-
   it('changes the IDE desktop icon path when the image changes', () => {
     const home = mkdtempSync(join(tmpdir(), 'folio-ide-icon-'))
     const icon = join(home, 'icon.png')
@@ -126,9 +113,9 @@ describe('Folio linux launcher', () => {
     mkdirSync(join(home, 'app.asar', 'out', 'main'), { recursive: true })
     writeFileSync(source, sourceBytes)
 
-    const destination = installFolioLinuxIcon(source, home)
+    const destination = installFolioLinuxIcon(source, home, 'folio-leaf')
 
-    expect(destination).toBe(join(home, '.local', 'share', 'icons', 'hicolor', '512x512', 'apps', 'folio.png'))
+    expect(destination).toBe(join(home, '.local', 'share', 'icons', 'hicolor', '512x512', 'apps', 'folio-leaf.png'))
     expect(destination).not.toContain('app.asar')
     expect(readFileSync(destination)).toEqual(sourceBytes)
   })
