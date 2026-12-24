@@ -4,7 +4,8 @@ import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { AppService } from './service'
-import { startIdeBridge } from './ide-bridge-server'
+import type { Session } from '../shared/types'
+import { startIdeBridge, type IdeBridgeHandle } from './ide-bridge-server'
 import {
   chromeSandboxHelperReady,
   folioLinuxDesktopCommand,
@@ -154,62 +155,110 @@ export async function openLocalIdeFolder(): Promise<boolean> {
   return true
 }
 
-export async function openSessionIde(service: AppService, sessionId: string): Promise<boolean> {
+interface OpenIde {
+  bridge: IdeBridgeHandle
+  profileIsCurrent(): boolean
+}
+
+const openIdes = new Map<string, OpenIde>()
+const openingIdes = new Map<string, Promise<boolean>>()
+
+export function openSessionIde(service: AppService, sessionId: string): Promise<boolean> {
   const scope = service.teamHubServerScope()
+  const key = JSON.stringify([scope.profileId, sessionId])
+  const launchKey = JSON.stringify([key, scope.profileGeneration])
+  const pending = openingIdes.get(launchKey)
+  if (pending) return pending
+  const launch = openScopedSessionIde(service, sessionId, scope, key)
+    .finally(() => openingIdes.delete(launchKey))
+  openingIdes.set(launchKey, launch)
+  return launch
+}
+
+async function openScopedSessionIde(
+  service: AppService, sessionId: string, scope: ReturnType<AppService['teamHubServerScope']>, key: string
+): Promise<boolean> {
+  const assertSelectedProfile = (): void => {
+    if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) {
+      throw new Error('The selected server changed. Open the IDE from the current chat again.')
+    }
+  }
   const session = (await service.listSessions()).find(item => item.id === sessionId)
   if (!session) throw new Error('This chat is no longer on the selected server.')
   if (!session.cwd) throw new Error('Choose a project directory for this chat before opening the IDE.')
   const executable = await resolveIdeExecutable()
   if (!executable) return false
-  if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) throw new Error('The selected server changed. Open the IDE from the current chat again.')
-  const extensionSource = bundledExtensionSource()
-  // Code OSS keeps using its opened server while the desktop selects another.
-  // An embedded service has an independent client, subscriptions and generation.
+  assertSelectedProfile()
+
+  const existing = openIdes.get(key)
+  if (existing?.bridge.isCurrent() && existing.profileIsCurrent()
+    && existing.bridge.matchesWorkspace(session)) {
+    await launchSessionWorkspace(executable, session, existing.bridge, true, assertSelectedProfile)
+    return true
+  }
+  existing?.bridge.close()
+
+  // A project keeps its own server client when the desktop selects another.
   const ideService = new AppService({
     settings: service.settings, cache: service.cache, initialProfileId: scope.profileId,
     embeddedPane: true, localServerDiscovery: async () => []
   })
-  let bridge: Awaited<ReturnType<typeof startIdeBridge>>
+  let bridge: IdeBridgeHandle | undefined
   let stopWatching: (() => void) | undefined
   try {
     ideService.start()
     const initial = await ideService.bootstrap()
     await ideService.refreshServer(scope.profileId, initial.profileGeneration)
-    if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) throw new Error('The selected server changed. Open the IDE from the current chat again.')
-    bridge = await startIdeBridge(ideService, session, () => { stopWatching?.(); ideService.stop() })
-  } catch (error) { ideService.stop(); throw error }
-  const initialRevision = service.settings.connectionRevision(scope.profileId)
-  const initialIdentity = service.settings.getProfile(scope.profileId)?.serverIdentity
-  stopWatching = service.observeIdeEvents(name => {
-    if (name !== 'server:profiles') return
-    if (!service.settings.getProfile(scope.profileId)
-      || service.settings.connectionRevision(scope.profileId) !== initialRevision
-      || service.settings.getProfile(scope.profileId)?.serverIdentity !== initialIdentity) bridge.close()
-  })
-  let launched = false
-  try {
-    const root = join(app.getPath('userData'), 'code-oss', bridge.profileId, session.id, bridge.instanceId)
-    const extensions = join(root, 'extensions')
-    const userData = join(root, 'user-data')
-    await prepareIdeProfile(extensionSource, extensions, userData, true)
-    const workspace = join(root, 'project.code-workspace')
-    await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: `folio-remote:${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F')}` })) }), { mode: 0o600 })
-    const args = [bridge.reused ? '--reuse-window' : '--new-window', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
-    const testDebugPort = Number(process.env.FOLIO_IDE_TEST_CDP_PORT)
-    if (Number.isSafeInteger(testDebugPort) && testDebugPort >= 1024 && testDebugPort <= 65535) {
-      args.unshift('--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${testDebugPort}`)
+    assertSelectedProfile()
+    const revision = service.settings.connectionRevision(scope.profileId)
+    const identity = service.settings.getProfile(scope.profileId)?.serverIdentity
+    const profileIsCurrent = (): boolean => {
+      const profile = service.settings.getProfile(scope.profileId)
+      return !!profile && profile.serverIdentity === identity && service.settings.connectionRevision(scope.profileId) === revision
     }
-    if (!service.matchesProfileScope(scope.profileId, scope.profileGeneration)) {
-      bridge.close()
-      throw new Error('The selected server changed. Open the IDE from the current chat again.')
-    }
-    await launchIde(executable, args, root, {
-      FOLIO_IDE_BRIDGE_ADDRESS: bridge.address,
-      FOLIO_IDE_BRIDGE_SECRET: bridge.secret
+    bridge = await startIdeBridge(ideService, session, () => {
+      if (openIdes.get(key)?.bridge === bridge) openIdes.delete(key)
+      stopWatching?.()
+      ideService.stop()
     })
-    launched = true
+    const openedBridge = bridge
+    stopWatching = service.observeIdeEvents(name => {
+      if (name === 'server:profiles' && !profileIsCurrent()) openedBridge.close()
+    })
+    assertSelectedProfile()
+    if (!bridge.isCurrent() || !profileIsCurrent()) throw new Error('The server connection changed. Open the IDE again.')
+    openIdes.set(key, { bridge, profileIsCurrent })
+    await launchSessionWorkspace(executable, session, bridge, false, () => {
+      assertSelectedProfile()
+      if (!openedBridge.isCurrent()) throw new Error('The server connection changed. Open the IDE again.')
+    })
     return true
-  } finally {
-    if (!launched && !bridge.reused) bridge.close()
+  } catch (error) {
+    if (bridge) bridge.close()
+    else ideService.stop()
+    throw error
   }
+}
+
+async function launchSessionWorkspace(
+  executable: string, session: Session, bridge: IdeBridgeHandle, reused: boolean, beforeLaunch: () => void
+): Promise<void> {
+  const root = join(app.getPath('userData'), 'code-oss', bridge.profileId, session.id, bridge.instanceId)
+  const extensions = join(root, 'extensions')
+  const userData = join(root, 'user-data')
+  const workspace = join(root, 'project.code-workspace')
+  if (!reused) {
+    await prepareIdeProfile(bundledExtensionSource(), extensions, userData, true)
+    await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: `folio-remote:${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F')}` })) }), { mode: 0o600 })
+  }
+  const args = [reused ? '--reuse-window' : '--new-window', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
+  const testDebugPort = Number(process.env.FOLIO_IDE_TEST_CDP_PORT)
+  if (Number.isSafeInteger(testDebugPort) && testDebugPort >= 1024 && testDebugPort <= 65535) {
+    args.unshift('--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${testDebugPort}`)
+  }
+  beforeLaunch()
+  await launchIde(executable, args, root, {
+    FOLIO_IDE_BRIDGE_ADDRESS: bridge.address,
+    FOLIO_IDE_BRIDGE_SECRET: bridge.secret
+  })
 }

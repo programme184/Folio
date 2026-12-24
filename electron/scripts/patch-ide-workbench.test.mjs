@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { patchFolioWorkspaceDrop } from './patch-ide-workbench.mjs'
+import { patchFolioTerminalScroll, patchFolioWorkspaceDrop } from './patch-ide-workbench.mjs'
 
 test('forwards real host drop data only for Folio Chat and disposes listeners', () => {
   const original = '_startBlockingIframeDragEvents(){this.element&&(this.element.style.pointerEvents="none")}'
@@ -26,4 +26,39 @@ test('forwards real host drop data only for Folio Chat and disposes listeners', 
     assert.equal(listeners.size, 0)
   }
   assert.throws(() => patchFolioWorkspaceDrop('unknown upstream'), /Unsupported Code OSS/)
+})
+
+test('sends wheel lines to the Folio PTY and preserves application mouse input', async () => {
+  const original = 'this._register(this._processManager.onProcessData(a=>this._onProcessData(a))),this._register(i.raw.onData(async a=>{await this._handleOnData(a)}))'
+  const patched = patchFolioTerminalScroll(original)
+  assert.equal(patchFolioTerminalScroll(patched), patched)
+  const install = Function('i', patched)
+  const commands = []
+  let wheel
+  const raw = {
+    rows: 30,
+    modes: { mouseTrackingMode: 'none' },
+    onData() {},
+    attachCustomWheelEventHandler(handler) { wheel = handler }
+  }
+  const host = {
+    _register() {},
+    _processManager: { onProcessData() {} },
+    _commandService: { async executeCommand(...args) { commands.push(args) } },
+    shellLaunchConfig: { name: 'Local terminal', customPtyImplementation() {} }
+  }
+  install.call(host, { raw })
+  assert.equal(wheel, undefined)
+  host.shellLaunchConfig.name = 'Folio Project Terminal'
+  install.call(host, { raw })
+  const event = { deltaY: -12, deltaX: 0, deltaMode: 0, preventDefault() {}, stopPropagation() {} }
+  assert.equal(wheel(event), false)
+  assert.deepEqual(commands, [])
+  assert.equal(wheel(event), false)
+  assert.equal(wheel({ ...event, deltaMode: 2, deltaY: 3 }), false)
+  assert.equal(wheel({ ...event, ctrlKey: true }), true)
+  raw.modes.mouseTrackingMode = 'any'
+  assert.equal(wheel(event), true)
+  assert.deepEqual(commands, [['folio.scrollProjectTerminal', -1], ['folio.scrollProjectTerminal', 80]])
+  assert.throws(() => patchFolioTerminalScroll('unknown upstream'), /Unsupported Code OSS/)
 })

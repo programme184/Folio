@@ -1,4 +1,4 @@
-import { effectiveFileContentType } from '@shared/file-content-type'
+import { effectiveFileContentType, isEditorTextFile, isPreviewableFile } from '@shared/file-content-type'
 /** Transport-only adapter. All chat/composer/media/diff rendering comes from Folio. */
 export function createIdeRendererBridge(vscode) {
   const pending = new Map()
@@ -102,8 +102,20 @@ export function createIdeRendererBridge(vscode) {
       findEvent: scoped('file.event'),
       previewBytes: async (id, fileId) => { exact(id); return bytes(await call('file.preview', fileId)) },
       save: async (id, file) => { exact(id); return rpc('media.save', { fileId: file.id }) },
-      open: async (id, file) => { exact(id); if (file.source_path) vscode.postMessage({ kind: 'file.open', reference: { path: file.source_path } }); else await rpc('media.save', { fileId: file.id }) },
-      openLinked: async (id, path) => { exact(id); vscode.postMessage({ kind: 'file.open', reference: { path } }) }
+      open: async (id, file) => {
+        exact(id)
+        if (file.source_path && (isEditorTextFile(file) || isPreviewableFile(file))) {
+          vscode.postMessage({ kind: 'file.open', sessionId: id, reference: { path: file.source_path } })
+        } else {
+          await rpc('media.save', { fileId: file.id })
+        }
+      },
+      openLinked: async (id, path) => {
+        exact(id)
+        path = path.replace(/^file:\/\//i, '')
+        try { path = decodeURIComponent(path) } catch { /* Keep literal percent signs in paths. */ }
+        vscode.postMessage({ kind: 'file.open', sessionId: id, reference: { path } })
+      }
     })
   }
   async function loadMedia(file) {

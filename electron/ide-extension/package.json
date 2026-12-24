@@ -65,6 +65,7 @@
       { "command": "folio.toggleTerminal", "title": "Folio: Toggle Project Terminal" }
     ],
     "keybindings": [
+      { "command": "folio.copyEditorSelection", "key": "ctrl+c", "mac": "cmd+c", "when": "folio.connected && editorTextFocus" },
       { "command": "folio.toggleTerminal", "key": "ctrl+j", "mac": "cmd+j", "when": "folio.connected" }
     ],
     "resourceLabelFormatters": [

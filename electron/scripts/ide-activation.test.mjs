@@ -103,5 +103,21 @@ test('registers remote filesystem before workspace changes and restores both cha
   assert.deepEqual(Array.from(fileChanges[0], change => change.uri.path), [
     '/project', '/other', '/project/src/guide.md', '/other/clean.py'
   ])
+  const selection = { start: { line: 4, character: 0 }, end: { line: 6, character: 0 }, isEmpty: false }
+  const document = {
+    uri: { scheme: 'folio-remote', path: '/project/example.js' },
+    isDirty: false,
+    getText: () => 'one\ntwo\n'
+  }
+  vscode.window.activeTextEditor = { document, selection, selections: [selection] }
+  vscode.env = { clipboard: { readText: async () => 'one\r\ntwo\r\n' } }
+  await handlers.get('folio.copyEditorSelection')()
+  assert(calls.includes('editor.action.clipboardCopyAction'))
+  assert.deepEqual(JSON.parse(JSON.stringify(updates.at(-1).selection)), {
+    path: '/project/example.js', start: 5, end: 6, text: 'one\ntwo\n'
+  })
+  document.isDirty = true
+  await handlers.get('folio.copyEditorSelection')()
+  assert.equal(updates.at(-1).selection, null)
   for (const item of disposables) item.dispose()
 })

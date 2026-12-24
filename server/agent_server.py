@@ -53,7 +53,7 @@ import uuid
 import weakref
 from collections import Counter, OrderedDict, defaultdict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import asynccontextmanager, contextmanager, suppress
+from contextlib import ExitStack, asynccontextmanager, contextmanager, suppress
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -4273,7 +4273,9 @@ def create_workspace_entry_sync(
             os.close(parent_fd)
 
 
-def atomic_rename_workspace_entry(parent_fd: int, old_name: str, new_name: str, path: str) -> None:
+def atomic_rename_workspace_entry(
+    parent_fd: int, old_name: str, new_name: str, path: str, destination_fd: int | None = None,
+) -> None:
     if WORKSPACE_ATOMIC_RENAME is None:
         raise workspace_http_error(
             501,
@@ -4284,7 +4286,7 @@ def atomic_rename_workspace_entry(parent_fd: int, old_name: str, new_name: str, 
     result = WORKSPACE_ATOMIC_RENAME(
         parent_fd,
         os.fsencode(old_name),
-        parent_fd,
+        parent_fd if destination_fd is None else destination_fd,
         os.fsencode(new_name),
         WORKSPACE_ATOMIC_RENAME_FLAG,
     )
@@ -4332,10 +4334,15 @@ def rollback_workspace_rename(
     new_name: str,
     source_path: str,
     destination_path: str,
+    destination_fd: int | None = None,
 ) -> None:
     """Put a raced rename back before reporting the revision conflict."""
     try:
-        atomic_rename_workspace_entry(parent_fd, new_name, old_name, destination_path)
+        if destination_fd is None:
+            atomic_rename_workspace_entry(parent_fd, new_name, old_name, destination_path)
+        else:
+            atomic_rename_workspace_entry(destination_fd, new_name, old_name, destination_path, parent_fd)
+            fsync_workspace_directory(destination_fd, destination_path)
         fsync_workspace_directory(parent_fd, source_path)
     except HTTPException as exc:
         logger.critical(
@@ -4371,6 +4378,8 @@ def rename_absolute_workspace_entry_sync(
     absolute_path: str,
     new_name: str,
     expected_revision: str,
+    *,
+    destination_path: str | None = None,
 ) -> dict[str, Any]:
     if not WORKSPACE_MUTATIONS_AVAILABLE:
         raise workspace_http_error(
@@ -4384,10 +4393,16 @@ def rename_absolute_workspace_entry_sync(
     if bool(sess.get("archived")):
         raise workspace_http_error(409, "workspace_read_only", "Archived chats cannot edit files.")
     root, relative, normalized = normalize_absolute_file_path(absolute_path)
-    result = rename_workspace_entry_at_root(root, relative, new_name, expected_revision)
-    separator = "\\" if os.name == "nt" else "/"
-    parent = normalized.rsplit(separator, 1)[0]
-    destination = f"{parent}{separator}{result['entry']['name']}"
+    destination_parent = None
+    if destination_path is not None:
+        destination_root, destination_relative, destination = normalize_absolute_file_path(destination_path)
+        if destination_root != root:
+            raise workspace_http_error(409, "workspace_cross_device_move", "Workspace entries cannot be moved across filesystems.")
+        destination_parent, _, new_name = destination_relative.rpartition("/")
+    else:
+        destination = normalized
+    result = rename_workspace_entry_at_root(root, relative, new_name, expected_revision, destination_parent)
+    destination = os.path.join(os.path.dirname(destination), result["entry"]["name"])
     return {
         **result,
         "previous_path": normalized,
@@ -4401,61 +4416,73 @@ def rename_workspace_entry_at_root(
     normalized: str,
     new_name: str,
     expected_revision: str,
+    destination_parent: str | None = None,
 ) -> dict[str, Any]:
     old_name = normalized.rsplit("/", 1)[-1]
     clean_name = normalize_workspace_entry_name(new_name, normalized)
-    if clean_name == old_name:
+    parent_path = normalized.rpartition("/")[0]
+    target_parent = parent_path if destination_parent is None else destination_parent
+    destination_path = f"{target_parent}/{clean_name}" if target_parent else clean_name
+    if destination_path == normalized:
         raise workspace_http_error(400, "workspace_entry_unchanged", "The workspace entry already has that name.")
-    parent_path = normalized.rsplit("/", 1)[0] if "/" in normalized else ""
-    destination_path = f"{parent_path}/{clean_name}" if parent_path else clean_name
-    with workspace_write_locks(root, normalized, destination_path):
+    if destination_path.startswith(normalized + "/"):
+        raise workspace_http_error(400, "invalid_workspace_path", "An entry cannot be moved into itself.")
+    with workspace_write_locks(root, normalized, destination_path), ExitStack() as descriptors:
         parent_fd = open_workspace_directory_fd(root, parent_path)
+        descriptors.callback(os.close, parent_fd)
+        destination_fd = parent_fd
+        if target_parent != parent_path:
+            destination_fd = open_workspace_directory_fd(root, target_parent)
+            descriptors.callback(os.close, destination_fd)
         try:
-            try:
-                source_stat = os.stat(old_name, dir_fd=parent_fd, follow_symlinks=False)
-            except OSError as exc:
-                if exc.errno == errno.ENOENT:
-                    raise workspace_http_error(
-                        404,
-                        "workspace_entry_not_found",
-                        f"Workspace entry not found: {normalized}",
-                    ) from exc
-                raise translate_workspace_os_error(exc, normalized) from exc
-            workspace_entry_kind(source_stat, normalized)
-            validate_workspace_entry_revision(expected_revision, source_stat, normalized)
+            source_stat = os.stat(old_name, dir_fd=parent_fd, follow_symlinks=False)
+        except OSError as exc:
+            if exc.errno == errno.ENOENT:
+                raise workspace_http_error(
+                    404,
+                    "workspace_entry_not_found",
+                    f"Workspace entry not found: {normalized}",
+                ) from exc
+            raise translate_workspace_os_error(exc, normalized) from exc
+        workspace_entry_kind(source_stat, normalized)
+        validate_workspace_entry_revision(expected_revision, source_stat, normalized)
+        if destination_fd == parent_fd:
             atomic_rename_workspace_entry(parent_fd, old_name, clean_name, normalized)
-            try:
-                updated_stat = os.stat(clean_name, dir_fd=parent_fd, follow_symlinks=False)
-            except OSError as exc:
-                raise translate_workspace_os_error(exc, destination_path) from exc
-            if workspace_rename_identity(updated_stat) != workspace_rename_identity(source_stat):
-                rollback_workspace_rename(
-                    parent_fd,
-                    old_name,
-                    clean_name,
-                    normalized,
-                    destination_path,
-                )
-                raise workspace_http_error(
-                    409,
-                    "workspace_entry_conflict",
-                    f"{normalized} changed while it was being renamed.",
-                )
-            fsync_workspace_directory(parent_fd, destination_path)
-            entry = workspace_entry(parent_path, clean_name, updated_stat)
-            if entry is None:
-                raise workspace_http_error(
-                    400,
-                    "workspace_entry_type_unsupported",
-                    f"Workspace entry type cannot be changed: {destination_path}",
-                )
-            return {
-                "root": str(root),
-                "previous_path": normalized,
-                "entry": entry,
-            }
-        finally:
-            os.close(parent_fd)
+        else:
+            atomic_rename_workspace_entry(parent_fd, old_name, clean_name, normalized, destination_fd)
+        try:
+            updated_stat = os.stat(clean_name, dir_fd=destination_fd, follow_symlinks=False)
+        except OSError as exc:
+            raise translate_workspace_os_error(exc, destination_path) from exc
+        if workspace_rename_identity(updated_stat) != workspace_rename_identity(source_stat):
+            rollback_workspace_rename(
+                parent_fd,
+                old_name,
+                clean_name,
+                normalized,
+                destination_path,
+                destination_fd if destination_fd != parent_fd else None,
+            )
+            raise workspace_http_error(
+                409,
+                "workspace_entry_conflict",
+                f"{normalized} changed while it was being renamed.",
+            )
+        fsync_workspace_directory(destination_fd, destination_path)
+        if destination_fd != parent_fd:
+            fsync_workspace_directory(parent_fd, normalized)
+        entry = workspace_entry(target_parent, clean_name, updated_stat)
+        if entry is None:
+            raise workspace_http_error(
+                400,
+                "workspace_entry_type_unsupported",
+                f"Workspace entry type cannot be changed: {destination_path}",
+            )
+        return {
+            "root": str(root),
+            "previous_path": normalized,
+            "entry": entry,
+        }
 
 
 def ensure_workspace_device(item_stat: os.stat_result, root_device: int, path: str) -> None:
@@ -10494,6 +10521,12 @@ class WorkspaceCreateRequest(BaseModel):
 class WorkspaceRenameRequest(BaseModel):
     path: str = Field(min_length=1, max_length=MAX_WORKSPACE_PATH_CHARS)
     new_name: str = Field(min_length=1, max_length=MAX_WORKSPACE_PATH_CHARS)
+    expected_revision: str = Field(min_length=64, max_length=64)
+
+
+class WorkspaceMoveRequest(BaseModel):
+    path: str = Field(min_length=1, max_length=MAX_WORKSPACE_PATH_CHARS)
+    destination_path: str = Field(min_length=1, max_length=MAX_WORKSPACE_PATH_CHARS)
     expected_revision: str = Field(min_length=64, max_length=64)
 
 
@@ -102002,10 +102035,17 @@ async def patch_session_workspace_entry(session_id: str, req: WorkspaceRenameReq
 async def patch_session_absolute_workspace_entry(
     request: Request,
     session_id: str,
-    req: WorkspaceRenameRequest,
+    req: WorkspaceRenameRequest | WorkspaceMoveRequest,
     remote_host: str | None = Query(default=None, max_length=255),
 ) -> dict[str, Any]:
     require_native_workspace_directory_control(request)
+    if isinstance(req, WorkspaceMoveRequest):
+        if remote_host:
+            raise workspace_http_error(400, "invalid_workspace_path", "Move requires a direct workspace connection.")
+        return await asyncio.to_thread(
+            rename_absolute_workspace_entry_sync, session_id, req.path, "",
+            req.expected_revision, destination_path=req.destination_path,
+        )
     if remote_host:
         return await asyncio.to_thread(
             remote_workspace_request,

@@ -24,13 +24,11 @@ export interface IdeBridgeHandle {
   profileId: string
   profileGeneration: number
   instanceId: string
-  reused: boolean
   directories: string[]
+  isCurrent(): boolean
+  matchesWorkspace(session: Session): boolean
   close(): void
 }
-
-const bridges = new Map<string, IdeBridgeHandle>()
-const bridgeServices = new WeakMap<IdeBridgeHandle, AppService>()
 
 /** A Code OSS window keeps one workspace root while its chat selection changes. */
 export function ideProjectSessions(sessions: Session[], root: string): Session[] {
@@ -101,19 +99,32 @@ export function ideReviewPatches(source: string, selectedPath?: string, cwd?: st
 export async function startIdeBridge(service: AppService, session: Session, onClose?: () => void): Promise<IdeBridgeHandle> {
   const scope = service.teamHubServerScope()
   const relativeOnly = service.ideRendererContext().health?.capabilities?.workspace_files?.relative_paths_only === true
-  const configured = normalizeProjectWorkspaces(service.scopedPreference(scope, PROJECT_WORKSPACES_PREFERENCE_KEY, {}))[session.folder || '']?.directories
-  const directories = !relativeOnly && configured?.length ? configured : [session.cwd!].filter(Boolean)
+  const workspaceDirectories = (owner: Session): string[] => {
+    const configured = normalizeProjectWorkspaces(service.scopedPreference(scope, PROJECT_WORKSPACES_PREFERENCE_KEY, {}))[owner.folder || '']?.directories
+    return !relativeOnly && configured?.length ? configured : owner.cwd ? [owner.cwd] : []
+  }
+  const cleanPath = (value: string): string => {
+    const normalized = value.replace(/\\/g, '/').replace(/^\/(?=[A-Za-z]:\/)/, '')
+    if (normalized.includes('\0') || normalized.split('/').includes('..')) throw new Error('Path is outside the IDE project.')
+    if (normalized.startsWith('//')) throw new Error('Use a path inside the IDE project.')
+    const drive = /^[A-Za-z]:\//.test(normalized) ? normalized.slice(0, 3) : ''
+    const prefix = drive || (normalized.startsWith('/') ? '/' : '')
+    return prefix + normalized.slice(prefix.length).split('/').filter(part => part && part !== '.').join('/')
+  }
+  const isAbsolute = (path: string): boolean => /^(\/|[A-Za-z]:\/)/.test(path)
+  const within = (root: string, path: string): boolean => path === root || path.startsWith(root.endsWith('/') ? root : root + '/')
+  const directories = workspaceDirectories(session).map(cleanPath)
+  const cwd = cleanPath(session.cwd || '')
+  const joinPath = (root: string, path: string): string => path ? root.replace(/\/$/, '') + '/' + path : root
   const absolutePath = (value: unknown): string => {
-    const raw = stringArg(value || '', 4096).replace(/\\/g, '/')
-    const path = /^(\/|[A-Za-z]:\/)/.test(raw) ? raw : `${session.cwd}/${raw}`
-    if (path.split('/').some(part => part === '..' || part === '.') || !directories.some(root => projectDirectoryContains(root, path))) throw new Error('Path is outside the IDE project.')
+    const clean = cleanPath(stringArg(value || '', 4096))
+    const path = isAbsolute(clean) ? clean : joinPath(cwd, clean)
+    if (!directories.some(root => within(root, path))) throw new Error('Path is outside the IDE project.')
     return path
   }
   const relativePath = (path: string): string => {
-    const root = session.cwd!.replace(/\\/g, '/').replace(/\/+$/, '')
-    if (path === root || (!root && path === '/')) return ''
-    if (!path.startsWith(root + '/')) throw new Error('Path is outside the IDE project.')
-    return path.slice(root.length + 1)
+    if (!within(cwd, path)) throw new Error('Path is outside the IDE project.')
+    return path.slice(cwd.length).replace(/^\//, '')
   }
   const assertMountedRoot = <T extends { root: string }>(result: T): T => {
     if (result.root !== session.cwd) throw new Error('The chat working directory changed. Reopen this IDE project.')
@@ -124,10 +135,6 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
     : service.absoluteWorkspaceEntries(id, path, offset, 500)
   const fileIn = (id: string, path: string) => relativeOnly
     ? service.workspaceFile(id, relativePath(path)).then(assertMountedRoot) : service.absoluteFile(id, path)
-  const key = `${scope.profileId}:${session.id}`
-  const existing = bridges.get(key)
-  if (existing?.profileGeneration === scope.profileGeneration && bridgeServices.get(existing) === service) return { ...existing, reused: true }
-  existing?.close()
   const secret = randomBytes(32).toString('hex')
   const address = process.platform === 'win32'
     ? `\\\\.\\pipe\\folio-ide-${randomUUID()}`
@@ -547,40 +554,65 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
         case 'entries': return entriesIn(session.id, absolutePath(data.path), Number(data.offset) || 0)
         case 'file.resolve': {
           const owner = currentSession.id
-          const ensureFile = async (path: string): Promise<void> => {
-            if (!/^(image|video)\//.test(inferredFileContentType(path))) { await fileIn(owner, path); return }
-            const slash = path.lastIndexOf('/')
-            const parent = path.slice(0, slash) || '/'
-            const name = path.slice(slash + 1)
-            for (let offset = 0; ; ) {
-              const page = await entriesIn(owner, parent, offset)
-              if (page.entries.some(entry => entry.kind === 'file' && entry.name === name)) return
-              if (!page.has_more || !page.entries.length) throw new Error('Workspace file not found.')
-              offset += page.entries.length
+          const raw = stringArg(data.path, 4096)
+          const path = cleanPath(raw)
+          const directoryLink = /[\\/]$/.test(raw)
+          const allowed = (kind: string) => kind === 'directory' || (!directoryLink && kind === 'file')
+          const resolveEntry = async (absolute: string) => {
+            if (!directories.some(root => within(root, absolute))) return null
+            try {
+              if (directories.includes(absolute)) {
+                await entriesIn(owner, absolute, 0)
+                return { path: absolute, kind: 'directory' }
+              }
+              const slash = absolute.lastIndexOf('/')
+              const parent = absolute.slice(0, slash + 1)
+              const name = absolute.slice(slash + 1)
+              for (let offset = 0; ; ) {
+                const page = await entriesIn(owner, cleanPath(parent), offset)
+                const entry = page.entries.find(entry => entry.name === name && allowed(entry.kind))
+                if (entry) return { path: absolute, kind: entry.kind }
+                if (!page.has_more || !page.entries.length) return null
+                offset += page.entries.length
+              }
+            } catch (error) {
+              if (/not found|does not exist|404|enoent/i.test(error instanceof Error ? error.message : String(error))) return null
+              throw error
             }
           }
-          let path = stringArg(data.path, 4096)
-          if (/^(?:\/|[a-z]:[\\/])/i.test(path)) {
-            const absolute = absolutePath(path)
-            await ensureFile(absolute)
-            if (currentSession.id !== owner) throw new Error('The selected chat changed.')
-            return [absolute]
+          const checked = <T>(result: T): T => {
+            if (currentSession.id !== owner || !valid()) throw new Error('The selected chat changed.')
+            return result
           }
-          path = pathArg(path).replace(/\\/g, '/')
-          if (!path || path.split('/').some(part => part === '..' || part === '.')) throw new Error('Invalid workspace file reference.')
-          try {
-            await ensureFile(absolutePath(path))
-            if (currentSession.id !== owner) throw new Error('The selected chat changed.')
-            return [absolutePath(path)]
-          } catch (error) {
-            if (!/not found|does not exist|404|enoent/i.test(error instanceof Error ? error.message : String(error))) throw error
+          if (!raw.trim()) throw new Error('Invalid workspace reference.')
+          if (isAbsolute(path)) {
+            const entry = checked(await resolveEntry(absolutePath(path)))
+            if (entry) return [entry]
+          } else {
+            const direct = checked(await resolveEntry(joinPath(cwd, path)))
+            if (direct) return [direct]
+            const matches = checked(await Promise.all(directories.filter(root => root !== cwd)
+              .map(root => resolveEntry(joinPath(root, path))))).flatMap(entry => entry ? [entry] : [])
+            if (matches.length) return matches
+            if (path && directories.some(root => within(root, cwd))) {
+              const page = checked(await service.workspaceSearch(owner, path, 100))
+              const suffix = path.toLowerCase()
+              const found = new Map<string, { path: string; kind: string }>()
+              for (const entry of page.entries) {
+                if (!allowed(entry.kind)) continue
+                const candidate = cleanPath(entry.path)
+                if (candidate.toLowerCase() !== suffix && !candidate.toLowerCase().endsWith('/' + suffix)) continue
+                const absolute = isAbsolute(candidate) ? candidate : joinPath(cwd, candidate)
+                if (directories.some(root => within(root, absolute))) found.set(absolute, { path: absolute, kind: entry.kind })
+              }
+              if (found.size) {
+                const entries = [...found.values()]
+                return page.truncated ? entries.map(entry => ({ ...entry, incomplete: true })) : entries
+              }
+              if (page.truncated) throw new Error('No matching path was found before the workspace search limit. Use the full path.')
+            }
           }
-          const page = await service.workspaceSearch(owner, path, 100)
-          if (currentSession.id !== owner) throw new Error('The selected chat changed.')
-          if (page.truncated) throw new Error('The file search is incomplete. Use a full workspace-relative path.')
-          const matches = page.entries.filter(entry => entry.kind === 'file' && (entry.path.toLocaleLowerCase() === path.toLocaleLowerCase() || entry.path.toLocaleLowerCase().endsWith('/' + path.toLocaleLowerCase())))
-          if (!matches.length) throw new Error('This workspace file was not found.')
-          return [...new Set(matches.map(entry => absolutePath(entry.path)))]
+          throw new Error(directoryLink ? 'This folder was not found in the IDE project.' : 'This path was not found in the IDE project.')
         }
         case 'image': {
           const bytes = await service.ideWorkspaceImageBytes(scope, session.id, absolutePath(data.path))
@@ -603,6 +635,14 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
             : service.writeAbsoluteFile(session.id, path, content, revision)
         }
         case 'create': return service.createAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), data.kind === 'directory' ? 'directory' : 'file')
+        case 'move': {
+          const source = absolutePath(data.path)
+          const destination = absolutePath(data.destination)
+          if (relativeOnly) throw new Error('Moving files requires an AgentsServer with absolute workspace mutations.')
+          if (directories.some(root => root.replace(/\\/g, '/').replace(/\/+$/, '') === source
+            || root.replace(/\\/g, '/').replace(/\/+$/, '') === destination)) throw new Error('Project roots cannot be moved or replaced.')
+          return service.moveAbsoluteWorkspaceEntry(session.id, source, destination, stringArg(data.revision, 128))
+        }
         case 'rename': return service.renameAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), stringArg(data.name, 255), stringArg(data.revision, 128))
         case 'delete': return service.removeAbsoluteWorkspaceEntry(session.id, absolutePath(data.path), stringArg(data.revision, 128), data.recursive === true)
         case 'timeline': {
@@ -690,6 +730,11 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           return true
         }
         case 'terminal.write': terminal?.write(stringArg(data.text, 65536)); return true
+        case 'terminal.scroll': {
+          if (typeof data.lines !== 'number' || !Number.isSafeInteger(data.lines)) throw new Error('Invalid terminal scroll.')
+          terminal?.scroll(data.lines)
+          return true
+        }
         case 'terminal.resize': terminal?.resize(Math.max(1, Math.min(500, Number(data.columns) || 80)), Math.max(1, Math.min(300, Number(data.rows) || 24))); return true
         case 'terminal.ack': {
           const receipt = data.receipt
@@ -730,19 +775,19 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
   })
   if (process.platform !== 'win32') await chmod(address, 0o600)
   let stopScopeWatch: (() => void) | null = null
-  const handle: IdeBridgeHandle = { address, secret, profileId: scope.profileId, profileGeneration: scope.profileGeneration, instanceId: randomUUID().slice(0, 8), reused: false, directories, close: () => {
-    if (closed) return
-    closed = true
-    app.off('before-quit', handle.close)
-    stopScopeWatch?.()
-    for (const socket of sockets) socket.destroy()
-    server.close()
-    if (process.platform !== 'win32') void unlink(address).catch(() => undefined)
-    if (bridges.get(key) === handle) bridges.delete(key)
-    onClose?.()
-  } }
-  bridges.set(key, handle)
-  bridgeServices.set(handle, service)
+  const handle: IdeBridgeHandle = { address, secret, profileId: scope.profileId, profileGeneration: scope.profileGeneration, instanceId: randomUUID().slice(0, 8), directories, isCurrent: valid,
+    matchesWorkspace: owner => owner.cwd === session.cwd && JSON.stringify(workspaceDirectories(owner).map(cleanPath)) === JSON.stringify(directories),
+    close: () => {
+      if (closed) return
+      closed = true
+      app.off('before-quit', handle.close)
+      stopScopeWatch?.()
+      for (const socket of sockets) socket.destroy()
+      server.close()
+      if (process.platform !== 'win32') void unlink(address).catch(() => undefined)
+      onClose?.()
+    }
+  }
   stopScopeWatch = service.observeIdeEvents(name => { if (name === 'server:profiles' && !valid()) handle.close() })
   app.once('before-quit', handle.close)
   return handle

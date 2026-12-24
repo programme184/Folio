@@ -2173,6 +2173,16 @@ export class AgentServerClient {
     )
   }
 
+  moveAbsoluteWorkspaceEntry(sessionId: string, path: string, destinationPath: string, expectedRevision: string): Promise<WorkspaceRenameResult> {
+    return this.privilegedNativeRequest(
+      `/api/sessions/${workspaceGitSessionId(sessionId)}/workspace/absolute-entry`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ path, destination_path: destinationPath, expected_revision: expectedRevision })
+      }
+    )
+  }
+
   removeWorkspaceEntry(
     sessionId: string,
     path: string,

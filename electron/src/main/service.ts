@@ -5512,6 +5512,14 @@ export class AppService {
     return result
   }
 
+  async moveAbsoluteWorkspaceEntry(sessionId: string, path: string, destinationPath: string, expectedRevision: string): Promise<WorkspaceRenameResult> {
+    const scope = this.captureScope()
+    await this.ensureValidatedScope(scope)
+    const result = await scope.client.moveAbsoluteWorkspaceEntry(sessionId, path, destinationPath, expectedRevision)
+    this.assertCurrentScope(scope)
+    return result
+  }
+
   async removeAbsoluteWorkspaceEntry(
     sessionId: string,
     path: string,

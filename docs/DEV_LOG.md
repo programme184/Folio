@@ -1,5 +1,50 @@
 # Public development log
 
+## Open a single chat file match in one click
+
+Folio IDE opens a single exact file match directly at the referenced line,
+including when workspace search reaches its limit. The path picker appears
+when multiple exact matches are available.
+
+Validated on `880df116` with local changes and Linux Electron
+`1.0.12-beta.8`. Reproduced the extra picker in the previous package,
+then used the replacement package with an isolated authenticated AgentsServer
+and a disposable chat. One click opened a nested match from truncated search
+at the requested line. A direct path opened at its own line, and a reference
+with two exact matches offered both paths. Focused tests, TypeScript checking,
+production compilation and packaging passed. Installed the updated IDE
+extension and relaunched local Folio. The existing server API is sufficient.
+
+## Open chat file references from partial workspace searches
+
+Folio IDE keeps exact path matches returned when a workspace search reaches
+its limit. The path picker marks these results as incomplete and lets the
+reader confirm the file before opening it at the referenced line.
+
+Reproduced the discarded match in the previous Linux package using Code OSS
+and an isolated authenticated AgentsServer. In the packaged replacement,
+selected the exact candidate at the referenced line, canceled the picker,
+and opened a direct workspace path at a different line. Also verified
+terminal history scrolling and return to the live prompt in the same
+package. Focused tests, TypeScript checking and production packaging
+passed. Installed and relaunched the local Folio desktop.
+
+## Show persistent terminal history in Folio IDE
+
+The IDE now forwards wheel movement over the existing terminal connection
+so the user can read previous tmux output. Terminal applications with mouse
+reporting continue to handle the wheel directly.
+
+Validated on `880df116` with local changes and Electron
+`1.0.12-beta.8`. Reproduced the issue in offscreen Code OSS attached to
+an isolated authenticated AgentsServer. The tmux pane retained 240 test
+lines, but the old IDE stayed at the last screen. The patched workbench
+displayed earlier lines on wheel-up, returned to the live prompt on
+wheel-down and accepted a new command after scrolling back into history.
+The workbench and bridge tests, TypeScript checking and production
+compilation passed. The fix uses the existing server scroll operation.
+Installed in the local Folio desktop together with the chat file link fix.
+
 ## Refresh open Folio IDE files after agent edits
 
 On turn completion or interruption, Folio emits file-change notifications
@@ -70,6 +115,54 @@ and line totals on its own turn. Both clients loaded the traces over
 authenticated HTTP. Twenty-four focused tests, TypeScript checking and the
 production build passed. Historical shell diffs absent from the journal
 remain unavailable. Local source and build output only.
+
+## Fix file and folder links in Folio IDE chat
+
+Folder links reveal the target in Explorer. The bridge normalizes workspace
+paths before requesting server metadata. File links retain their line and
+column. Attachments without an IDE viewer use the existing Save dialog.
+
+Verified at `85398960` with the working-tree fix and an isolated offscreen
+Linux Folio IDE and AgentsServer `1.0.12-beta.8`. Clicked a folder link with a
+URL-encoded space and a trailing slash, then a file link with a line number.
+The actual Explorer selected the folder and the editor showed the server file
+at the requested line. The previous package reproduced the original error with
+the same fixture. Thirty-three focused tests, TypeScript checks, and production
+compilation passed. Native acceptance covered folder and text links on Linux.
+Available in local source and production compile output.
+
+## Move workspace entries and paste code references in Folio IDE
+
+Explorer drag and drop and cut and paste move files and folders across project directories
+through AgentsServer. The server guards against stale source revisions and
+existing destinations. Copying a saved editor selection and pasting it into
+Folio Chat inserts its path and line range at the caret.
+
+Verified on `85398960` with the working-tree changes in isolated offscreen
+Linux Electron and AgentsServer `1.0.12-beta.8`. The installed baseline pasted
+literal code and left a cross-folder cut-and-paste source in place. The
+candidate inserted single- and multi-line references and preserved ordinary text
+paste. Explorer cut and paste and native drag and drop moved the actual file
+over the authenticated workspace endpoint. Server workspace tests, desktop bridge and composer tests,
+extension regression checks, TypeScript, and production compilation passed.
+The Linux desktop package was verified with the same disposable chat and
+installed locally. Cross-folder moves require a matching AgentsServer build.
+
+## Keep Folio IDE connected when reopening a chat
+
+Opening the same chat and workspace again focuses the existing IDE and keeps
+its authenticated bridge and project terminal. Overlapping clicks share one
+launch. Changes to the bound server connection still invalidate the bridge.
+
+Verified on `85398960` with the working-tree fix, Linux Electron
+`1.0.12-beta.8`, bundled Code OSS, and isolated AgentsServer `1.0.12-beta.8`.
+In the baseline, opening the same chat again removed the original socket and
+created a second IDE profile. In the fixed offscreen app, the original window
+and socket remained usable and the same terminal executed commands on the real
+server before and after reopening. The socket regression covers overlapping
+launches and credential invalidation. Fifteen focused tests, TypeScript checks,
+and the production build passed. Native verification covered Linux. Available in
+local source and compile output.
 
 ## Restore Folio IDE definition navigation in Restricted Mode
 

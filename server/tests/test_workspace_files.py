@@ -1671,6 +1671,38 @@ class WorkspaceFilesTests(unittest.TestCase):
         self.assertEqual(removed["scope"], "absolute")
         self.assertEqual(remaining, [])
 
+    @unittest.skipUnless(agent_server.WORKSPACE_MUTATIONS_AVAILABLE, "Atomic rename is unavailable")
+    def test_absolute_move_uses_destination_directory_and_never_overwrites(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root / "source.bin"
+            destination = root / "target" / "source.bin"
+            destination.parent.mkdir()
+            source.write_bytes(b"\x00\xff")
+            destination.write_bytes(b"keep")
+            with patch.object(agent_server.STORE, "sessions", {"session-1": self.session(root)}):
+                entries = agent_server.list_absolute_workspace_entries_sync("session-1", str(root), 0, 20)["entries"]
+                revision = next(entry["revision"] for entry in entries if entry["path"] == str(source))
+
+                def move(expected_revision):
+                    return agent_server.rename_absolute_workspace_entry_sync(
+                        "session-1", str(source), "", expected_revision, destination_path=str(destination)
+                    )
+
+                with self.assertRaises(HTTPException) as conflict:
+                    move(revision)
+                self.assertEqual(conflict.exception.detail["code"], "workspace_entry_exists")
+                self.assertEqual(destination.read_bytes(), b"keep")
+                self.assertEqual(source.read_bytes(), b"\x00\xff")
+                destination.unlink()
+                with self.assertRaises(HTTPException) as stale:
+                    move("0" * 64)
+                self.assertEqual(stale.exception.status_code, 409)
+                result = move(revision)
+                self.assertEqual(result["entry"]["path"], str(destination))
+                self.assertEqual(destination.read_bytes(), b"\x00\xff")
+                self.assertFalse(source.exists())
+
     def test_recursive_delete_requires_recursive_confirmation_and_does_not_follow_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

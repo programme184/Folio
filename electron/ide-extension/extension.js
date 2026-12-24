@@ -163,16 +163,22 @@ class FolioFileSystem {
     this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri }])
   }
   async rename(oldUri, newUri, options) {
-    if (oldUri.path.slice(0, oldUri.path.lastIndexOf('/')) !== newUri.path.slice(0, newUri.path.lastIndexOf('/'))) {
-      throw vscode.FileSystemError.Unavailable('Moving files between folders is not available in this IDE connection.')
-    }
     const entry = await this.entry(oldUri)
     if (!options.overwrite) {
       try { await this.entry(newUri); throw vscode.FileSystemError.FileExists(newUri) }
       catch (error) { if (!(error instanceof vscode.FileSystemError && error.code === 'FileNotFound')) throw error }
     }
-    await this.bridge.request('rename', { path: workspacePath(oldUri), name: newUri.path.split('/').pop(), revision: entry.revision })
-    this.revisions.delete(workspacePath(oldUri))
+    const path = workspacePath(oldUri)
+    const destination = workspacePath(newUri)
+    const parent = value => value.slice(0, value.lastIndexOf('/'))
+    if (parent(path) === parent(destination)) {
+      await this.bridge.request('rename', { path, name: destination.split('/').pop(), revision: entry.revision })
+    } else {
+      await this.bridge.request('move', { path, destination, revision: entry.revision })
+    }
+    for (const cached of this.revisions.keys()) {
+      if (cached === path || cached.startsWith(path + '/')) this.revisions.delete(cached)
+    }
     this.changes.fire([{ type: vscode.FileChangeType.Deleted, uri: oldUri }, { type: vscode.FileChangeType.Created, uri: newUri }])
   }
   watch() { return { dispose() {} } }
@@ -266,6 +272,9 @@ class AgentView {
       }
     }
     this.publishTabs()
+  }
+  publishCopiedSelection() {
+    this.view?.webview.postMessage({ kind: 'workspace.copiedSelection', selection: this.copiedSelection ?? null })
   }
   async refreshList() { this.sessions = await this.bridge.request('sessions'); this.publishList() }
   async flushDraft() {
@@ -411,6 +420,7 @@ class AgentView {
         if (message?.kind === 'selectChat' && typeof message.sessionId === 'string') { await this.select(message.sessionId); return }
         if (message?.kind === 'closeChatTab' && typeof message.sessionId === 'string') { await this.closeTab(message.sessionId); return }
         if (message?.kind === 'ready') {
+          this.publishCopiedSelection()
           this.viewReady = true
           this.lastTabSignature = null
           this.publish({ events: [...this.events.values()], files: [...this.files.values()], routeTargets: this.routeTargets, hasMore: this.hasMore })
@@ -421,6 +431,7 @@ class AgentView {
         if (message?.kind === 'older') await this.older()
         if (message?.kind === 'terminal') await vscode.commands.executeCommand('folio.openTerminal')
         if (message?.kind === 'file.open' && typeof message.reference?.path === 'string') {
+          if (message.sessionId !== requestSessionId) return
           await openWorkspaceLink(vscode, this.bridge, message.reference, () => requestSessionId === this.session.id)
           return
         }
@@ -526,6 +537,7 @@ class FolioTerminal {
     void this.bridge.request('terminal.open', { columns: dimensions?.columns || 80, rows: dimensions?.rows || 24 }).catch(error => this.writeEmitter.fire(String(error)))
   }
   handleInput(text) { void this.bridge.request('terminal.write', { text }) }
+  scroll(lines) { return this.bridge.request('terminal.scroll', { lines }) }
   setDimensions(dimensions) { void this.bridge.request('terminal.resize', dimensions) }
   close() {
     this.bridge.off('terminal.data', this.data)
@@ -563,15 +575,42 @@ async function activate(extensionContext) {
   const agent = new AgentView(bridge, context, extensionContext.workspaceState)
   const allowWorkspaceExecution = createWorkspaceTrustGate(vscode)
   let projectTerminal
+  let projectPty
+  const openProjectTerminal = () => {
+    projectPty = new FolioTerminal(bridge)
+    projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: projectPty })
+    projectTerminal.show()
+  }
   await vscode.commands.executeCommand('setContext', 'folio.connected', true)
   extensionContext.subscriptions.push(
+    vscode.commands.registerCommand('folio.scrollProjectTerminal', async lines => {
+      if (!Number.isSafeInteger(lines) || !lines || !vscode.window.terminals.includes(projectTerminal)) return
+      await projectPty.scroll(lines)
+    }),
+    vscode.commands.registerCommand('folio.copyEditorSelection', async () => {
+      const editor = vscode.window.activeTextEditor
+      const document = editor?.document
+      const selection = editor?.selection
+      const eligible = document?.uri.scheme === 'folio-remote' && !document.isDirty
+        && editor.selections.length === 1 && !selection.isEmpty
+      const reference = eligible ? {
+        path: workspacePath(document.uri),
+        start: selection.start.line + 1,
+        end: selection.end.line + (selection.end.character === 0 ? 0 : 1),
+        text: document.getText(selection)
+      } : null
+      await vscode.commands.executeCommand('editor.action.clipboardCopyAction')
+      const copied = reference && await vscode.env.clipboard.readText()
+      agent.copiedSelection = copied && copied.replace(/\r\n/g, '\n') === reference.text.replace(/\r\n/g, '\n')
+        ? reference : null
+      agent.publishCopiedSelection()
+    }),
     vscode.commands.registerCommand('folio.toggleTerminal', async () => {
       if (!allowWorkspaceExecution()) return
       if (projectTerminal && vscode.window.terminals.includes(projectTerminal)) {
         await vscode.commands.executeCommand('workbench.action.togglePanel')
       } else {
-        projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
-        projectTerminal.show()
+        openProjectTerminal()
       }
     }),
     registerCodeNavigation(vscode, bridge, allowWorkspaceExecution),
@@ -598,9 +637,8 @@ async function activate(extensionContext) {
     vscode.commands.registerCommand('folio.openTerminal', async () => {
       if (!allowWorkspaceExecution()) return
       if (!projectTerminal || !vscode.window.terminals.includes(projectTerminal)) {
-        projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
-      }
-      projectTerminal.show()
+        openProjectTerminal()
+      } else projectTerminal.show()
     })
   )
   try { await agent.restoreActiveTab() }

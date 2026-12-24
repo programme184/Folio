@@ -21,16 +21,24 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
   const moveQueued = vi.fn().mockResolvedValue([])
   const updateQueued = vi.fn().mockResolvedValue(true)
   const skipQueuedCrossChatDelivery = vi.fn().mockResolvedValue(true)
+  const scrollTerminal = vi.fn()
   const service = {
     teamHubServerScope: () => ({ profileId: 'test', profileGeneration: 1 }),
     matchesProfileScope: () => true, observeIdeEvents: () => () => {},
     listSessions: async () => [session], ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
     ideRendererContext: () => ({}),
-    absoluteWorkspaceEntries: vi.fn(async () => ({ entries: [{ kind: 'file', name: 'clip.MP4' }], has_more: false })),
+    absoluteWorkspaceEntries: vi.fn(async (_owner, path) => ({
+      entries: path === '/project' ? [] : [{ kind: 'file', name: 'clip.MP4' }, { kind: 'directory', name: 'report assets' }],
+      has_more: false
+    })),
+    workspaceSearch: vi.fn(async () => ({
+      truncated: true,
+      entries: [{ path: 'nested/replay.py', kind: 'file' }, { path: 'nested/replay.py.bak', kind: 'file' }, { path: '/outside/replay.py', kind: 'file' }]
+    })),
     ideWorkspaceImageBytes: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
     ideWorkspaceVideoChunk: vi.fn(async () => ({ data: 'AAAA', total: 3, contentType: 'video/mp4' })),
-    openIdeTerminal: vi.fn(() => ({ close() {} })),
-    scopedPreference: () => ({ General: { directories: ['/first', '/second'] } }), sendTurn, putScopedPreference,
+    openIdeTerminal: vi.fn(() => ({ close() {}, scroll: scrollTerminal })),
+    scopedPreference: () => ({ General: { directories: ['/first', '/second', '/project'] } }), sendTurn, putScopedPreference,
     removeQueued, runQueuedNow, moveQueued, updateQueued, skipQueuedCrossChatDelivery
   }
   const { startIdeBridge } = await import('./ide-bridge-server')
@@ -53,7 +61,20 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
     expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
     expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)
-    expect((await request('file.resolve', { path: '/second/clip.MP4' })).result).toEqual(['/second/clip.MP4'])
+    expect((await request('file.resolve', { path: '/second/clip.MP4' })).result).toEqual([{ path: '/second/clip.MP4', kind: 'file' }])
+    expect((await request('file.resolve', { path: '/second//./report assets/' })).result)
+      .toEqual([{ path: '/second/report assets', kind: 'directory' }])
+    expect(service.absoluteWorkspaceEntries).toHaveBeenLastCalledWith(session.id, '/second', 0, 500)
+    expect((await request('file.resolve', { path: './report assets/' })).result).toEqual([
+      { path: '/first/report assets', kind: 'directory' },
+      { path: '/second/report assets', kind: 'directory' }
+    ])
+    expect((await request('file.resolve', { path: 'replay.py' })).result).toEqual([
+      { path: '/project/nested/replay.py', kind: 'file', incomplete: true }
+    ])
+    expect((await request('file.resolve', { path: 'missing.py' })).ok).toBe(false)
+    expect((await request('file.resolve', { path: '/second/../outside/' })).ok).toBe(false)
+    expect((await request('file.resolve', { path: '/outside/report assets/' })).ok).toBe(false)
     expect((await request('workspace.video', { path: '/second/clip.MP4', offset: 0 })).result.contentType).toBe('video/mp4')
     expect((await request('workspace.video', { path: '/outside/clip.MP4', offset: 0 })).ok).toBe(false)
     expect((await request('workspace.video', { path: '/second/clip.txt', offset: 0 })).ok).toBe(false)
@@ -64,6 +85,9 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect((await request('entries', { path: '/second/../outside' })).ok).toBe(false)
     expect((await request('terminal.open')).ok).toBe(true)
     expect(service.openIdeTerminal.mock.calls[0]?.at(-1)).toBe('/first')
+    expect((await request('terminal.scroll', { lines: -40 })).ok).toBe(true)
+    expect((await request('terminal.scroll', { lines: 1.5 })).ok).toBe(false)
+    expect(scrollTerminal).toHaveBeenCalledExactlyOnceWith(-40)
     expect((await request('renderer.api', { sessionId: session.id, method: 'preference.set', args: ['draft-prompt-revision:' + session.id, 'original'] })).ok).toBe(true)
     expect(putScopedPreference).toHaveBeenCalledWith(expect.anything(), 'draft-prompt-revision:' + session.id, 'original')
     expect((await request('send', { sessionId: session.id, prompt: 'Revised', displayPrompt: '', promptRevisionReply: true, requestId: 'revision-reply' })).ok).toBe(true)

@@ -68,8 +68,11 @@ the original revision guard; new/deleted files support preview and manual review
 The top-right button opens the selected chat in a separate Code OSS window.
 The bundled `folio-agent` extension connects to Folio through an authenticated,
 session-scoped local socket. Folio forwards Agent timeline events and commands,
-AgentsServer workspace text-file operations, and the server terminal. A server
-profile switch closes the bridge. The IDE's left sidebar lists unarchived chats
+AgentsServer workspace text-file operations, and the server terminal. Reopening
+the same chat with the same workspace roots focuses its IDE through the existing
+bridge, preserving the terminal. Selecting a different server in Folio keeps
+existing IDEs scoped to their original servers. Changing a bound profile's
+connection settings or server identity closes its bridge. The IDE's left sidebar lists unarchived chats
 from the opened project; its right secondary sidebar displays and sends the
 selected chat's messages. The center remains the Code OSS editor. One Dark Pro
 is bundled as a separately licensed theme. An isolated app/server trial exercised
@@ -221,8 +224,11 @@ route grant management and the broader main composer controls remain distinct.
 IDE chat workspace links now open `folio-remote:` documents in the first editor
 group, including parsed line/column locations. Relative and in-project absolute
 paths use existing authenticated workspace read/search endpoints; bare names can
-be resolved to nested files, with a picker for duplicates. Paths outside the
-opened project remain unavailable. The renderer reuses Folio's workspace link
+be resolved to nested files. A single exact match opens directly even if the
+search reached its limit. Multiple matches use a path picker.
+Folder links reveal the directory in Explorer. Trailing slashes, interior dot segments and repeated
+separators are normalized before the authenticated workspace request. Paths
+outside the opened project remain unavailable. The renderer reuses Folio's workspace link
 parser rather than handing file paths to the external browser.
 
 The IDE host also mounts Folio's top-level AnswerFollowUp component. Selecting
@@ -264,6 +270,9 @@ Explorer URIs carry absolute server paths, while the filesystem bridge fences
 absolute operations to those roots and retains server authorization and revision
 checks. Ctrl+J creates the bridged project terminal on first use and toggles the
 panel on subsequent uses. Its explicit cwd is the first configured directory.
+The mouse wheel scrolls the persistent tmux pane history. When the running
+terminal application enables mouse reporting, it continues to receive wheel
+events directly. Typing after scrolling returns to the live shell.
 
 ### IDE image reads
 
@@ -284,4 +293,16 @@ the native Manage Workspace Trust action. After trusting the workspace, repeat
 the original gesture or command.
 The filesystem provider is registered before updating workspace folders. Chat
 restoration failures are reported without preventing either view registration.
-Global workspace trust is never disabled by the launcher.
+
+
+### Move files and paste code references
+
+Move files and folders through the IDE Explorer within the opened project.
+Cross-folder moves require a matching AgentsServer with absolute workspace
+mutations. The server checks the source revision and moves the entry atomically
+on the same filesystem. An existing destination is preserved.
+
+Use the editor's copy shortcut on a saved workspace selection, then paste
+into Folio Chat. The composer inserts an editable `@path:start-end` reference
+at the caret. The clipboard still holds the copied text for other applications.
+Unsaved buffers and multiple selections use ordinary text paste.

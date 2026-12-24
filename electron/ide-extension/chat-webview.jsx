@@ -99,6 +99,13 @@ export function Chat() {
   const [drop, setDrop] = useState(false)
   const [tabs, setTabs] = useState([])
   const current = useRef('')
+  const copiedSelection = useRef(null)
+  const resolvePastedText = React.useCallback(text => {
+    const selection = copiedSelection.current
+    if (!selection || text.replace(/\r\n/g, '\n') !== selection.text.replace(/\r\n/g, '\n')) return undefined
+    const lines = selection.start === selection.end ? String(selection.start) : `${selection.start}-${selection.end}`
+    return workspaceMentionText(`${selection.path}:${lines}`)
+  }, [])
   const appendWorkspaceUris = async (uris, source) => {
     const state = useAppStore.getState(), id = current.current
     const scope = captureWorkspaceScope(state)
@@ -116,6 +123,7 @@ export function Chat() {
         void flushActiveWorkspace().then(() => vscode.postMessage({ kind: 'draft.flushed', requestId: data.requestId, sessionId: data.sessionId }), error => vscode.postMessage({ kind: 'draft.flushed', requestId: data.requestId, sessionId: data.sessionId, error: String(error) }))
         return
       }
+      if (data.kind === 'workspace.copiedSelection') { copiedSelection.current = data.selection; return }
       if (data.kind === 'tabs') { setTabs(data.tabs || []); return }
       if (data.kind === 'workspace.drop' && Array.isArray(data.uris)) {
         const source = document.querySelector('.ide-shared-chat')
@@ -160,8 +168,8 @@ export function Chat() {
     const reviewDiff = event => { if (event.detail?.sessionId === current.current) vscode.postMessage({ kind: 'review.open', sessionId: current.current, runId: event.detail.runId, path: event.detail.path }) }
     const openFile = event => {
       if (event.detail?.sessionId !== current.current) return
-      const reference = event.detail.file ? { path: event.detail.file.source_path } : event.detail
-      if (reference.path) vscode.postMessage({ kind: 'file.open', reference })
+      const reference = event.detail.file ? { ...event.detail, path: event.detail.file.source_path } : event.detail
+      if (reference.path) vscode.postMessage({ kind: 'file.open', sessionId: current.current, reference: { path: reference.path, line: reference.line, column: reference.column } })
     }
     const focus = event => { if (!event.detail?.sessionId || event.detail.sessionId === current.current) document.querySelector('.composer textarea')?.focus() }
     // Workbench commands (including Reload Window) leave the iframe before the
@@ -213,7 +221,7 @@ export function Chat() {
       {error && <div role="alert" className="ide-chat-error">{error}<button onClick={() => useAppStore.getState().setError(null)}>×</button></div>}
       <div className="ide-shared-timeline"><CodeChangesAtEndContext.Provider value><Timeline sessionId={session.id} codeChangesAtEnd /></CodeChangesAtEndContext.Provider></div>
       {!connected && <div role="status" className="ide-chat-error">Folio disconnected. Reopen this IDE from Folio.</div>}
-      <Composer sessionId={session.id} dropActive={drop} writeDisabled={!connected} />
+      <Composer sessionId={session.id} dropActive={drop} writeDisabled={!connected} resolvePastedText={resolvePastedText} />
     </section>
     <AnswerFollowUp />
   </CodexRuntimeProvider></ClaudeRuntimeProvider></TooltipProvider>

@@ -540,7 +540,12 @@ function requestInboundDeliveryInterruption(
   })
 }
 
-export const Composer = memo(function Composer({ dropActive = false, sessionId, writeDisabled: externallyWriteDisabled = false }: { dropActive?: boolean; sessionId?: string | null; writeDisabled?: boolean }) {
+export const Composer = memo(function Composer({ dropActive = false, sessionId, writeDisabled: externallyWriteDisabled = false, resolvePastedText }: {
+  dropActive?: boolean
+  sessionId?: string | null
+  writeDisabled?: boolean
+  resolvePastedText?: (text: string) => string | undefined
+}) {
   useLocale()
   const activeProfileId = useAppStore(state => state.activeProfileId)
   const profileGeneration = useAppStore(state => state.profileGeneration)
@@ -2605,10 +2610,30 @@ export const Composer = memo(function Composer({ dropActive = false, sessionId, 
             }
           }}
           onPaste={event => {
-            if (event.clipboardData.files.length) { event.preventDefault(); void handleFiles(event.clipboardData.files) }
-            else nativeEditSelectionRef.current = {
-              source: draftRef.current, start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd
+            if (event.clipboardData.files.length) {
+              event.preventDefault()
+              void handleFiles(event.clipboardData.files)
+              return
             }
+            const { value, selectionStart: start, selectionEnd: end } = event.currentTarget
+            const selection = { source: draftRef.current, start, end }
+            const reference = resolvePastedText?.(event.clipboardData.getData('text/plain'))
+            if (reference === undefined) {
+              nativeEditSelectionRef.current = selection
+              return
+            }
+            event.preventDefault()
+            nativeEditSelectionRef.current = null
+            const prefix = value.slice(0, start)
+            const suffix = value.slice(end)
+            const inserted = `${prefix && !/\s$/u.test(prefix) ? ' ' : ''}${reference}${!/^\s/u.test(suffix) ? ' ' : ''}`
+            const caret = start + inserted.length
+            const edit = applyTeamMessageComposerEdit(
+              projectTeamMessageComposer(selection.source), prefix + inserted + suffix,
+              caret, caret, selection
+            )
+            pendingSelectionRef.current = { start: edit.selectionStart, end: edit.selectionEnd, direction: 'none' }
+            updateComposerDraft(edit.source, edit.selectionStart)
           }}
         />
       </div>
