@@ -103,15 +103,14 @@ class NavigationClient {
   }
 }
 
-function registerCodeNavigation(vscode, bridge) {
+function registerCodeNavigation(vscode, bridge, allowWorkspaceExecution) {
   const clients = new Map()
   const disconnected = () => { for (const client of clients.values()) client.dispose(); clients.clear() }
   bridge.on('disconnected', disconnected)
   const provider = vscode.languages.registerDefinitionProvider(
     ['python', 'typescript', 'typescriptreact', 'javascript', 'javascriptreact'].map(language => ({ scheme: 'folio-remote', language })), {
       async provideDefinition(document, position, token) {
-        if (vscode.workspace.isTrusted === false && !await vscode.workspace.requestWorkspaceTrust()) return []
-        if (token.isCancellationRequested) return []
+        if (token.isCancellationRequested || !allowWorkspaceExecution()) return []
         const language = document.languageId === 'python' ? 'python' : 'typescript'
         let client = clients.get(language)
         if (!client || client.disposed) { client = new NavigationClient(bridge, language); clients.set(language, client) }

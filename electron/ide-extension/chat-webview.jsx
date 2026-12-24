@@ -9,8 +9,9 @@ import { SideChatController } from '@/lib/side-chat'
 import { ChatChangesSummary, CodeChangesAtEndContext } from '@/components/CodeChangesList'
 import { CodexRuntimeProvider } from '@/components/CodexRuntimeContext'
 import { ClaudeRuntimeProvider } from '@/components/ClaudeRuntimeContext'
-import { useAppStore, mergeSnapshots, pendingTurnSubmissionAccepted, updateActiveSessions, flushActiveWorkspace } from '@/store/app-store'
+import { useAppStore, mergeSnapshots, pendingTurnSubmissionAccepted, updateActiveSessions, flushActiveWorkspace, invalidateQueuedTurnsRequests } from '@/store/app-store'
 import { setLocale, t } from '@shared/i18n'
+import { updateQueuedTurns } from '@shared/queue'
 import { nativeFileRefsFromFiles } from '@/lib/native-files'
 import { appendComposerDraft } from '@/lib/composer-draft-append'
 import { captureWorkspaceScope } from '@/lib/workspace-preferences'
@@ -32,18 +33,29 @@ function hydrate(data) {
     const before = previous.snapshots[session.id]
     const events = data.events?.slice().sort((left, right) => left.seq - right.seq) ?? []
     const files = data.files ?? []
+    let queuedTurns = before?.queuedTurns ?? []
+    if (Array.isArray(data.queuedTurns)) {
+      // The queue belongs to the server snapshot. Retain later events that
+      // arrived over the live stream while the snapshot was in flight.
+      const through = events.at(-1)?.seq ?? 0
+      queuedTurns = (before?.events ?? []).filter(event => event.seq > through).reduce(updateQueuedTurns, data.queuedTurns)
+    } else if (data.live) {
+      const through = before?.events.at(-1)?.seq ?? 0
+      queuedTurns = events.filter(event => event.seq > through).reduce(updateQueuedTurns, queuedTurns)
+    }
     const snapshot = mergeSnapshots(before, {
       ...before,
       session,
       events,
       files,
-      queuedTurns: before?.queuedTurns ?? [],
+      queuedTurns,
       filesTotal: Math.max(before?.filesTotal ?? 0, files.length),
       hasMoreEvents: data.hasMore ?? before?.hasMoreEvents ?? false,
       historyVerified: true,
       cachedAt: Date.now()
     })
     const update = {}
+    if (before && snapshot.queuedTurns !== before.queuedTurns) invalidateQueuedTurnsRequests(session.id)
     if (snapshot !== before) update.snapshots = { ...previous.snapshots, [session.id]: snapshot }
     const pending = previous.pendingTurnSubmissions[session.id]
     if (pending && pendingTurnSubmissionAccepted(pending, events)) {

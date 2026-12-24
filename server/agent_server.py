@@ -5390,6 +5390,8 @@ def discard_git_baseline(session_id: str, baseline: dict[str, Any] | None) -> No
 
     if not isinstance(baseline, dict):
         return
+    for child in baseline.pop("workspace_trees", ()):
+        discard_git_baseline(session_id, child)
     raw_path = str(baseline.get("object_dir") or "")
     baseline["object_dir"] = ""
     if not raw_path:
@@ -5923,15 +5925,87 @@ GIT_BASELINES_BY_TASK: dict[
 ] = {}
 
 
+def _capture_codex_workspace_baseline(
+    session_id: str, run_id: str, cwd: str,
+) -> dict[str, Any] | None:
+    """Support project containers with separate Git repositories as children."""
+    deadline = time.monotonic() + CODE_DIFF_SNAPSHOT_TIMEOUT_SECONDS
+    if baseline := _capture_git_tree(session_id, run_id, cwd, deadline=deadline):
+        return baseline
+    try:
+        root = Path(cwd).resolve()
+        candidates = []
+        with os.scandir(root) as entries:
+            for index, entry in enumerate(entries):
+                if index >= 256 or time.monotonic() >= deadline:
+                    break
+                if not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
+                    marker = Path(entry.path) / ".git"
+                    if not marker.is_symlink() and (marker.is_dir() or marker.is_file()):
+                        candidates.append(entry.path)
+    except (OSError, RuntimeError):
+        return None
+    trees = []
+    for candidate in sorted(candidates)[:8]:
+        if time.monotonic() >= deadline:
+            break
+        tree = _capture_git_tree(session_id, run_id, candidate, deadline=deadline)
+        if tree and tree["repo_root"] == candidate:
+            trees.append(tree)
+        elif tree:
+            discard_git_baseline(session_id, tree)
+    return {"workspace_trees": trees} if trees else None
+
+
+def _observe_workspace_changes(
+    session_id: str, run_id: str, cwd: str, baseline: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Return metadata only. Worktree differences cannot identify the editor."""
+    deadline = time.monotonic() + CODE_DIFF_SNAPSHOT_TIMEOUT_SECONDS
+    files = []
+    try:
+        workspace = Path(cwd).resolve()
+        for tree in baseline.get("workspace_trees", [baseline]):
+            repo = str(tree.get("repo_root") or "")
+            if not repo or not tree.get("tree") or not tree.get("object_dir"):
+                continue
+            if not Path(repo).is_relative_to(workspace) and not workspace.is_relative_to(repo):
+                continue
+            current = _capture_git_tree(session_id, run_id, repo, object_dir=tree["object_dir"], deadline=deadline)
+            if not current or current["repo_root"] != repo or current["tree"] == tree["tree"]:
+                continue
+            env = _code_diff_git_env()
+            env.update(GIT_OBJECT_DIRECTORY=current["object_dir"],
+                       GIT_ALTERNATE_OBJECT_DIRECTORIES=current["alternate_object_dir"])
+            status, payload, exceeded, timed_out = _git_stream_stdout(
+                repo, ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--no-renames", tree["tree"], current["tree"]],
+                env=env, max_bytes=CODE_DIFF_NUMSTAT_MAX_BYTES, deadline=deadline,
+            )
+            if status != 0 or exceeded or timed_out:
+                continue
+            for file in _parse_git_numstat(payload):
+                path = Path(repo) / file["path"]
+                if path.is_relative_to(workspace) and len(files) < CODE_DIFF_SNAPSHOT_MAX_PATHS:
+                    files.append({**file, "path": path.relative_to(workspace).as_posix()})
+        return files
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+        logger.info("workspace change observation failed session=%s run=%s error=%s", session_id, run_id, exc)
+        return files
+    finally:
+        discard_git_baseline(session_id, baseline)
+
+
 async def capture_git_baseline(
     session_id: str,
     run_id: str,
     cwd: str,
+    *,
+    workspace_repositories: bool = False,
 ) -> dict[str, Any] | None:
     """Capture and transfer exact snapshot ownership to the calling task."""
 
     capture_task = asyncio.create_task(asyncio.to_thread(
-        _capture_git_tree,
+        _capture_codex_workspace_baseline if workspace_repositories else _capture_git_tree,
         session_id,
         run_id,
         cwd,
@@ -5989,6 +6063,20 @@ async def publish_turn_code_diff(
         return
 
     async def finish_publication() -> None:
+        if "workspace_trees" in baseline or (
+            baseline.get("ran_shell_command") and not changed_paths
+        ):
+            if not baseline.get("ran_shell_command"):
+                await asyncio.to_thread(discard_git_baseline, session_id, baseline)
+                return
+            files = await asyncio.to_thread(
+                _observe_workspace_changes, session_id, run_id, cwd, baseline,
+            )
+            if files:
+                await append_event(session_id, "workspace_changes_observed", {
+                    "run_id": run_id, "backend": backend, "diff_files": files,
+                })
+            return
         metadata = await asyncio.to_thread(
             _write_turn_code_diff,
             session_id,
@@ -32676,6 +32764,7 @@ COMPACT_TIMELINE_HIDDEN_TYPES = {
     "backend_changed",
     "session_created",
     "code_diff",
+    "workspace_changes_observed",
 }
 
 
@@ -34407,7 +34496,7 @@ TIMELINE_INDEX_CODEX_COMPACTION_TYPES = {
 TIMELINE_INDEX_TRACE_TYPES = {
     "reasoning_summary", "reasoning_text", "tool_started", "tool_finished", "process_started", "provider_session",
     "cwd_fallback", "history_imported", "backend_changed", "artifact_error", "session_created",
-    "idle_warning",
+    "idle_warning", "workspace_changes_observed",
 }
 SEMANTIC_TIMELINE_JOB_RUN_LIMIT = 7
 SEMANTIC_TIMELINE_JOB_EXTRA_LIMIT = 64
@@ -36825,6 +36914,7 @@ RUN_TRACE_EVENT_TYPES = {
     "tool_started",
     "tool_finished",
     "code_diff",
+    "workspace_changes_observed",
 }
 
 
@@ -73179,7 +73269,7 @@ async def run_codex_app_server(
         else CODEX_NONINTERACTIVE_APPROVAL_POLICY
     )
     if diff_baseline is None:
-        diff_baseline = await capture_git_baseline(session_id, run_id, cwd)
+        diff_baseline = await capture_git_baseline(session_id, run_id, cwd, workspace_repositories=True)
     if str(Path(requested_cwd).expanduser()) != cwd:
         await append_event(session_id, "cwd_fallback", {
             "run_id": run_id,
@@ -74048,6 +74138,7 @@ async def run_codex_app_server(
                 session_id,
                 candidate_run_id,
                 cwd,
+                workspace_repositories=True,
             )
         except Exception as exc:
             raise NativeSteerHandoffError(
@@ -74755,6 +74846,8 @@ async def run_codex_app_server(
                 plan = codex_reasoning_text(item) or "".join(buffered)
                 await emit_reasoning(plan, phase="plan", item_id=item_id)
             else:
+                if item_type == "commandExecution" and current_diff_baseline:
+                    current_diff_baseline["ran_shell_command"] = True
                 changed_paths.update(codex_app_server_changed_paths(item))
                 await emit_tool_finished(item)
             return False

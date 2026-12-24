@@ -1,4 +1,5 @@
 const { registerCodeNavigation } = require('./code-navigation.js')
+const { createWorkspaceTrustGate } = require('./workspace-trust.js')
 const { openWorkspaceLink } = require('./workspace-link.js')
 const { registerWorkspaceVideo } = require('./workspace-video.js')
 const { openChatTab, closeChatTab } = require('./chat-tabs.js')
@@ -78,10 +79,21 @@ class FolioFileSystem {
     this.changes = new vscode.EventEmitter()
     this.onDidChangeFile = this.changes.event
     bridge.on('timelineEvent', event => {
-      if (['code_diff', 'tool_finished', 'turn_finished', 'turn_stopped'].includes(event?.type)) {
-        this.changes.fire(workspaceDirectories.map(path => ({ type: vscode.FileChangeType.Changed, uri: vscode.Uri.from({ scheme: 'folio-remote', path }) })))
-      }
+      if (event?.type === 'turn_finished' || event?.type === 'turn_stopped') this.refreshWorkspace()
     })
+  }
+  refreshWorkspace() {
+    const uris = new Map(workspaceDirectories.map(path => [path, vscode.Uri.from({ scheme: 'folio-remote', path })]))
+    // Code OSS resolves open text models by their file URI. A Changed event
+    // on the root refreshes Explorer but does not invalidate those models.
+    for (const document of vscode.workspace.textDocuments) {
+      const { uri } = document
+      if (uri.scheme !== 'folio-remote' || uri.authority || document.isDirty) continue
+      if (workspaceDirectories.some(root => uri.path.startsWith(root.replace(/\/$/, '') + '/'))) {
+        uris.set(uri.path, uri)
+      }
+    }
+    this.changes.fire([...uris.values()].map(uri => ({ type: vscode.FileChangeType.Changed, uri })))
   }
   async entries(path) {
     let offset = 0
@@ -186,10 +198,10 @@ class AgentView {
     this.selection = 0
     bridge.on('timelineEvent', event => {
       if (event.session_id !== this.session.id) return
-      this.merge([event])
+      this.merge([event], undefined, [], { live: true })
     })
     bridge.on('timeline', snapshot => {
-      if (snapshot.session?.id === this.session.id) this.merge(snapshot.events || [], snapshot.hasMoreEvents, snapshot.files || [])
+      this.mergeSnapshot(snapshot)
     })
     bridge.on('files.changed', ({ sessionId, files }) => {
       if (sessionId !== this.session.id) return
@@ -209,11 +221,15 @@ class AgentView {
     bridge.on('connection', connected => this.view?.webview.postMessage({ kind: 'connection', connected }))
     bridge.on('disconnected', () => this.view?.webview.postMessage({ kind: 'connection', connected: false }))
   }
-  merge(events, hasMore, files = []) {
+  mergeSnapshot(snapshot) {
+    if (snapshot.session?.id !== this.session.id) return
+    this.merge(snapshot.events || [], snapshot.hasMoreEvents, snapshot.files || [], { queuedTurns: snapshot.queuedTurns })
+  }
+  merge(events, hasMore, files = [], state = {}) {
     for (const event of events) this.events.set(event.id || String(event.seq), event)
     for (const file of files) this.files.set(file.id, file)
     if (typeof hasMore === 'boolean') this.hasMore = hasMore
-    this.publish({ events, files, hasMore })
+    this.publish({ events, files, hasMore, ...state })
   }
   publishTabs() {
     const available = new Map(this.sessions.filter(session => !session.archived).map(session => [session.id, session]))
@@ -301,8 +317,9 @@ class AgentView {
   }
   async refresh() {
     const sessionId = this.session.id
+    const selection = this.selection
     const snapshot = await this.bridge.request('timeline')
-    if (this.session.id === sessionId && snapshot.session?.id === sessionId) this.merge(snapshot.events || [], snapshot.hasMoreEvents, snapshot.files || [])
+    if (this.session.id === sessionId && this.selection === selection) this.mergeSnapshot(snapshot)
   }
   async older() {
     const before = Math.min(...[...this.events.values()].map(event => event.seq).filter(Number.isSafeInteger))
@@ -544,11 +561,12 @@ async function activate(extensionContext) {
     vscode.workspace.updateWorkspaceFolders(0, vscode.workspace.workspaceFolders?.length || 0, ...roots)
   }
   const agent = new AgentView(bridge, context, extensionContext.workspaceState)
+  const allowWorkspaceExecution = createWorkspaceTrustGate(vscode)
   let projectTerminal
   await vscode.commands.executeCommand('setContext', 'folio.connected', true)
   extensionContext.subscriptions.push(
     vscode.commands.registerCommand('folio.toggleTerminal', async () => {
-      if (!vscode.workspace.isTrusted && !await vscode.workspace.requestWorkspaceTrust()) return
+      if (!allowWorkspaceExecution()) return
       if (projectTerminal && vscode.window.terminals.includes(projectTerminal)) {
         await vscode.commands.executeCommand('workbench.action.togglePanel')
       } else {
@@ -556,7 +574,7 @@ async function activate(extensionContext) {
         projectTerminal.show()
       }
     }),
-    registerCodeNavigation(vscode, bridge),
+    registerCodeNavigation(vscode, bridge, allowWorkspaceExecution),
     vscode.workspace.registerTextDocumentContentProvider('folio-review', { provideTextDocumentContent: uri => reviewDocuments.get(uri.toString()) || '' }),
     vscode.window.registerWebviewViewProvider('folio.chats', { resolveWebviewView: view => agent.resolveChatsView(view) }, { webviewOptions: { retainContextWhenHidden: true } }),
     vscode.window.registerWebviewViewProvider('folio.chat', agent, { webviewOptions: { retainContextWhenHidden: true } }),
@@ -578,7 +596,7 @@ async function activate(extensionContext) {
       } catch (error) { vscode.window.showErrorMessage(String(error)) }
     })),
     vscode.commands.registerCommand('folio.openTerminal', async () => {
-      if (!vscode.workspace.isTrusted && !await vscode.workspace.requestWorkspaceTrust()) return
+      if (!allowWorkspaceExecution()) return
       if (!projectTerminal || !vscode.window.terminals.includes(projectTerminal)) {
         projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: new FolioTerminal(bridge) })
       }

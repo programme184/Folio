@@ -95,6 +95,29 @@ async function open(events: any[] = [], files: any[] = [], details = events) {
   window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session, events, files, routeTargets: [] } }))
   await waitFor(() => expect(useAppStore.getState().runtimeCatalog).toEqual(catalog))
 }
+it('removes a promoted queue row when its owning turn starts and ignores stale history', async () => {
+  await open()
+  const turn = { queued_id: 'queued-send', session_id: session.id, prompt: 'Send this', file_ids: [] }
+  const receive = (update: object) => act(() => {
+    window.dispatchEvent(new MessageEvent('message', { data: { kind: 'events', session, ...update } }))
+  })
+  const queued = { id: 'queued-event', seq: 12, session_id: session.id, type: 'turn_queued', queued_id: turn.queued_id, prompt: turn.prompt }
+  const started = { id: 'started-event', seq: 13, session_id: session.id, type: 'turn_started', queued_id: turn.queued_id, run_id: 'next' }
+  receive({ events: [queued], queuedTurns: [turn] })
+  expect(useAppStore.getState().snapshots[session.id].queuedTurns).toEqual([turn])
+  receive({ events: [started], live: true })
+  receive({ events: [queued], queuedTurns: [turn] })
+  expect(useAppStore.getState().snapshots[session.id].queuedTurns).toEqual([])
+})
+
+it('routes queued-message actions through the selected chat bridge', async () => {
+  await open()
+  await window.agentsDock.queue.remove(session.id, 'queued-one')
+  await window.agentsDock.queue.runNow(session.id, 'queued-two')
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, data: { method: 'queue.remove', args: ['queued-one'] } }))
+  expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, data: { method: 'queue.runNow', args: ['queued-two'] } }))
+  await expect(window.agentsDock.queue.remove('different-chat', 'queued-one')).rejects.toThrow('selected chat changed')
+})
 it('keeps the history projection stable across metadata and live updates', async () => {
   const event = { id: 'first-answer', seq: 2, session_id: session.id, type: 'assistant_text', text: 'First answer' }
   await open([event])
@@ -160,7 +183,32 @@ it('always recovers completed-turn changes from trace when compact history omits
 })
 it('shows a recorded-changes status for completed turns with no patch records', async () => {
   await open([{ id: 'n', seq: 12, session_id: session.id, run_id: 'no-patch', type: 'assistant_text', text: 'Answer only.' }, { id: 'nf', seq: 13, session_id: session.id, run_id: 'no-patch', type: 'turn_finished' }])
-  expect(await screen.findByText('No recorded code changes (shell writes may be unrecorded)')).toBeInTheDocument()
+  expect(await screen.findByText('No recorded file diffs')).toBeInTheDocument()
+})
+it('distinguishes command activity without a recorded diff from a text-only turn', async () => {
+  const answer = { id: 'shell-answer', seq: 25, session_id: session.id, run_id: 'shell-only', type: 'assistant_text', text: 'Moved the modules.' }
+  const end = { ...answer, id: 'shell-end', seq: 26, type: 'turn_finished' }
+  const tool = { id: 'one-command', name: 'Bash', input: { command: 'python migrate.py' } }
+  await open([answer, end], [], [
+    { ...answer, id: 'shell-started', seq: 22, type: 'tool_started', tool },
+    { ...answer, id: 'shell-finished', seq: 23, type: 'tool_finished', tool, exit_code: 1 },
+    { ...answer, id: 'shell-duplicate', seq: 24, type: 'tool_finished', tool, exit_code: 1 },
+    end
+  ])
+  expect(await screen.findByText('1 shell command ran in this turn. The history contains no file diff.')).toBeInTheDocument()
+})
+it('renders observed cross-repository changes without agent review actions', async () => {
+  const answer = { id: 'workspace-answer', seq: 35, session_id: session.id, run_id: 'workspace-change', type: 'assistant_text', text: 'Moved modules.' }
+  const end = { ...answer, id: 'workspace-end', seq: 37, type: 'turn_finished' }
+  await open([answer, end], [], [{
+    ...answer, id: 'workspace-diff', seq: 36, type: 'workspace_changes_observed',
+    diff_files: [{ path: 'first/src/entry.py', additions: 2, deletions: 1 }, { path: 'second/src/entry.py', additions: 0, deletions: 1 }]
+  }, end])
+  const title = await screen.findByText('Workspace changes observed during this turn')
+  const footer = title.closest('section')!
+  expect(footer).toHaveTextContent('first/src/entry.py')
+  expect(footer).toHaveTextContent('second/src/entry.py')
+  expect(footer.querySelector('button')).toBeNull()
 })
 it('recovers an idle imported answer even when its finish marker is absent', async () => {
   const answer = { id: 'imported-answer', seq: 20, session_id: session.id, run_id: 'imported', type: 'assistant_text', text: 'Imported final answer.' }

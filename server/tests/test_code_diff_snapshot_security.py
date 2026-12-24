@@ -56,6 +56,39 @@ class CodeDiffStateMixin:
 
 @unittest.skipUnless(GIT, "git is required")
 class CodeDiffSnapshotTests(CodeDiffStateMixin, unittest.TestCase):
+    def test_observes_shell_changes_in_separate_child_repositories(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "project"
+            workspace.mkdir()
+            repos = []
+            for name in ("first", "second", "unrelated"):
+                parent = workspace / name
+                parent.mkdir()
+                repo = self.repository(parent)
+                destination = workspace / (name + "-repo")
+                repo.rename(destination)
+                repos.append(destination)
+                (destination / "entry.py").write_text("original\n")
+                self.git(destination, "add", "entry.py")
+                self.git(destination, "commit", "-qm", "initial")
+            (repos[2] / "entry.py").write_text("pre-existing work\n")
+            with self.isolated_state(root):
+                baseline = agent_server._capture_codex_workspace_baseline(
+                    "chat", "shell", str(workspace),
+                )
+                self.assertIsNotNone(baseline)
+                (repos[0] / "entry.py").write_text("rewritten\n")
+                (repos[1] / "entry.py").unlink()
+                (repos[1] / "moved.py").write_text("new\n")
+                result = agent_server._observe_workspace_changes(
+                    "chat", "shell", str(workspace), baseline,
+                )
+                self.assertEqual({item["path"] for item in result}, {
+                    "first-repo/entry.py", "second-repo/entry.py", "second-repo/moved.py",
+                })
+                self.assertEqual(list(agent_server.code_diffs_dir("chat").iterdir()), [])
+
     def test_attributed_paths_canonicalize_parent_aliases_without_following_leaf(
         self,
     ) -> None:

@@ -415,6 +415,37 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
             case 'commands': return service.providerCommands(owner, args[0] === true)
             case 'routes': return service.agentHandoffRoutes(scope, owner)
             case 'queue': return service.queue(owner)
+            case 'queue.remove': return service.removeQueued(owner, stringArg(args[0], 128))
+            case 'queue.runNow': return service.runQueuedNow(owner, stringArg(args[0], 128))
+            case 'queue.move': {
+              if (args[1] !== 'up' && args[1] !== 'down') throw new Error('Invalid queue direction.')
+              return service.moveQueued(owner, stringArg(args[0], 128), args[1], args[2] == null ? undefined : stringArg(args[2], 128))
+            }
+            case 'queue.update': {
+              const [id, text, chatReferences, capabilities, teamReferences, revision] = args
+              const queuedId = stringArg(id, 128)
+              const prompt = stringArg(text, 200000)
+              if (teamReferences != null && (!Array.isArray(teamReferences) || teamReferences.length)) {
+                throw new Error('Team references must currently be edited from Folio.')
+              }
+              if (revision != null && (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)) {
+                throw new Error('Invalid queued message revision.')
+              }
+              const references = chatReferences == null ? undefined : ideRouteReferences(chatReferences, prompt, owner, await routeTargets())
+              if (currentSession.id !== owner || !valid()) throw new Error('The selected chat changed.')
+              return service.updateQueued(owner, queuedId, prompt, references,
+                clientCapabilities({ clientCapabilities: capabilities ?? undefined }, Boolean(references?.length)),
+                teamReferences == null ? undefined : [], revision ?? undefined)
+            }
+            case 'queue.skipCrossChatDelivery': {
+              const identity = args[1]
+              if (!identity || typeof identity !== 'object' || Array.isArray(identity)) throw new Error('Invalid queued delivery identity.')
+              const values = identity as Record<string, unknown>
+              const fields = ['cross_chat_envelope_id', 'cross_chat_exchange_id', 'cross_chat_exchange_leg_id', 'secure_peer_envelope_id'] as const
+              return service.skipQueuedCrossChatDelivery(owner, stringArg(args[0], 128), Object.fromEntries(
+                fields.filter(field => values[field] != null).map(field => [field, stringArg(values[field], 128)])
+              ))
+            }
             case 'timeline.index': return service.timelineIndex(owner)
             case 'timeline.around': {
               const page = await service.timelineAround(owner, Number(args[0]), Math.min(500, Number(args[1]) || 100))

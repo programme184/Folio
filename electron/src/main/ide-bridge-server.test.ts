@@ -16,6 +16,11 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
   const session: Session = { id: 'revision-chat', title: 'Revision', backend: 'codex', cwd: '/project', folder: 'General' }
   const sendTurn = vi.fn().mockResolvedValue({ session })
   const putScopedPreference = vi.fn().mockResolvedValue(undefined)
+  const removeQueued = vi.fn().mockResolvedValue(true)
+  const runQueuedNow = vi.fn().mockResolvedValue({ ok: true })
+  const moveQueued = vi.fn().mockResolvedValue([])
+  const updateQueued = vi.fn().mockResolvedValue(true)
+  const skipQueuedCrossChatDelivery = vi.fn().mockResolvedValue(true)
   const service = {
     teamHubServerScope: () => ({ profileId: 'test', profileGeneration: 1 }),
     matchesProfileScope: () => true, observeIdeEvents: () => () => {},
@@ -25,7 +30,8 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     ideWorkspaceImageBytes: vi.fn(async () => new Uint8Array([137, 80, 78, 71])),
     ideWorkspaceVideoChunk: vi.fn(async () => ({ data: 'AAAA', total: 3, contentType: 'video/mp4' })),
     openIdeTerminal: vi.fn(() => ({ close() {} })),
-    scopedPreference: () => ({ General: { directories: ['/first', '/second'] } }), sendTurn, putScopedPreference
+    scopedPreference: () => ({ General: { directories: ['/first', '/second'] } }), sendTurn, putScopedPreference,
+    removeQueued, runQueuedNow, moveQueued, updateQueued, skipQueuedCrossChatDelivery
   }
   const { startIdeBridge } = await import('./ide-bridge-server')
   const bridge = await startIdeBridge(service as never, session)
@@ -63,6 +69,19 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect((await request('send', { sessionId: session.id, prompt: 'Revised', displayPrompt: '', promptRevisionReply: true, requestId: 'revision-reply' })).ok).toBe(true)
     expect(sendTurn).toHaveBeenCalledWith(expect.objectContaining({ sessionId: session.id, promptRevisionReply: true, displayPrompt: '' }))
     expect((await request('renderer.api', { sessionId: session.id, method: 'preference.set', args: ['draft-prompt-revision:other-chat', 'original'] })).ok).toBe(false)
+    const queue = (method: string, args: unknown[], sessionId = session.id) => request('renderer.api', { sessionId, method: 'queue.' + method, args })
+    expect((await queue('remove', ['row'], 'foreign-chat')).ok).toBe(false)
+    expect(removeQueued).not.toHaveBeenCalled()
+    expect((await queue('remove', ['row'])).ok).toBe(true)
+    expect((await queue('runNow', ['row'])).ok).toBe(true)
+    expect((await queue('move', ['row', 'up', 'neighbor'])).ok).toBe(true)
+    expect((await queue('update', ['row', 'Edited', null, null, null, 4])).ok).toBe(true)
+    expect((await queue('skipCrossChatDelivery', ['row', { cross_chat_envelope_id: 'envelope' }])).ok).toBe(true)
+    expect(removeQueued).toHaveBeenCalledExactlyOnceWith(session.id, 'row')
+    expect(runQueuedNow).toHaveBeenCalledExactlyOnceWith(session.id, 'row')
+    expect(moveQueued).toHaveBeenCalledExactlyOnceWith(session.id, 'row', 'up', 'neighbor')
+    expect(updateQueued).toHaveBeenCalledExactlyOnceWith(session.id, 'row', 'Edited', undefined, undefined, undefined, 4)
+    expect(skipQueuedCrossChatDelivery).toHaveBeenCalledExactlyOnceWith(session.id, 'row', { cross_chat_envelope_id: 'envelope' })
   } finally { socket.destroy(); bridge.close(); await rm(directory, { recursive: true, force: true }) }
 })
 

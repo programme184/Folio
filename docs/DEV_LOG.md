@@ -1,5 +1,93 @@
 # Public development log
 
+## Refresh open Folio IDE files after agent edits
+
+On turn completion or interruption, Folio emits file-change notifications
+for open clean remote documents. Code OSS can then reload open editors and
+the native Markdown preview while preserving unsaved text.
+
+Reproduced the stale Markdown preview in the old packaged Linux app.
+Verified the updated source and packaged Code OSS window with an independent
+AgentsServer, the actual Codex CLI and a synthetic loopback model. Opened a
+code tab and a Markdown preview, ran a shell edit, and observed both reload
+through the authenticated filesystem without using Refresh. TypeScript,
+focused tests, production compilation and local packaging passed. Installed
+and relaunched the local Folio desktop.
+
+## Record Codex shell changes in projects containing separate repositories
+
+AgentsServer now captures bounded Git baselines in immediate child
+repositories when a Codex chat opens a project container. For shell turns
+without a recorded agent patch, Folio can display observed workspace files
+and line totals. The footer labels these observations explicitly because the
+snapshots can include concurrent edits. Previously dirty files that stay
+unchanged during the turn are omitted.
+
+Validated on `85398960` with local changes and Linux Electron
+`1.0.12-beta.8`. In offscreen Folio and Code OSS, sent a turn through an
+isolated authenticated AgentsServer and real Codex CLI with a synthetic
+loopback model. A shell command edited one repository and moved a file in
+another. The IDE loaded both sets of changes through the live trace route.
+A third repository's pre-existing edit was omitted. Seventy-one focused
+server tests, twenty-six renderer tests, TypeScript checking and the
+production build passed. The source patch was staged and smoke-tested on
+isolated state before activating the updated worker on the authorized
+installation. Verified authenticated worker and gateway health, the saved
+chat state, and release of the maintenance hold. The gateway stayed running
+through activation. Existing turns without a baseline cannot be backfilled
+from their command logs.
+
+## Synchronize the Folio IDE message queue
+
+The IDE now restores the selected chat's persisted queue, reconciles live
+turn starts and removals, and sends queue controls through the scoped Folio
+bridge. A late history snapshot cannot restore a row already consumed by a
+newer event.
+
+Validated on `85398960` with local changes and Linux Electron
+`1.0.12-beta.8`. From the packaged offscreen Folio and Code OSS UI, queued
+messages during an active turn, deleted one, used Send now on another, and
+let a third advance automatically. Verified the owning server journal and
+row removal without refreshing. The test used authenticated AgentsServer,
+the actual Codex CLI, and a synthetic loopback model. Edit, move and delivery
+skip were covered at the bridge boundary. Thirty-four focused tests,
+TypeScript checking, production compilation, and local packaging passed.
+Installed and relaunched the local Folio desktop with the turn-changes fix
+included. The server was not updated.
+
+## Clarify turn changes when shell diffs are unavailable
+
+The turn footer now shows how many shell commands ran when the history has
+no recorded file diff. Recorded file rows and line totals still come from
+the owning run's diff evidence.
+
+Validated on `85398960` with local changes and Linux Electron
+`1.0.12-beta.8`. Connected offscreen Folio and Code OSS to an isolated
+AgentsServer from the same checkout and opened a fixture chat containing
+both a shell-only turn and a recorded change. The old IDE showed a generic
+empty state. The new IDE counted both commands and kept the recorded file
+and line totals on its own turn. Both clients loaded the traces over
+authenticated HTTP. Twenty-four focused tests, TypeScript checking and the
+production build passed. Historical shell diffs absent from the journal
+remain unavailable. Local source and build output only.
+
+## Restore Folio IDE definition navigation in Restricted Mode
+
+Folio now offers the native Workspace Trust manager when code navigation or a
+project terminal requires trust. The bundled extension no longer calls a
+proposed API that packaged Code OSS rejects.
+
+Validation on `85398960` with these changes in Linux Electron
+`1.0.12-beta.8` and an isolated AgentsServer from the same checkout. Reproduced
+the old Ctrl-click failure in packaged Code OSS. In the fixed build, Ctrl-click
+offered the trust action without connecting to the language server. After
+granting trust in the IDE, Ctrl-click and F12 opened the exact Python
+definition through authenticated AgentsServer transport and Pyright 1.1.414.
+Eighteen focused tests, TypeScript checks, and the production build passed.
+TypeScript definition navigation and project-terminal launch were not
+separately exercised in the native workflow. Available in local source and
+build output.
+
 ## Apply Nord colors to dark PDF reading
 
 Folio uses a blue-gray page and pale text in dark appearance, inspired by

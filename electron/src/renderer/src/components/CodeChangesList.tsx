@@ -4,11 +4,11 @@ import { useLocale } from '../lib/i18n'
 import { FileText } from 'lucide-react'
 import { timelineCount } from '../lib/timeline-labels'
 import type { CodeReviewTarget } from '../lib/timeline'
-import { loadRunChangeDetails } from '../lib/run-change-details'
+import { loadRunChangeDetails, type RunChangeDetails } from '../lib/run-change-details'
 import { useAppStore } from '../store/app-store'
 import type { Event } from '@shared/types'
 
-const runDetails = new Map<string, Promise<CodeReviewTarget>>()
+const runDetails = new Map<string, Promise<RunChangeDetails>>()
 
 export function RunChangesFooter({ sessionId, runId, anchor, revision, cwd, events }: { sessionId: string; runId: string; anchor: number; revision: number; cwd?: string | null; events: Event[] }) {
   useLocale()
@@ -16,7 +16,7 @@ export function RunChangesFooter({ sessionId, runId, anchor, revision, cwd, even
   const generation = useAppStore(state => state.profileGeneration)
   const identity = useAppStore(state => state.profiles.find(profile => profile.id === state.activeProfileId)?.serverIdentity)
   const zh = getLocale().startsWith('zh')
-  const [target, setTarget] = useState<CodeReviewTarget | null>(null)
+  const [target, setTarget] = useState<RunChangeDetails | null>(null)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
   useEffect(() => {
@@ -33,8 +33,27 @@ export function RunChangesFooter({ sessionId, runId, anchor, revision, cwd, even
     void request.then(value => { if (!cancelled) setTarget(value) }, reason => { if (!cancelled) setError(String(reason)) })
     return () => { cancelled = true }
   }, [profileId, generation, identity, sessionId, runId, anchor, revision, cwd, retry])
-  if (target?.files?.length) return <CodeChangesList target={target} />
-  return <section className="code-changes-footer" aria-live="polite"><strong>{zh ? '本轮修改' : 'Turn changes'}</strong><small style={{ display: 'block' }}>{error ? (zh ? '修改记录读取失败' : 'Could not load recorded changes') : target ? (zh ? '未发现已记录的代码修改（命令行写入可能未记录）' : 'No recorded code changes (shell writes may be unrecorded)') : (zh ? '正在读取本轮修改…' : 'Loading recorded changes…')}</small>{error && <button onClick={() => setRetry(value => value + 1)} title={error}>{zh ? '重试' : 'Retry'}</button>}</section>
+  if (target && (target.files?.length || target.workspaceFiles.length)) return <>
+    {Boolean(target.files?.length) && <CodeChangesList target={target} />}
+    {target.workspaceFiles.length > 0 && <section className="code-changes-footer" aria-live="polite">
+      <strong>{zh ? '本轮检测到的工作区变化' : 'Workspace changes observed during this turn'}</strong>
+      <small style={{ display: 'block' }}>{zh ? '来自轮次前后的 Git 工作区对比，可能包含同时发生的其他编辑。' : 'From Git worktree snapshots. May include concurrent edits.'}</small>
+      <ul>{target.workspaceFiles.map(file => <li key={file.path}>
+        <span>{file.path}</span>{!file.binary && <> <b>+{file.additions ?? 0}</b> <i>-{file.deletions ?? 0}</i></>}
+      </li>)}</ul>
+    </section>}
+  </>
+  const shellCommands = target?.shellCommands ?? 0
+  const status = error
+    ? (zh ? '修改记录读取失败' : 'Could not load recorded changes')
+    : !target
+      ? (zh ? '正在读取本轮修改…' : 'Loading recorded changes…')
+      : shellCommands > 0
+        ? (zh
+            ? `本轮执行了 ${shellCommands} 条命令，历史中没有可回看的文件差异。`
+            : `${shellCommands} shell ${shellCommands === 1 ? 'command ran' : 'commands ran'} in this turn. The history contains no file diff.`)
+        : (zh ? '没有已记录的文件差异' : 'No recorded file diffs')
+  return <section className="code-changes-footer" aria-live="polite"><strong>{zh ? '本轮修改' : 'Turn changes'}</strong><small style={{ display: 'block' }}>{status}</small>{error && <button onClick={() => setRetry(value => value + 1)} title={error}>{zh ? '重试' : 'Retry'}</button>}</section>
 }
 
 export const CodeChangesAtEndContext = createContext(false)

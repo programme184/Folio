@@ -170,6 +170,7 @@ const traceTypes = new Set([
   'session_created', 'idle_warning', 'code_diff'
 ])
 const hiddenTypes = new Set([
+  'workspace_changes_observed',
   'turn_queued', 'turn_unqueued', 'turn_queue_updated', 'turn_queue_reordered',
   'turn_queue_run_now', 'turn_queue_paused', 'turn_queue_delivery_fenced', 'queue_snapshot',
   'subagent_state', 'claude_subagents_stopped', 'claude_goal_changed', 'job_updated', 'job_deleted',

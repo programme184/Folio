@@ -4454,7 +4454,7 @@ function queuedTurnsRequestIsCurrent(sessionId: string, request: number): boolea
   return queuedTurnsRequestLeases.get(sessionId) === request
 }
 
-function invalidateQueuedTurnsRequests(sessionId: string): void {
+export function invalidateQueuedTurnsRequests(sessionId: string): void {
   queuedTurnsRequestLeases.delete(sessionId)
 }
 

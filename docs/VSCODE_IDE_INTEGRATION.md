@@ -16,6 +16,16 @@ delete the chat; the last active tab stays open. Tab order is workspace-scoped
 and retained on IDE reload. A shared draft-flush handshake completes before
 the authenticated session switch, preserving local draft text and references.
 
+The composer loads the selected chat's authoritative queue and applies its
+live queue events with the shared desktop reducer. Starting a queued turn
+removes its row. Delete, Send now, edit, reorder and exact delivery skip use
+the same server operations as the desktop composer.
+
+When a turn ends, the remote filesystem refreshes Explorer and notifies
+Code OSS about clean open project documents by file URI. This lets open
+editors and the Markdown preview follow saved agent edits while dirty editors
+keep their unsaved text.
+
 The right Folio Chat title bar exposes a native plus/New Chat command. It shares
 the left project list's create-and-select method, keeps project scope, and
 coalesces concurrent creation requests. Reload the IDE window after installing
@@ -29,7 +39,12 @@ a native notification so errors cannot be hidden above a scrolled chat.
 Every completed owning run has an automatic change-status footer, shared with
 the main Folio GUI. It reads full trace pages once per scoped run revision to
 recover tools omitted by compact history, and follows any published media.
-No recorded edits, loading and recoverable read errors are shown explicitly.
+The footer distinguishes a turn with shell commands and no retained file diff
+from an empty change history, loading and recoverable read errors.
+When AgentsServer records Git worktree changes observed during a Codex shell
+turn, the footer shows their project-relative paths and line counts. These
+rows can include concurrent workspace edits and have no agent patch review
+actions.
 The cumulative-history button is optional; it is not needed to populate each
 turn's footer. Native trace reads retain recovered events for editor diff opening.
 
@@ -238,9 +253,8 @@ the opened project and released when the IDE connection closes. Navigation uses
 the current unsaved document text; unrelated unsaved buffers are not synchronized.
 Targets outside the project (including external dependency files) are omitted.
 Pyright or typescript-language-server must already be installed on the connected
-server; missing executables surface the server's setup hint. This does not install
-a local Python extension or add language services to standalone local-folder IDE
-windows. Real-app definition navigation acceptance remains pending.
+server. Missing executables surface the server's setup hint. Standalone
+local-folder IDE windows use their own installed language extensions.
 
 ### Project workspace roots
 
@@ -264,8 +278,10 @@ is pending; supported file associations remain those of Code OSS.
 ### Restricted multi-root workspaces
 
 The Folio manifest declares virtual workspace support and limited untrusted
-workspace support. Restricted Mode retains project browsing and chat views;
-opening project terminals or requesting a definition requires Workspace Trust.
+workspace support. Restricted Mode retains project browsing and chat views.
+When definition navigation or a project terminal requires trust, Folio offers
+the native Manage Workspace Trust action. After trusting the workspace, repeat
+the original gesture or command.
 The filesystem provider is registered before updating workspace folders. Chat
 restoration failures are reported without preventing either view registration.
 Global workspace trust is never disabled by the launcher.

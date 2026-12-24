@@ -56,7 +56,14 @@ export function createIdeRendererBridge(vscode) {
     agentRoutes: group({ list: (_scope, id) => { exact(id); return call('routes') } }),
     turns: { send: input => { exact(input.sessionId); return rpc('send', { ...input, requestId: crypto.randomUUID() }) }, revise: input => { exact(input.sessionId); return rpc('revise', input) }, stop: id => { exact(id); return rpc('stop') } },
     codex: group({ runtime: scoped('codex.runtime'), loadThread: scoped('codex.load') }), claude: group({ runtime: scoped('claude.runtime') }),
-    queue: group({ list: scoped('queue') }),
+    queue: group({
+      list: scoped('queue'),
+      update: scoped('queue.update'),
+      remove: scoped('queue.remove'),
+      move: scoped('queue.move'),
+      runNow: scoped('queue.runNow'),
+      skipCrossChatDelivery: scoped('queue.skipCrossChatDelivery')
+    }),
     pins: group({ list: (_scope, id) => { exact(id); return rpc('pins.list') }, put: (_scope, item) => { exact(item.sessionId); return call('pin.put', item) }, remove: (_scope, id, itemId) => { exact(id); return call('pin.remove', itemId) } }),
     diffs: { get: scoped('diff') },
     workspace: group({ search: scoped('workspace.search') }),
