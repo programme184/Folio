@@ -1,12 +1,13 @@
 // Localized display strings use semantic catalog keys.
 import { t } from '@shared/i18n'
 import { useLocale, type Locale } from '../lib/i18n'
-import { createContext, memo, useCallback, useContext, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useMemo, useState, isValidElement, useEffect, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options as ReactMarkdownOptions } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeKatex from 'rehype-katex'
+import mermaid from 'mermaid'
 import 'katex/dist/katex.min.css'
 import { Check, ChevronDown, ChevronUp, Copy, FileCode2 } from 'lucide-react'
 import { isEditorTextFile } from '@shared/file-content-type'
@@ -158,7 +159,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         >{children}</button>
         : <code className="inline-code" {...props}>{children}</code>
     },
-    pre: ({ children }) => <CodeBlock fullSource={restoredNormalized}>{children}</CodeBlock>,
+    pre: ({ children }) => <MarkdownPre fullSource={restoredNormalized}>{children}</MarkdownPre>,
     span: function MarkdownSpan({ className, children, ...props }) {
       const uiLocale = useContext(MarkdownLocaleContext)
       const referenceIndex = inlineChatReferenceIndex(className)
@@ -460,6 +461,37 @@ function inlineChatReferenceIndex(className?: string): number | null {
   const index = Number(value)
   return Number.isSafeInteger(index) && index >= 0 ? index : null
 }
+
+function MarkdownPre({ children, fullSource }: { children: ReactNode; fullSource: string }) {
+  const child = Array.isArray(children) ? children[0] : children
+  if (isValidElement<{ className?: string; children?: ReactNode }>(child)) {
+    const language = /(?:^|\s)language-(\S+)/u.exec(child.props.className ?? '')?.[1]?.toLowerCase()
+    if (language === 'mermaid') return <MermaidDiagram source={textFromNode(child.props.children)} />
+  }
+  return <CodeBlock fullSource={fullSource}>{children}</CodeBlock>
+}
+
+const MermaidDiagram = memo(function MermaidDiagram({ source }: { source: string }) {
+  const [svg, setSvg] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      try {
+        await mermaid.parse(source)
+        const { svg: rendered } = await mermaid.render(`folio-mermaid-${crypto.randomUUID()}`, source)
+        if (active) setSvg(rendered)
+      } catch {
+        if (active) setFailed(true)
+      }
+    })()
+    return () => { active = false }
+  }, [source])
+  if (failed) return <CodeBlock fullSource={source}><code>{source}</code></CodeBlock>
+  return <div className="mermaid-diagram" role="img" aria-label="Mermaid diagram">
+    {svg && <div dangerouslySetInnerHTML={{ __html: svg }} />}
+  </div>
+})
 
 function CodeBlock({ children, fullSource }: { children: ReactNode; fullSource: string }) {
   const uiLocale = useContext(MarkdownLocaleContext)

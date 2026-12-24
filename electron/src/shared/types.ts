@@ -1037,6 +1037,7 @@ export interface QueuedRunNowResponse {
 
 export interface CodeDiffFileSummary {
   path: string
+  snapshot?: boolean
   additions?: number | null
   deletions?: number | null
   binary?: boolean | null

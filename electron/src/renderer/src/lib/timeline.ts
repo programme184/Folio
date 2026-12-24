@@ -2985,9 +2985,13 @@ function printableEventValue(value: unknown): string {
 }
 
 export function extractUnifiedDiff(events: Event[]): string {
+  return extractUnifiedDiffSources(events).join('\n\n---\n\n')
+}
+
+export function extractUnifiedDiffSources(events: Event[]): string[] {
   const structured = extractStructuredToolDiff(events)
   const candidates = events.flatMap(event => [event.output, event.text, event.message, ...toolInputTexts(event)]).filter((value): value is string => Boolean(value))
-  return [...new Set([structured, ...candidates.filter(hasTimelineChangeSignal)].filter(Boolean))].join('\n\n---\n\n')
+  return [...new Set([structured, ...candidates.filter(hasTimelineChangeSignal)].filter(Boolean))]
 }
 
 interface StructuredToolChange {

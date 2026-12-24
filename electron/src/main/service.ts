@@ -3747,6 +3747,14 @@ export class AppService {
     return diff
   }
 
+  async observedTurnFile(sessionId: string, runId: string, path: string): Promise<{ before: string; after: string }> {
+    const scope = this.captureScope()
+    await this.ensureValidatedScope(scope)
+    const file = await scope.client.observedTurnFile(sessionId, runId, path)
+    this.assertCurrentScope(scope)
+    return file
+  }
+
   async findTimelineEvent(sessionId: string, eventId: string): Promise<TimelineSearchResult | null> {
     const scope = this.captureScope()
     await this.ensureValidatedScope(scope)

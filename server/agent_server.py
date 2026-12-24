@@ -16,6 +16,7 @@ import base64
 import codecs
 import copy
 import ctypes
+import difflib
 import errno
 import fcntl
 import glob
@@ -5417,6 +5418,7 @@ def discard_git_baseline(session_id: str, baseline: dict[str, Any] | None) -> No
 
     if not isinstance(baseline, dict):
         return
+    baseline.pop("workspace_files", None)
     for child in baseline.pop("workspace_trees", ()):
         discard_git_baseline(session_id, child)
     raw_path = str(baseline.get("object_dir") or "")
@@ -5952,13 +5954,126 @@ GIT_BASELINES_BY_TASK: dict[
 ] = {}
 
 
+_OBSERVED_TEXT_SUFFIXES = {
+    ".c", ".cc", ".cpp", ".css", ".go", ".h", ".hpp", ".html", ".java", ".js", ".json",
+    ".jsx", ".kt", ".md", ".mdx", ".py", ".rb", ".rs", ".sh", ".sql", ".swift",
+    ".toml", ".ts", ".tsx", ".txt", ".vue", ".xml", ".yaml", ".yml",
+}
+
+
+def _snapshot_workspace_text(cwd: str, deadline: float) -> dict[str, Any] | None:
+    """Capture a bounded local workspace without following directory or file links."""
+    limit = 256 * 1024
+    try:
+        root = Path(cwd).resolve(strict=True)
+        state = STATE_DIR.resolve()
+        if Path.home().resolve().is_relative_to(root) or root.is_relative_to(state):
+            return None
+        state_path = state.relative_to(root).as_posix() if state.is_relative_to(root) else None
+        private_roots = workspace_search_private_roots(root)
+        identity = root.stat()
+        pending = [""]
+        files: dict[str, str | None] = {}
+        scanned = total = 0
+        while pending:
+            directory = pending.pop()
+            fd = open_workspace_directory_fd(root, directory)
+            try:
+                with os.scandir(fd) as entries:
+                    for entry in entries:
+                        scanned += 1
+                        if scanned > CODE_DIFF_SNAPSHOT_MAX_PATHS or time.monotonic() >= deadline:
+                            return None
+                        name = entry.name
+                        if name.startswith(".") or name in WORKSPACE_SEARCH_IGNORED_DIRECTORIES:
+                            continue
+                        path = f"{directory}/{name}" if directory else name
+                        if path == state_path or path.casefold() in private_roots or any(char in path for char in "\r\n\\"):
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(path)
+                        elif Path(name).suffix.lower() in _OBSERVED_TEXT_SUFFIXES:
+                            files[path] = None
+                            if not entry.is_file(follow_symlinks=False):
+                                continue
+                            with os.fdopen(os.open(name, workspace_open_flags(), dir_fd=fd), "rb") as stream:
+                                info = os.fstat(stream.fileno())
+                                if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+                                    continue
+                                data = stream.read(limit + 1)
+                            if len(data) > limit or data.count(b"\n") > 4096 or b"\0" in data:
+                                continue
+                            try:
+                                files[path] = data.decode("utf-8")
+                            except UnicodeDecodeError:
+                                continue
+                            total += len(data)
+                            if total > 16 * 1024 * 1024:
+                                return None
+            finally:
+                os.close(fd)
+        return {"workspace_root": (str(root), identity.st_dev, identity.st_ino), "workspace_files": files}
+    except (OSError, RuntimeError, HTTPException):
+        return None
+
+
+def _write_observed_text_changes(
+    session_id: str, run_id: str, cwd: str, baseline: dict[str, Any],
+) -> list[dict[str, Any]]:
+    deadline = time.monotonic() + CODE_DIFF_SNAPSHOT_TIMEOUT_SECONDS
+    current = _snapshot_workspace_text(cwd, deadline)
+    if not current or current["workspace_root"] != baseline["workspace_root"]:
+        return []
+    before_files = baseline["workspace_files"]
+    after_files = current["workspace_files"]
+    comparisons = {}
+    summaries = []
+    total_bytes = 0
+    for path in sorted(before_files.keys() | after_files.keys()):
+        if time.monotonic() >= deadline:
+            return []
+        before = before_files.get(path, "")
+        after = after_files.get(path, "")
+        if before is None or after is None or (before == after and (path in before_files) == (path in after_files)):
+            continue
+        additions = deletions = 0
+        for tag, old_start, old_end, new_start, new_end in difflib.SequenceMatcher(
+            None, before.splitlines(keepends=True), after.splitlines(keepends=True),
+        ).get_opcodes():
+            if tag != "equal":
+                additions += new_end - new_start
+                deletions += old_end - old_start
+        comparison = {"before": before, "after": after}
+        total_bytes += len(json.dumps({path: comparison}).encode("utf-8"))
+        if total_bytes > CODE_DIFF_PATCH_MAX_BYTES:
+            return []
+        comparisons[path] = comparison
+        summaries.append({"path": path, "additions": additions, "deletions": deletions, "snapshot": True})
+    if not summaries:
+        return []
+    directory = code_diffs_dir(session_id)
+    temporary = directory / f".{uuid.uuid4().hex}.observed.json"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        with _open_private_exclusive(temporary, "w") as output:
+            json.dump(comparisons, output)
+        temporary.replace(directory / f"{safe_name(run_id)}.observed.json")
+        return summaries
+    except OSError:
+        return []
+    finally:
+        with suppress(OSError):
+            temporary.unlink()
+
+
 def _capture_codex_workspace_baseline(
     session_id: str, run_id: str, cwd: str,
 ) -> dict[str, Any] | None:
-    """Support project containers with separate Git repositories as children."""
+    """Capture text for review and keep existing Git attribution when available."""
     deadline = time.monotonic() + CODE_DIFF_SNAPSHOT_TIMEOUT_SECONDS
+    snapshot = _snapshot_workspace_text(cwd, min(deadline, time.monotonic() + 2))
     if baseline := _capture_git_tree(session_id, run_id, cwd, deadline=deadline):
-        return baseline
+        return {**baseline, **(snapshot or {})}
     try:
         root = Path(cwd).resolve()
         candidates = []
@@ -5981,7 +6096,7 @@ def _capture_codex_workspace_baseline(
             trees.append(tree)
         elif tree:
             discard_git_baseline(session_id, tree)
-    return {"workspace_trees": trees} if trees else None
+    return {"workspace_trees": trees, **(snapshot or {})} if trees else snapshot
 
 
 def _observe_workspace_changes(
@@ -6090,6 +6205,21 @@ async def publish_turn_code_diff(
         return
 
     async def finish_publication() -> None:
+        if "workspace_files" in baseline and (
+            "workspace_trees" in baseline or not baseline.get("tree")
+            or (baseline.get("ran_shell_command") and not changed_paths)
+        ):
+            if baseline.get("ran_shell_command") or changed_paths:
+                files = await asyncio.to_thread(_write_observed_text_changes, session_id, run_id, cwd, baseline)
+                if files:
+                    discard_git_baseline(session_id, baseline)
+                    await append_event(session_id, "workspace_changes_observed", {
+                        "run_id": run_id, "backend": backend, "diff_files": files,
+                    })
+                    return
+            if "workspace_trees" not in baseline and not baseline.get("tree"):
+                discard_git_baseline(session_id, baseline)
+                return
         if "workspace_trees" in baseline or (
             baseline.get("ran_shell_command") and not changed_paths
         ):
@@ -52358,6 +52488,7 @@ def clone_fork_code_diffs(
     parent_id: str,
     child_id: str,
     run_ids: Iterable[str],
+    observed_run_ids: Iterable[str] = (),
 ) -> list[str]:
     """Copy every visible parent diff into the child's ownership root."""
 
@@ -52367,21 +52498,15 @@ def clone_fork_code_diffs(
     copied: list[str] = []
     temporary: list[Path] = []
     try:
-        for run_id in dict.fromkeys(str(value or "") for value in run_ids):
+        code_runs = dict.fromkeys(str(value or "") for value in run_ids)
+        observed_runs = dict.fromkeys(str(value or "") for value in observed_run_ids)
+        for run_id in dict.fromkeys([*code_runs, *observed_runs]):
             if not re.fullmatch(r"[A-Za-z0-9._-]+", run_id):
                 raise RuntimeError("fork history contains an invalid code-diff run id")
-            source_patch = source_root / f"{run_id}.patch"
-            try:
-                patch_metadata = source_patch.lstat()
-            except OSError as exc:
-                raise RuntimeError(
-                    f"fork history code diff is unavailable: {run_id}"
-                ) from exc
-            if not stat.S_ISREG(patch_metadata.st_mode):
-                raise RuntimeError(
-                    f"fork history code diff is not a regular file: {run_id}"
-                )
-            for suffix, required in (("patch", True), ("json", False)):
+            suffixes = [("patch", True), ("json", False)] if run_id in code_runs else []
+            if run_id in observed_runs:
+                suffixes.append(("observed.json", True))
+            for suffix, required in suffixes:
                 source = source_root / f"{run_id}.{suffix}"
                 if not source.exists():
                     if required:
@@ -52416,12 +52541,14 @@ async def clone_fork_code_diffs_async(
     parent_id: str,
     child_id: str,
     run_ids: Iterable[str],
+    observed_run_ids: Iterable[str] = (),
 ) -> list[str]:
     clone_task = asyncio.create_task(asyncio.to_thread(
         clone_fork_code_diffs,
         parent_id,
         child_id,
         list(run_ids),
+        list(observed_run_ids),
     ))
     try:
         return await asyncio.shield(clone_task)
@@ -52691,11 +52818,18 @@ async def copy_fork_history(
         for event in eligible_events
         if event.get("type") == "code_diff"
     ]
+    observed_run_ids = [
+        str(event.get("run_id") or "")
+        for event in eligible_events
+        if event.get("type") == "workspace_changes_observed"
+        and any(file.get("snapshot") for file in event.get("diff_files") or [])
+    ]
     try:
         cloned_code_diffs = await clone_fork_code_diffs_async(
             parent_id,
             child_id,
             code_diff_run_ids,
+            observed_run_ids,
         )
     except BaseException:
         cleanup_task = asyncio.create_task(asyncio.to_thread(
@@ -101490,6 +101624,10 @@ async def session_terminal(
                         with suppress(TypeError, ValueError):
                             next_cols, next_rows = terminal_dimensions(control.get("columns"), control.get("rows"))
                             set_pty_dimensions(master_fd, next_cols, next_rows)
+                            # The attachment inherits the slave fd in a new session
+                            # without a controlling tty. The kernel will not deliver
+                            # SIGWINCH to it when the master changes size.
+                            process.send_signal(signal.SIGWINCH)
                             await asyncio.to_thread(resize_terminal_window, session_id, next_cols, next_rows)
                     elif control.get("type") == "scroll":
                         with suppress(TypeError, ValueError):
@@ -101730,6 +101868,23 @@ async def get_turn_code_diff(session_id: str, run_id: str) -> FileResponse:
         filename=f"{run_id}.patch",
         content_disposition_type="inline",
     )
+
+
+@app.get("/api/sessions/{session_id}/diffs/{run_id}/observed-file")
+def get_observed_turn_file(
+    session_id: str, run_id: str, path: str = Query(max_length=MAX_WORKSPACE_PATH_CHARS),
+) -> dict[str, str]:
+    if session_id not in STORE.sessions or not re.fullmatch(r"[A-Za-z0-9._-]+", run_id):
+        raise HTTPException(status_code=404, detail="observed change not found")
+    snapshot = code_diffs_dir(session_id) / f"{run_id}.observed.json"
+    try:
+        with snapshot.open(encoding="utf-8") as stream:
+            comparison = json.load(stream).get(normalize_workspace_path(path))
+    except (OSError, ValueError):
+        comparison = None
+    if comparison is None:
+        raise HTTPException(status_code=404, detail="observed change not found")
+    return comparison
 
 
 @app.get("/api/sessions/{session_id}/workspace")

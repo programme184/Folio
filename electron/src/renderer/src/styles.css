@@ -1005,6 +1005,8 @@ html[data-platform="darwin"] .chat-header.empty { height: 52px; padding: 18px 12
 .inline-code { padding: 1px 5px; color: #e7e7e5; background: #303030; border-radius: 4px; font: 12.5px "SFMono-Regular", Menlo, monospace; }
 .inline-code-link { border: 1px solid #3b4f64; cursor: pointer; text-align: left; }
 .inline-code-link:hover { color: #f4f9ff; background: #30445a; border-color: #4e78a1; }
+.mermaid-diagram { margin: 12px 0; max-width: 100%; overflow: auto; color: var(--text); }
+.mermaid-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 .code-block { margin: 10px 0 13px; overflow: hidden; background: #111; border: 1px solid #2d2d2d; border-radius: 7px; }
 .code-toolbar { height: 29px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 11px; color: #8b8b88; background: #1c1c1c; border-bottom: 1px solid #303030; font: 10px "SFMono-Regular", Menlo, monospace; }
 .code-toolbar button { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--muted); background: transparent; border-radius: 5px; }

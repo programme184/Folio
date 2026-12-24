@@ -438,16 +438,17 @@ class AgentView {
         if (message?.kind === 'openExternal' && typeof message.url === 'string' && /^(https?:|mailto:)/i.test(message.url)) await vscode.env.openExternal(vscode.Uri.parse(message.url))
         if (message?.kind === 'review.open') {
           if (message.sessionId !== this.session.id) return
-          const reviews = await this.bridge.request('review.preview', { runId: message.runId, path: message.path })
+          const reviews = await this.bridge.request('review.preview', { runId: message.runId, path: message.path, observed: message.observed })
           if (!reviews.length) throw new Error('No recorded diff is available for this file in the selected turn.')
           for (const review of reviews) {
             if (requestSessionId !== this.session.id) return
-            const before = vscode.Uri.parse(`folio-review:/${review.id}/before/${review.path}`)
-            const after = vscode.Uri.parse(`folio-review:/${review.id}/after/${review.path}`)
+            const before = vscode.Uri.from({ scheme: 'folio-review', path: `/${review.id}/before/${review.path}` })
+            const after = vscode.Uri.from({ scheme: 'folio-review', path: `/${review.id}/after/${review.path}` })
             reviewDocuments.set(before.toString(), review.before)
             reviewDocuments.set(after.toString(), review.after)
             reviewActions.set(review.id, { sessionId: requestSessionId, reviewable: review.reviewable })
-            await vscode.commands.executeCommand('vscode.diff', before, after, `${review.path} — Agent changes`, { preview: false, viewColumn: vscode.ViewColumn.One })
+            const title = message.observed ? 'Workspace changes' : 'Agent changes'
+            await vscode.commands.executeCommand('vscode.diff', before, after, `${review.path} — ${title}`, { preview: false, viewColumn: vscode.ViewColumn.One })
           }
           return
         }
@@ -627,7 +628,7 @@ async function activate(extensionContext) {
       const id = resource?.scheme === 'folio-review' ? resource.path.split('/')[1] : null
       const action = reviewActions.get(id)
       if (!action || action.sessionId !== agent.session.id) return
-      if (!action.reviewable) { vscode.window.showInformationMessage('New, deleted or renamed files require manual review.'); return }
+      if (!action.reviewable) { vscode.window.showInformationMessage('This comparison is read-only. Open the workspace file to edit it.'); return }
       try {
         await bridge.request('review.decide', { reviewId: id, accept })
         reviewActions.delete(id)

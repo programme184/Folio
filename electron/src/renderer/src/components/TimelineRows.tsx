@@ -599,7 +599,7 @@ function TraceDisclosure({
   const openReview = () => {
     const target: CodeReviewTarget = {
       sessionId,
-      runId: summary.canonicalDiff?.run_id,
+      runId: summary.canonicalDiff?.run_id ?? runId ?? undefined,
       source: summary.canonicalDiff ? null : legacyDiff?.diff ?? extractUnifiedDiff(displayEvents),
       files: diffFiles,
       additions,

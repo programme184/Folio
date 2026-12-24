@@ -2,7 +2,7 @@ import { normalizeProjectWorkspaces, PROJECT_WORKSPACES_PREFERENCE_KEY, projectD
 import { CodeIntelligenceConnections } from './code-intelligence-connections'
 import { codeIntelligenceLanguage } from '../shared/code-intelligence'
 import { workspacePathForAgentFile } from '../renderer/src/lib/workspace-file-links'
-import { extractStructuredToolDiff } from '../renderer/src/lib/timeline'
+import { extractStructuredToolDiff, extractUnifiedDiffSources } from '../renderer/src/lib/timeline'
 import { summarizeRunChanges } from '../renderer/src/lib/code-change-summary'
 import { composerRuntimeChoices } from '../shared/composer-runtime'
 import { app, clipboard, nativeImage } from 'electron'
@@ -331,13 +331,31 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
           const owner = currentSession.id
           const runId = stringArg(data.runId, 128)
           const events = [...knownEvents.values()].filter(event => event.session_id === owner && event.run_id === runId)
+          if (!events.length) throw new Error('This change is not in the selected chat.')
+          if (op === 'review.preview' && data.observed === true) {
+            const path = pathArg(data.path)
+            if (!events.some(event => event.type === 'workspace_changes_observed'
+              && event.diff_files?.some(file => file.path === path && file.snapshot))) {
+              throw new Error('This snapshot is not in the selected turn.')
+            }
+            const comparison = await service.observedTurnFile(owner, runId, path)
+            if (currentSession.id !== owner || !valid()) throw new Error('The selected chat changed.')
+            return [{ id: randomUUID(), path, ...comparison, reviewable: false }]
+          }
           const canonical = events.some(event => event.type === 'code_diff')
           const structured = extractStructuredToolDiff(events)
-          if (!canonical && (op !== 'review.preview' || !structured)) throw new Error('This change is not in the selected chat.')
+          if (!canonical && op !== 'review.preview') throw new Error('No recorded diff is available for this turn.')
           const diff = canonical ? await service.codeDiff(owner, runId) : structured
+          const legacy = !canonical && !structured
+          const selectedPath = op === 'review.preview' && typeof data.path === 'string' ? data.path : undefined
+          const patches = legacy ? extractUnifiedDiffSources(events).flatMap(source => {
+            try { return ideReviewPatches(source, selectedPath, currentSession.cwd) }
+            catch { return [] }
+          }) : ideReviewPatches(diff, selectedPath, currentSession.cwd)
           const result = []
-          for (const patch of ideReviewPatches(diff, op === 'review.preview' && typeof data.path === 'string' ? data.path : undefined, currentSession.cwd)) {
+          for (const patch of patches) {
             if (op === 'review.preview') {
+              if (!patch.hunks.length) continue
               const rawPath = (patch.newFileName === '/dev/null' ? patch.oldFileName : patch.newFileName)?.replace(/^[ab]\//, '')
               if (!rawPath) continue
               const path = /^(\/|[A-Za-z]:[\\/])/.test(rawPath) ? workspacePathForAgentFile({ source_path: rawPath }, currentSession.cwd) : rawPath
@@ -350,12 +368,12 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
                 before = ''; after = applyPatch('', patch)
               } else {
                 const file = await service.workspaceFile(owner, pathArg(path))
-                revision = file.revision
+                if (!legacy) revision = file.revision
                 after = file.content
                 before = applyPatch(after, reversePatch(patch), { fuzzFactor: 0, autoConvertLineEndings: false })
               }
               if (before === false || after === false) throw new Error('The file changed after this recorded diff. Its original comparison is unavailable.')
-              if (currentSession.id !== owner) throw new Error('The selected chat changed.')
+              if (currentSession.id !== owner || !valid()) throw new Error('The selected chat changed.')
               const id = randomUUID()
               if (revision) reviews.set(id, { owner, path, before, after, revision })
               result.push({ id, path, before, after, reviewable: Boolean(revision) })

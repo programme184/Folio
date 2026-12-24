@@ -510,7 +510,7 @@ class TerminalLifecycleTests(unittest.IsolatedAsyncioTestCase):
             os.close(read_fd)
             os.close(write_fd)
 
-    async def test_malformed_resize_is_ignored_without_terminal_error(self) -> None:
+    async def test_terminal_resize_ignores_bad_geometry_and_notifies_attachment(self) -> None:
         class Socket:
             def __init__(self) -> None:
                 self.headers: dict[str, str] = {}
@@ -521,6 +521,7 @@ class TerminalLifecycleTests(unittest.IsolatedAsyncioTestCase):
                     {"type": "websocket.receive", "text": '"resize"'},
                     {"type": "websocket.receive", "text": "42"},
                     {"type": "websocket.receive", "text": '{"type":"resize","columns":"bad","rows":20}'},
+                    {"type": "websocket.receive", "text": '{"type":"resize","columns":92,"rows":28}'},
                     {"type": "websocket.disconnect"},
                 ]
                 self.sent: list[dict] = []
@@ -542,8 +543,9 @@ class TerminalLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         socket = Socket()
         attachments = MagicMock()
+        process = MagicMock()
         attachments.reserve = AsyncMock(return_value=True)
-        attachments.spawn = AsyncMock(return_value=(MagicMock(), 99, "zd_chat"))
+        attachments.spawn = AsyncMock(return_value=(process, 99, "zd_chat"))
         attachments.release = AsyncMock()
 
         async def never_read(_fd: int) -> bytes:
@@ -580,8 +582,9 @@ class TerminalLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(socket.sent[0]["type"], "ready")
         self.assertFalse(any(item.get("type") == "error" for item in socket.sent))
-        set_dimensions.assert_not_called()
-        resize.assert_not_called()
+        set_dimensions.assert_called_once_with(99, 92, 28)
+        process.send_signal.assert_called_once_with(agent_server.signal.SIGWINCH)
+        resize.assert_called_once_with("chat", 92, 28)
         attachments.release.assert_awaited_once()
 
 

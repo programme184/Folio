@@ -7,6 +7,7 @@ import type { CodeReviewTarget } from '../lib/timeline'
 import { loadRunChangeDetails, type RunChangeDetails } from '../lib/run-change-details'
 import { useAppStore } from '../store/app-store'
 import type { Event } from '@shared/types'
+import { requestOpenWorkspacePath } from '../lib/workspace-file-links'
 
 const runDetails = new Map<string, Promise<RunChangeDetails>>()
 
@@ -37,10 +38,11 @@ export function RunChangesFooter({ sessionId, runId, anchor, revision, cwd, even
     {Boolean(target.files?.length) && <CodeChangesList target={target} />}
     {target.workspaceFiles.length > 0 && <section className="code-changes-footer" aria-live="polite">
       <strong>{zh ? '本轮检测到的工作区变化' : 'Workspace changes observed during this turn'}</strong>
-      <small style={{ display: 'block' }}>{zh ? '来自轮次前后的 Git 工作区对比，可能包含同时发生的其他编辑。' : 'From Git worktree snapshots. May include concurrent edits.'}</small>
-      <ul>{target.workspaceFiles.map(file => <li key={file.path}>
-        <span>{file.path}</span>{!file.binary && <> <b>+{file.additions ?? 0}</b> <i>-{file.deletions ?? 0}</i></>}
-      </li>)}</ul>
+      <small style={{ display: 'block' }}>{zh ? '来自轮次前后的工作区对比，可能包含同时发生的其他编辑。' : 'From before and after workspace snapshots. May include concurrent edits.'}</small>
+      {target.workspaceFiles.map(file => <button type="button" key={file.path} title={file.path}
+        onClick={() => requestOpenWorkspacePath(sessionId, file.path, file.snapshot ? { observedRunId: runId } : {})}>
+        <FileText size={14} /><span>{file.path}</span>{!file.binary && <> <b>+{file.additions ?? 0}</b> <i>-{file.deletions ?? 0}</i></>}
+      </button>)}
     </section>}
   </>
   const shellCommands = target?.shellCommands ?? 0

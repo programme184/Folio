@@ -1374,6 +1374,11 @@ export class AgentServerClient {
     return this.requestText(`/api/sessions/${encodeURIComponent(sessionId)}/diffs/${encodeURIComponent(runId)}`)
   }
 
+  observedTurnFile(sessionId: string, runId: string, path: string): Promise<{ before: string; after: string }> {
+    const url = `/api/sessions/${encodeURIComponent(sessionId)}/diffs/${encodeURIComponent(runId)}/observed-file?path=${encodeURIComponent(path)}`
+    return this.get(url, this.configuration)
+  }
+
   async findTimelineEvent(sessionId: string, eventId: string): Promise<TimelineSearchResult | null> {
     const configuration = this.configuration
     try {

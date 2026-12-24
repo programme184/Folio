@@ -2,6 +2,7 @@ import type { AgentFile } from '@shared/types'
 
 export interface OpenWorkspacePathDetail {
   sessionId: string
+  observedRunId?: string
   path: string
   line?: number
   column?: number
@@ -59,7 +60,7 @@ export function workspacePathForAgentFile(
 export function requestOpenWorkspacePath(
   sessionId: string,
   path: string,
-  location: Pick<WorkspaceCodeReference, 'line' | 'column'> = {}
+  location: Pick<OpenWorkspacePathDetail, 'line' | 'column' | 'observedRunId'> = {}
 ): void {
   window.dispatchEvent(new CustomEvent<OpenWorkspacePathDetail>(
     'agentsdock:open-workspace-path',

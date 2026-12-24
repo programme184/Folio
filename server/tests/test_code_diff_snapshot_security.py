@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import shutil
 import stat
@@ -52,6 +53,39 @@ class CodeDiffStateMixin:
             for path in objects.glob("[0-9a-f][0-9a-f]/*")
             if path.is_file()
         }
+
+
+class ObservedTextSnapshotTests(CodeDiffStateMixin, unittest.IsolatedAsyncioTestCase):
+    async def test_plain_workspace_shell_changes_retain_both_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workspace = root / "project"
+            workspace.mkdir()
+            (workspace / "edited.py").write_text("before")
+            (workspace / "deleted.py").write_text("delete me\n")
+            (workspace / "unchanged.py").write_text("pre-existing\n")
+            (workspace / ".env").write_text("excluded\n")
+            (workspace / "link.py").symlink_to(workspace / ".env")
+            with self.isolated_state(root), patch.object(agent_server, "append_event") as append:
+                append.side_effect = self.record_event
+                baseline = agent_server._capture_codex_workspace_baseline("chat", "turn", str(workspace))
+                self.assertIsNotNone(baseline)
+                baseline["ran_shell_command"] = True
+                (workspace / "edited.py").write_text("after")
+                (workspace / "deleted.py").unlink()
+                (workspace / "new.py").write_text("new\n")
+                (workspace / ".env").write_text("still excluded\n")
+                await agent_server.publish_turn_code_diff("chat", "turn", "codex", str(workspace), baseline, set())
+                event = append.call_args.args
+                self.assertEqual(event[1], "workspace_changes_observed")
+                self.assertEqual({file["path"] for file in event[2]["diff_files"]}, {"edited.py", "deleted.py", "new.py"})
+                (workspace / "edited.py").write_text("later edit")
+                saved = json.loads((agent_server.code_diffs_dir("chat") / "turn.observed.json").read_text())
+                self.assertEqual(saved["edited.py"], {"before": "before", "after": "after"})
+                self.assertEqual(saved["deleted.py"], {"before": "delete me\n", "after": ""})
+
+    async def record_event(self, *_args):
+        return None
 
 
 @unittest.skipUnless(GIT, "git is required")

@@ -168,6 +168,10 @@ export function Chat() {
     const reviewDiff = event => { if (event.detail?.sessionId === current.current) vscode.postMessage({ kind: 'review.open', sessionId: current.current, runId: event.detail.runId, path: event.detail.path }) }
     const openFile = event => {
       if (event.detail?.sessionId !== current.current) return
+      if (event.detail.observedRunId) {
+        vscode.postMessage({ kind: 'review.open', sessionId: current.current, runId: event.detail.observedRunId, path: event.detail.path, observed: true })
+        return
+      }
       const reference = event.detail.file ? { ...event.detail, path: event.detail.file.source_path } : event.detail
       if (reference.path) vscode.postMessage({ kind: 'file.open', sessionId: current.current, reference: { path: reference.path, line: reference.line, column: reference.column } })
     }

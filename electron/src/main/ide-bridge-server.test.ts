@@ -27,6 +27,14 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     matchesProfileScope: () => true, observeIdeEvents: () => () => {},
     listSessions: async () => [session], ideChatCapabilities: () => ({ targetBackends: ['codex'] }),
     ideRendererContext: () => ({}),
+    openTimeline: async () => ({ session, files: [], events: [{
+      id: 'legacy-tool', session_id: session.id, run_id: 'legacy-run', type: 'tool_finished',
+      output: 'diff --git a/nested/replay.py b/nested/replay.py\n--- a/nested/replay.py\n+++ b/nested/replay.py\n@@ -1 +1 @@\n-old\n+new\n'
+    }, {
+      id: 'other-tool', session_id: session.id, run_id: 'legacy-run', type: 'tool_finished',
+      output: 'diff --git a/other.py b/other.py\n--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n-old\n+new\n'
+    }] }),
+    workspaceFile: vi.fn(async () => ({ content: 'new\n', revision: 'current-revision' })),
     absoluteWorkspaceEntries: vi.fn(async (_owner, path) => ({
       entries: path === '/project' ? [] : [{ kind: 'file', name: 'clip.MP4' }, { kind: 'directory', name: 'report assets' }],
       has_more: false
@@ -58,6 +66,12 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
   })
   try {
     expect((await request('hello', {}, bridge.secret)).ok).toBe(true)
+    expect((await request('timeline')).ok).toBe(true)
+    const legacy = await request('review.preview', { runId: 'legacy-run', path: 'nested/replay.py' })
+    expect(legacy.result).toMatchObject([{ path: 'nested/replay.py', before: 'old\n', after: 'new\n', reviewable: false }])
+    expect(service.workspaceFile).toHaveBeenCalledExactlyOnceWith(session.id, 'nested/replay.py')
+    expect((await request('review.decide', { reviewId: legacy.result[0].id, accept: false })).ok).toBe(false)
+    expect((await request('review.preview', { runId: 'unknown-run', path: 'nested/replay.py' })).ok).toBe(false)
     expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
     expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
     expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)

@@ -231,6 +231,14 @@ separators are normalized before the authenticated workspace request. Paths
 outside the opened project remain unavailable. The renderer reuses Folio's workspace link
 parser rather than handing file paths to the external browser.
 
+Observed changes in the Codex turn footer can open a read-only comparison
+from saved workspace text snapshots. The before and after versions are scoped
+to the chat and turn and remain available after later edits. Snapshot capture
+works in ordinary folders and does not require a Git repository. The scan is
+bounded and covers common text files in the chat's working directory. Observed
+changes can include concurrent edits. Older records that contain only paths
+and totals open the current workspace file if it still exists.
+
 The IDE host also mounts Folio's top-level AnswerFollowUp component. Selecting
 assistant Markdown shows the same Copy/Follow up toolbar; Follow up uses the
 scoped mounted-composer append channel, retaining existing and uncommitted draft

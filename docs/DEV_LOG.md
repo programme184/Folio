@@ -1,5 +1,50 @@
 # Public development log
 
+## Redraw the IDE terminal after moving the panel
+
+AgentsServer notifies the attached tmux client when the IDE changes the
+terminal's PTY size. Moving or resizing the panel redraws the pane at the
+new dimensions while preserving the shell and its history.
+
+Reproduced the stale attachment size in Linux Folio IDE connected to an
+isolated AgentsServer. Moved the panel right and back to the bottom, then
+expanded it and ran a command that printed 80 lines. The attachment and
+pane matched the IDE at each size, new output filled the expanded panel,
+and the original shell and history remained available. Server terminal
+tests and Python compilation passed. This fix requires an AgentsServer update.
+
+## Review observed Codex workspace changes without Git
+
+File rows in the observed changes footer are clickable. New Codex text
+snapshots open a read-only historical comparison in Folio IDE. Older reports
+that contain only path and line count data open the current file if it exists.
+Text snapshots are bounded and can include edits made concurrently.
+
+Verified on `50618e0a` with local changes in an isolated Linux Folio IDE
+and authenticated AgentsServer. Used the real Codex CLI with a synthetic
+loopback model to edit, delete, and add files in a plain folder and in a
+workspace containing child Git repositories. Clicked all three results and
+verified that a later workspace edit did not alter the historical comparison.
+Also opened an older path-only record. Focused server and desktop tests,
+TypeScript checking, and production compilation passed. Repeated the plain
+folder check with the packaged Linux build, then installed and relaunched the
+desktop locally. Historical snapshot previews require the matching AgentsServer.
+
+## Open tool diffs from IDE Changes
+
+Folio IDE opens file diffs recovered from recorded tool output in the chat's
+Changes list. The preview uses the selected chat's history and opens in the
+Code OSS diff editor. Comparisons recovered from legacy output are read-only.
+
+Reproduced the selected-chat error in the installed Linux package. Verified
+the fix on `50618e0a` with local changes and an isolated Linux Electron
+`1.0.12-beta.8` build connected to an authenticated AgentsServer. Clicked
+two files whose diffs came from separate tool outputs in a disposable chat.
+Both editors showed the expected before and after text. TypeScript checking,
+345 focused tests, and production compilation passed. Repeated the two-file
+check with the packaged build, then installed and relaunched Folio locally.
+The existing AgentsServer API is sufficient.
+
 ## Open a single chat file match in one click
 
 Folio IDE opens a single exact file match directly at the referenced line,
