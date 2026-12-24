@@ -33,7 +33,11 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     }, {
       id: 'other-tool', session_id: session.id, run_id: 'legacy-run', type: 'tool_finished',
       output: 'diff --git a/other.py b/other.py\n--- a/other.py\n+++ b/other.py\n@@ -1 +1 @@\n-old\n+new\n'
+    }, {
+      id: 'observed-workspace', session_id: session.id, run_id: 'observed-run', type: 'workspace_changes_observed',
+      diff_files: [{ path: 'nested/added.py', additions: 2, deletions: 0, snapshot: true }]
     }] }),
+    observedTurnFile: vi.fn(async () => ({ before: '', after: 'added\nsecond\n' })),
     workspaceFile: vi.fn(async () => ({ content: 'new\n', revision: 'current-revision' })),
     absoluteWorkspaceEntries: vi.fn(async (_owner, path) => ({
       entries: path === '/project' ? [] : [{ kind: 'file', name: 'clip.MP4' }, { kind: 'directory', name: 'report assets' }],
@@ -72,6 +76,10 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect(service.workspaceFile).toHaveBeenCalledExactlyOnceWith(session.id, 'nested/replay.py')
     expect((await request('review.decide', { reviewId: legacy.result[0].id, accept: false })).ok).toBe(false)
     expect((await request('review.preview', { runId: 'unknown-run', path: 'nested/replay.py' })).ok).toBe(false)
+    const observed = await request('review.preview', { runId: 'observed-run', path: 'nested/added.py', observed: true })
+    expect(observed.result).toMatchObject([{ path: 'nested/added.py', before: '', after: 'added\nsecond\n', reviewable: false }])
+    expect(service.observedTurnFile).toHaveBeenCalledExactlyOnceWith(session.id, 'observed-run', 'nested/added.py')
+    expect((await request('review.preview', { runId: 'observed-run', path: 'nested/added.py' })).result).toEqual([])
     expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
     expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
     expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)

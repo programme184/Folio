@@ -40,6 +40,12 @@ def language_command(root: Path, language: str, environment: dict[str, str]) -> 
         candidate = root / relative
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return (str(candidate), "--stdio")
+    # Managed AgentsServer releases keep their Python tools in the runtime
+    # venv, which is intentionally not added to the long-lived service PATH.
+    if language == "python":
+        candidate = Path(__file__).resolve().parent / ".venv/bin/pyright-langserver"
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return (str(candidate), "--stdio")
     # Resolve relative PATH components against the selected workspace, never
     # against the server process's unrelated working directory.
     search_path = os.pathsep.join(

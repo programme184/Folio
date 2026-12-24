@@ -1,5 +1,24 @@
 # Public development log
 
+## Restore diffs for observed workspace changes
+
+Folio IDE now opens the recorded before and after contents when reviewing
+observed changes from Git child repositories. The server stores bounded UTF-8
+snapshots alongside the existing file counts, so additions and deletions are
+visible in the diff editor. Binary, oversized, and older metadata-only records
+remain without a historical text comparison.
+
+## Install Pyright with AgentsServer
+
+AgentsServer now includes Pyright and its Node runtime in the managed Python
+dependencies. Folio IDE can start Python definition navigation on a newly
+installed or updated server without a separate Pyright install. TypeScript
+language-server availability remains project or host configured. Verified an
+isolated Pyright dependency install and LSP initialization, plus 17 workspace
+intelligence tests (2 skipped), the installer dependency contract test,
+lockfile validation, and installer shell syntax. Existing installed servers
+need a later server update to use the bundled dependency.
+
 ## Redraw the IDE terminal after moving the panel
 
 AgentsServer notifies the attached tmux client when the IDE changes the

@@ -3731,6 +3731,9 @@ sync_release_dependencies() (
 validate_staged_release_runtime() (
   scrub_staged_process_environment
   "$STAGE_DIR/.venv/bin/python" -c 'import websockets' >/dev/null
+  # Prime the package's bundled Node/Pyright runtime while the release is still
+  # staged, so the first IDE language-server request does not need npm access.
+  "$STAGE_DIR/.venv/bin/pyright" --version >/dev/null
   "$STAGE_DIR/.venv/bin/python" -c 'from importlib.metadata import version; import claude_agent_sdk; sdk_version = version("claude-agent-sdk"); raise SystemExit(0 if sdk_version == "0.2.130" else f"expected claude-agent-sdk 0.2.130, got {sdk_version}")'
   "$STAGE_DIR/.venv/bin/python" -c 'import croniter, dateutil; from zoneinfo import ZoneInfo; ZoneInfo("America/Los_Angeles")' >/dev/null
   "$STAGE_DIR/.venv/bin/python" -m py_compile \

@@ -9,6 +9,7 @@ dependencies = [
   "fastapi>=0.115,<1",
   "httpx>=0.28.1,<1",
   "pydantic>=2.10,<3",
+  "pyright[nodejs]==1.1.414",
   "python-dateutil>=2.9,<3",
   "python-multipart>=0.0.20,<1",
   "tzdata>=2025.2",

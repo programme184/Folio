@@ -149,6 +149,14 @@ class DiscoveryAndAuthorizationTests(unittest.TestCase):
         self.assertIn("install_hint", result["languages"][1])
         self.assertEqual(intelligence.language_command(self.root, "python", {"PATH": "/bin"}), (str(project), "--stdio"))
 
+    def test_managed_server_venv_pyright_is_discovered_without_service_path(self):
+        server_root = self.root / "server-release"
+        server_root.mkdir()
+        executable(server_root / ".venv/bin/pyright-langserver")
+        with patch.object(intelligence, "__file__", str(server_root / "workspace_intelligence.py")):
+            command = intelligence.language_command(self.root, "python", {"PATH": "/usr/bin:/bin"})
+        self.assertEqual(command, (str(server_root / ".venv/bin/pyright-langserver"), "--stdio"))
+
     def test_root_changed_during_discovery_is_rejected(self):
         alternative = self.root.parent
         with patch.object(self.runtime, "workspace_root", side_effect=[({}, self.root), ({}, alternative)]):

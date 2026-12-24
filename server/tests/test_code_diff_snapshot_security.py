@@ -118,10 +118,23 @@ class CodeDiffSnapshotTests(CodeDiffStateMixin, unittest.TestCase):
                 result = agent_server._observe_workspace_changes(
                     "chat", "shell", str(workspace), baseline,
                 )
-                self.assertEqual({item["path"] for item in result}, {
-                    "first-repo/entry.py", "second-repo/entry.py", "second-repo/moved.py",
+                self.assertEqual(
+                    {item["path"] for item in result},
+                    {"first-repo/entry.py", "second-repo/entry.py", "second-repo/moved.py"},
+                )
+                self.assertTrue(all(item["snapshot"] for item in result))
+                saved = json.loads(
+                    (agent_server.code_diffs_dir("chat") / "shell.observed.json").read_text()
+                )
+                self.assertEqual(saved["first-repo/entry.py"], {
+                    "before": "original\n", "after": "rewritten\n",
                 })
-                self.assertEqual(list(agent_server.code_diffs_dir("chat").iterdir()), [])
+                self.assertEqual(saved["second-repo/entry.py"], {
+                    "before": "original\n", "after": "",
+                })
+                self.assertEqual(saved["second-repo/moved.py"], {
+                    "before": "", "after": "new\n",
+                })
 
     def test_attributed_paths_canonicalize_parent_aliases_without_following_leaf(
         self,

@@ -1682,6 +1682,8 @@ CODE_DIFF_SNAPSHOT_MAX_FILE_BYTES = max(
         )
     ),
 )
+CODE_DIFF_OBSERVED_TEXT_MAX_FILES = 128
+CODE_DIFF_OBSERVED_TEXT_MAX_FILE_BYTES = 256 * 1024
 CODE_DIFF_DISCOVERY_MAX_BYTES = max(
     1024,
     int(
@@ -6051,19 +6053,50 @@ def _write_observed_text_changes(
         summaries.append({"path": path, "additions": additions, "deletions": deletions, "snapshot": True})
     if not summaries:
         return []
+    if not _save_observed_comparisons(session_id, run_id, comparisons):
+        return []
+    return summaries
+
+
+def _save_observed_comparisons(
+    session_id: str, run_id: str, comparisons: dict[str, dict[str, str]],
+) -> bool:
+    total_bytes = len(json.dumps(comparisons, ensure_ascii=False).encode("utf-8"))
+    if not comparisons or total_bytes > CODE_DIFF_PATCH_MAX_BYTES:
+        return False
     directory = code_diffs_dir(session_id)
     temporary = directory / f".{uuid.uuid4().hex}.observed.json"
     try:
         directory.mkdir(parents=True, exist_ok=True)
         with _open_private_exclusive(temporary, "w") as output:
-            json.dump(comparisons, output)
+            json.dump(comparisons, output, ensure_ascii=False)
         temporary.replace(directory / f"{safe_name(run_id)}.observed.json")
-        return summaries
+        return True
     except OSError:
-        return []
+        return False
     finally:
         with suppress(OSError):
             temporary.unlink()
+
+
+def _read_git_tree_text(
+    repo_root: str, tree: str, path: str, *, env: dict[str, str], deadline: float,
+) -> str | None:
+    """Read a bounded UTF-8 blob from a captured tree without following worktree links."""
+    status, payload, exceeded, timed_out = _git_stream_stdout(
+        repo_root, ["show", f"{tree}:{path}"], env=env,
+        max_bytes=CODE_DIFF_OBSERVED_TEXT_MAX_FILE_BYTES, deadline=deadline,
+    )
+    if timed_out or exceeded:
+        return None
+    if status != 0:
+        return ""
+    if b"\0" in payload or payload.count(b"\n") > 4096:
+        return None
+    try:
+        return payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
 def _capture_codex_workspace_baseline(
@@ -6105,6 +6138,9 @@ def _observe_workspace_changes(
     """Return metadata only. Worktree differences cannot identify the editor."""
     deadline = time.monotonic() + CODE_DIFF_SNAPSHOT_TIMEOUT_SECONDS
     files = []
+    comparisons: dict[str, dict[str, str]] = {}
+    comparison_bytes = 0
+    content_attempts = 0
     try:
         workspace = Path(cwd).resolve()
         for tree in baseline.get("workspace_trees", [baseline]):
@@ -6126,9 +6162,37 @@ def _observe_workspace_changes(
             if status != 0 or exceeded or timed_out:
                 continue
             for file in _parse_git_numstat(payload):
+                relative_path = file["path"]
+                if (not relative_path or Path(relative_path).is_absolute()
+                        or ".." in Path(relative_path).parts
+                        or any(char in relative_path for char in "\r\n\\")):
+                    continue
                 path = Path(repo) / file["path"]
                 if path.is_relative_to(workspace) and len(files) < CODE_DIFF_SNAPSHOT_MAX_PATHS:
-                    files.append({**file, "path": path.relative_to(workspace).as_posix()})
+                    summary = {**file, "path": path.relative_to(workspace).as_posix()}
+                    before = after = None
+                    if content_attempts < CODE_DIFF_OBSERVED_TEXT_MAX_FILES:
+                        content_attempts += 1
+                        before = _read_git_tree_text(
+                            repo, tree["tree"], relative_path, env=env, deadline=deadline,
+                        )
+                        after = _read_git_tree_text(
+                            repo, current["tree"], relative_path, env=env, deadline=deadline,
+                        )
+                    if before is not None and after is not None:
+                        comparison = {"before": before, "after": after}
+                        encoded_size = len(json.dumps({summary["path"]: comparison}, ensure_ascii=False).encode("utf-8"))
+                        if comparison_bytes + encoded_size <= CODE_DIFF_PATCH_MAX_BYTES:
+                            comparisons[summary["path"]] = comparison
+                            comparison_bytes += encoded_size
+                            summary["snapshot"] = True
+                    files.append(summary)
+        if comparisons:
+            # Keep snapshots best-effort. If persistence exceeds the overall
+            # bound, rows remain metadata-only and retain their recorded counts.
+            if not _save_observed_comparisons(session_id, run_id, comparisons):
+                for summary in files:
+                    summary.pop("snapshot", None)
         return files
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         logger.info("workspace change observation failed session=%s run=%s error=%s", session_id, run_id, exc)

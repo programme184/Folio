@@ -135,6 +135,7 @@ class InstallerContractTests(unittest.TestCase):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         dependencies = project["project"]["dependencies"]
         self.assertIn("claude-agent-sdk==0.2.130", dependencies)
+        self.assertIn("pyright[nodejs]==1.1.414", dependencies)
         self.assertEqual(
             project["tool"]["uv"]["no-binary-package"],
             ["claude-agent-sdk"],
@@ -145,6 +146,7 @@ class InstallerContractTests(unittest.TestCase):
         self.assertTrue(any(item.startswith("python-dateutil") for item in dependencies))
         self.assertTrue(any(item.startswith("tzdata") for item in dependencies))
         self.assertIn("-c 'import websockets'", INSTALLER.read_text())
+        self.assertIn('"$STAGE_DIR/.venv/bin/pyright" --version >/dev/null', INSTALLER.read_text())
         self.assertIn("import claude_agent_sdk", INSTALLER.read_text())
         self.assertIn("import croniter, dateutil", INSTALLER.read_text())
         self.assert_smoke_check_imports(

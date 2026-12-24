@@ -266,7 +266,9 @@ AgentsServer workspace-intelligence WebSocket. Language processes are scoped to
 the opened project and released when the IDE connection closes. Navigation uses
 the current unsaved document text; unrelated unsaved buffers are not synchronized.
 Targets outside the project (including external dependency files) are omitted.
-Pyright or typescript-language-server must already be installed on the connected
+Pyright is installed with the AgentsServer runtime, so remote Python definition
+navigation is available without a separate server setup step.
+typescript-language-server must be installed in the project or on the connected
 server. Missing executables surface the server's setup hint. Standalone
 local-folder IDE windows use their own installed language extensions.
 
