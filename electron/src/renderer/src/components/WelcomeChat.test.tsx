@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentsDockAPI } from '@shared/ipc'
 import { WelcomeChat } from './WelcomeChat'
 
-vi.mock('../assets/agentsdock-icon.png', () => ({ default: 'agentsdock-icon.png' }))
+vi.mock('../assets/folio-icon.png', () => ({ default: 'folio-icon.png' }))
 
 describe('WelcomeChat', () => {
   const openExternal = vi.fn()

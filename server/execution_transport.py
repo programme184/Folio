@@ -11,10 +11,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import fcntl
 import hmac
 import json
 import os
+if os.name != "nt":
+    import fcntl
 import re
 import secrets
 import socket

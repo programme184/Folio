@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import argparse
 from contextlib import ExitStack, contextmanager
-import fcntl
 import hashlib
 import json
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import re
 import shutil

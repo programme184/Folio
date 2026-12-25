@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import ast
 import json
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import re
 import shlex

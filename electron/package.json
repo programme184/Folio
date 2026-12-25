@@ -2,8 +2,8 @@
   "name": "agentsdock-electron",
   "productName": "AgentsDock",
   "desktopName": "agentsdock.desktop",
-  "version": "1.0.12-beta.9",
-  "releaseBuildNumber": "1279",
+  "version": "1.0.12-beta.10",
+  "releaseBuildNumber": "1280",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "pnpm@11.9.0",
@@ -26,7 +26,7 @@
   "build": {
     "appId": "com.zhengyiluo.AgentsDock",
     "productName": "AgentsDock",
-    "buildVersion": "1279",
+    "buildVersion": "1280",
     "asar": true,
     "directories": {
       "output": "dist"
@@ -134,7 +134,16 @@
       ]
     },
     "win": {
-      "publish": [{ "provider": "github", "owner": "programme184", "repo": "Folio", "channel": "beta", "releaseType": "draft" }],
+      "extraResources": [{ "from": "build/folio-server", "to": "folio-server" }],
+      "publish": [
+        {
+          "provider": "github",
+          "owner": "programme184",
+          "repo": "Folio",
+          "channel": "beta",
+          "releaseType": "draft"
+        }
+      ],
       "icon": "build/AgentsDock.png",
       "artifactName": "${productName}-${version}-win-${arch}.${ext}",
       "target": [
@@ -173,6 +182,7 @@
     "diff": "8.0.2",
     "electron-updater": "^6.8.9",
     "pngjs": "7.0.0",
+    "ssh2": "^2.0.0",
     "utif": "3.1.0",
     "ws": "8.21.0"
   },
@@ -213,6 +223,7 @@
     "@types/qrcode": "1.5.6",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
+    "@types/ssh2": "^1.15.6",
     "@types/ws": "8.18.1",
     "@vitejs/plugin-react": "^5.2.0",
     "@xterm/addon-fit": "^0.11.0",

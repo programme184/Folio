@@ -12,7 +12,7 @@ $Output = if ($env:AGENTSDOCK_WINDOWS_OUTPUT) {
   Join-Path $Root 'dist\windows'
 }
 $ExpectedOutputRoot = [System.IO.Path]::GetFullPath((Join-Path $Root 'dist'))
-$IconSource = Join-Path $Root 'docs\assets\folio-icon.png'
+$IconSource = Join-Path $Root 'electron\src\renderer\src\assets\folio-icon.png'
 $IconOutput = Join-Path $Project 'build\AgentsDock.png'
 $Architecture = if ($env:AGENTSDOCK_WINDOWS_ARCH) { $env:AGENTSDOCK_WINDOWS_ARCH } else { 'x64' }
 $CoordinatedStage = $null
@@ -42,6 +42,7 @@ function Invoke-Checked {
 New-Item -ItemType Directory -Force -Path (Split-Path $IconOutput -Parent) | Out-Null
 Copy-Item -LiteralPath $IconSource -Destination $IconOutput -Force
 
+Invoke-Checked python (Join-Path $Root 'scripts\stage_windows_server.py')
 Push-Location $Project
 try {
   if ($env:AGENTSDOCK_COORDINATED_MANIFEST -or $env:AGENTSDOCK_COORDINATED_SIGNATURE) {
@@ -71,7 +72,7 @@ try {
     }
     New-Item -ItemType Directory -Force -Path $Output | Out-Null
 
-    & pnpm exec electron-builder --win nsis --x64 --publish never --config.productName=Folio --config.extraMetadata.productName=Folio --config.appId=io.github.programme184.Folio --config.nsis.shortcutName=Folio @CoordinatedConfigArguments "--config.directories.output=$Output"
+    & pnpm exec electron-builder --win nsis --x64 --publish never --config.npmRebuild=false --config.productName=Folio --config.extraMetadata.productName=Folio --config.appId=io.github.programme184.Folio --config.nsis.shortcutName=Folio @CoordinatedConfigArguments "--config.directories.output=$Output"
     $BuilderExitCode = $LASTEXITCODE
     if ($BuilderExitCode -eq 0) {
       break

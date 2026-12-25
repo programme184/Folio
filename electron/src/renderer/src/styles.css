@@ -2375,6 +2375,7 @@ button.tool-event-toggle:hover { background: #242424; }
 .server-setup-divider::before, .server-setup-divider::after { height: 1px; flex: 1; content: ''; background: var(--border); }
 .server-setup-divider span { white-space: nowrap; }
 .server-setup-fields { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px; align-items: end; }
+.server-setup-fields.password-ssh { grid-template-columns: minmax(0, 1fr); }
 .server-setup-fields.local { grid-template-columns: 110px; }
 .server-setup-fields.server-role-fields { grid-template-columns: minmax(0, 1fr); }
 .server-setup-fields .server-password-field { grid-column: 1 / -1; }

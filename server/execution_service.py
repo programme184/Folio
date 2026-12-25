@@ -10,13 +10,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import errno
-import fcntl
 import importlib
 import json
 import logging
 import os
+if os.name != "nt":
+    import fcntl
+    import resource
 from pathlib import Path
-import resource
 import socket
 import stat
 import time
@@ -45,6 +46,8 @@ def ensure_file_descriptor_headroom() -> None:
     this in the entrypoint so an updated runtime also fixes older service
     definitions; never lower a larger limit or increase the hard limit.
     """
+    if os.name == "nt":
+        return
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
         if soft == resource.RLIM_INFINITY or soft >= FILE_DESCRIPTOR_HEADROOM:

@@ -1,5 +1,9 @@
 # Public development log
 
+## Folio for Windows · 1.0.12-beta.10
+
+Windows bundles a loopback server with an isolated Python runtime. The desktop starts it for an unconfigured profile. SSH password setup verifies host keys and uses one connection for discovery and installation. The installer, desktop and IDE use the leaf icon.
+
 ## Folio Windows installer
 
 The Windows x64 installer uses the Folio icon, app identity, shortcut and GitHub release feed. Other desktop platforms retain their existing build settings.

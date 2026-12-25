@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import json
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import re
 import stat

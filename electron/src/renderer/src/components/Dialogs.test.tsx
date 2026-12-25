@@ -332,6 +332,25 @@ describe('AppSettingsDialog', () => {
 describe('ServerOnboardingDialog', () => {
   afterEach(cleanup)
 
+  it('offers a short Windows password flow and clears the secret after submission', async () => {
+    const run = vi.fn().mockRejectedValue(new Error('Test connection failed'))
+    Object.defineProperty(window, 'agentsDock', { configurable: true, value: {
+      settings: { get: async () => ({ serverUrl: 'http://127.0.0.1:7850', serverSetupComplete: false }) },
+      setup: { capabilities: async () => ({ available: true, local: false, ssh: true, sshPassword: true }), run },
+      events: { on: () => () => undefined }
+    } })
+    useAppStore.setState({ connected: false })
+    const user = userEvent.setup()
+    render(<ServerOnboardingDialog />)
+    await user.type(await screen.findByPlaceholderText('username@ip'), 'demo@192.0.2.1')
+    expect(screen.queryByText('SSH private key')).toBeNull()
+    expect(screen.queryByText('AgentsServer port')).toBeNull()
+    const password = screen.getByLabelText('SSH password')
+    await user.type(password, 'test-only{Enter}')
+    expect(run).toHaveBeenCalledWith(expect.objectContaining({ sshHost: 'demo@192.0.2.1', sshPassword: 'test-only', port: 7850 }))
+    expect(password).toHaveValue('')
+  })
+
   it('points a fresh install to AgentsServer and accepts connection settings', async () => {
     const get = vi.fn().mockResolvedValue({
       serverUrl: 'http://127.0.0.1:7850',

@@ -10,10 +10,13 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
-import fcntl
 import ipaddress
 import json
 import os
+if os.name != "nt":
+    import fcntl
+    import termios
+    import tty
 from pathlib import Path
 import plistlib
 import re
@@ -25,9 +28,7 @@ import stat
 import subprocess
 import sys
 import tempfile
-import termios
 import time
-import tty
 from urllib.parse import urlsplit
 
 INSTANCE_PROTOCOL = 1
@@ -270,6 +271,20 @@ class Registry:
 
 @contextmanager
 def exclusive_lock(path: Path):
+    if os.name == "nt":
+        import msvcrt
+        if path.is_symlink():
+            raise ValueError("Invalid state lock")
+        with path.open("a+b") as handle:
+            if os.fstat(handle.fileno()).st_nlink != 1:
+                raise ValueError("Invalid state lock")
+            handle.seek(0)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise ValueError("Folio server is already running") from exc
+            yield
+        return
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(fd)

@@ -8,9 +8,10 @@ evidence, or guesses that a legacy monolith owns a split-worker lease.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import re
 import stat

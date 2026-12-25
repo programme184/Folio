@@ -7,8 +7,9 @@ initial migration must separately prove that the old service has stopped.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import fcntl
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import stat
 import threading

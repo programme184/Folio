@@ -7,11 +7,12 @@ import argparse
 import base64
 import binascii
 from contextlib import contextmanager
-import fcntl
 import hashlib
 import json
 import math
 import os
+if os.name != "nt":
+    import fcntl
 import re
 import signal
 import shutil

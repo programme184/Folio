@@ -6,9 +6,10 @@ No bytes, modes, links, configuration or service state are changed here.
 """
 from __future__ import annotations
 
-import fcntl
 from dataclasses import dataclass
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import re
 import stat

@@ -8,10 +8,11 @@ All evidence stays private and survives service loss, process loss and reboot.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import hashlib
 import json
 import os
+if os.name != "nt":
+    import fcntl
 from pathlib import Path
 import plistlib
 import re

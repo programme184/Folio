@@ -3,7 +3,7 @@ import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
 import { useRef, useState, type FormEvent } from 'react'
 import { ExternalLink, Plus, Send } from 'lucide-react'
-import agentsDockLogo from '../assets/agentsdock-icon.png'
+import folioLogo from '../assets/folio-icon.png'
 import { welcomeReplyForKind, welcomeReplyKind, WELCOME_SETUP_URL, WELCOME_SHOW_TOKEN_COMMAND, type WelcomeMessage } from '../lib/welcome-chat'
 
 function openExternal(url: string): void {
@@ -49,7 +49,7 @@ export function WelcomeChat() {
   return <div className="welcome-chat">
     <div className="welcome-chat-scroll" ref={listRef}>
       <div className="welcome-chat-intro">
-        <img className="welcome-chat-logo" src={agentsDockLogo} alt="" />
+        <img className="welcome-chat-logo" src={folioLogo} alt="" />
         <h2>{t("ui.WelcomeChat.WelcomeChat.welcome_to_agentsdock_e7495aa")}</h2>
         <p className="welcome-chat-lead">
           {introBefore}<strong>AgentsServer</strong>{introAfter}
@@ -91,7 +91,7 @@ export function WelcomeChat() {
       </div>
 
       {messages.map(message => <div key={message.id} className={`welcome-msg ${message.role}`}>
-        {message.role === 'assistant' && <img className="welcome-msg-avatar" src={agentsDockLogo} alt="" />}
+        {message.role === 'assistant' && <img className="welcome-msg-avatar" src={folioLogo} alt="" />}
         <div className="welcome-msg-bubble">{message.role === 'assistant' && message.replyKind ? welcomeReplyForKind(message.replyKind) : message.text}</div>
       </div>)}
     </div>

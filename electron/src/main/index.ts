@@ -1,3 +1,4 @@
+import { startWindowsServer } from './windows-local'
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, powerMonitor, protocol, session, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
@@ -181,7 +182,7 @@ if (!app.requestSingleInstanceLock()) {
     retryServers: async profileId => { await coordinatedUpdates?.retry(profileId) }
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try {
       const canvasPreviews = new CanvasPreviewStore()
       language = new LanguageSettings(app.getPath('userData'), () => app.getPreferredSystemLanguages()[0] || app.getLocale(), snapshot => {
@@ -208,6 +209,10 @@ if (!app.requestSingleInstanceLock()) {
         }
       })
       const appService = service
+      if (process.platform === 'win32' && app.isPackaged) {
+        app.setAppUserModelId('io.github.programme184.Folio')
+        await startWindowsServer(appService.settings).catch(error => appLog('local-server', 'Launch failed', errorDetails(error)))
+      }
       coordinatedUpdates = new CoordinatedUpdateManager({
         profiles: () => appService.coordinatedUpdateProfiles(),
         connect: profile => appService.coordinatedUpdateConnection(profile),

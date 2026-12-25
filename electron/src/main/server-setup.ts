@@ -526,17 +526,9 @@ exit "\$INSTALL_STATUS"
 `
 }
 
-export function serverSetupCapabilities(
-  windowsOpenSSH = process.platform === 'win32' && existsSync(sshCommand())
-): ServerSetupCapabilities {
+export function serverSetupCapabilities(): ServerSetupCapabilities {
   if (process.platform === 'win32') {
-    return {
-      available: windowsOpenSSH,
-      local: false,
-      ssh: windowsOpenSSH,
-      sshPassword: false,
-      reason: windowsOpenSSH ? undefined : 'Install the Windows OpenSSH Client to enable guided remote setup.'
-    }
+    return { available: true, local: false, ssh: true, sshPassword: true }
   }
   const supportedPlatform = process.platform === 'darwin' || process.platform === 'linux'
   const sandboxed = Boolean(process.mas)
@@ -712,7 +704,10 @@ export class ServerSetupManager {
     })
   ) {}
 
-  capabilities(): ServerSetupCapabilities { return serverSetupCapabilities() }
+  capabilities(): ServerSetupCapabilities {
+    const initialSSHHost = process.env.FOLIO_SETUP_SSH
+    return { ...serverSetupCapabilities(), ...(initialSSHHost ? { initialSSHHost } : {}) }
+  }
 
   configuredSSHHosts(): string[] { return configuredSSHHosts() }
 
@@ -759,7 +754,33 @@ export class ServerSetupManager {
       appLog('server-setup', 'setup started', { target: validated.target, port: validated.port, track: validated.track })
       let release: PinnedServerRelease | null = null
       let result: ServerSetupResult | null = null
-      if (validated.target === 'ssh' && validated.track === 'stable' && validated.teamHubHost !== true) {
+      if (validated.target === 'ssh' && validated.sshPassword && process.platform === 'win32') {
+        const { passwordSSH } = await import('./password-ssh')
+        const host = validated.sshHost!
+        const port = validated.port
+        this.emitProgress(progress, { phase: 'connect', message: 'Connecting to ' + host + '…' })
+        result = await passwordSSH(host, validated.sshPassword, this.releaseAbort.signal, async exec => {
+          const command = 'sh -s -- ' + port
+          const discover = async () => (await exec(command, REMOTE_EXISTING_SERVER_DISCOVERY_SCRIPT))
+            .split('\n').map(line => parseServerSetupResult(line.trim())).find(Boolean)
+          let server = await discover()
+          if (!server) {
+            await exec('sh -s', 'if [ -e "$HOME/.local/share/agents-server/current" ] || [ -e "$HOME/.config/agents-server/env" ]; then exit 79; fi\n' + SERVER_SETUP_PREFLIGHT_SCRIPT)
+            const file = join(process.resourcesPath, 'folio-server', 'agents-server.tar.gz')
+            const archive = readFileSync(file)
+            const version = app.getVersion()
+            if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(version)) throw new Error('Invalid server version')
+            const pinned: PinnedServerRelease = { version, track: 'beta', url: '', sha256: createHash('sha256').update(archive).digest('hex') }
+            this.emitProgress(progress, { phase: 'install', message: 'Installing Folio server on ' + host + '…' })
+            await exec(remoteStageReceiveCommand('agents-server.tar.gz'), archive)
+            const output = await exec(command + ' false true false', remoteReleaseBootstrap(pinned))
+            server = output.split('\n').map(line => parseServerSetupResult(line.trim())).find(Boolean) || await discover()
+          }
+          if (!server) throw new Error('Server did not return connection details.')
+          if (server.serverUrl.startsWith('http://127.0.0.1:')) server.serverUrl = remoteFallbackURL(host, port)
+          return server
+        })
+      } else if (validated.target === 'ssh' && validated.track === 'stable' && validated.teamHubHost !== true) {
         result = await this.connectExistingRemote(
           validated.sshHost!, validated.port, progress, validated.sshPassword, validated.sshIdentityPath
         )

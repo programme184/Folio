@@ -11,6 +11,7 @@ Slack-specific transport, formatting, and upload constraints.
 from __future__ import annotations
 
 import argparse
+import socket
 import asyncio
 import base64
 import codecs
@@ -18,7 +19,6 @@ import copy
 import ctypes
 import difflib
 import errno
-import fcntl
 import glob
 import hashlib
 import hmac
@@ -33,8 +33,11 @@ import logging.handlers
 import math
 import mmap
 import os
-import pwd
-import pty
+if os.name != "nt":
+    import fcntl
+    import pwd
+    import pty
+    import termios
 import re
 import secrets
 import shlex
@@ -45,7 +48,6 @@ import stat
 import struct
 import subprocess
 import sys
-import termios
 import tempfile
 import threading
 import time
@@ -260,7 +262,7 @@ def canonical_server_display_name(
         raw_fallback = (
             fallback
             if fallback is not None
-            else (os.uname().nodename or "AgentsServer")
+            else (socket.gethostname() or "AgentsServer")
         )
         if any(
             unicodedata.category(character) == "Cc"
@@ -1466,6 +1468,8 @@ WORKSPACE_SEARCH_IGNORED_DIRECTORIES = {
 def configure_atomic_workspace_rename() -> tuple[Any | None, int]:
     """Return a descriptor-relative, atomic no-replace rename function and flag."""
     try:
+        if os.name == "nt":
+            return None, 0
         libc = ctypes.CDLL(None, use_errno=True)
     except OSError:
         return None, 0
@@ -4962,7 +4966,7 @@ def legacy_server_identity() -> str:
             if machine:
                 break
     if not machine:
-        machine = os.uname().nodename
+        machine = socket.gethostname()
     payload = f"{machine}|{STATE_DIR.resolve()}".encode("utf-8", errors="ignore")
     return hashlib.sha256(payload).hexdigest()[:24]
 
@@ -81991,7 +81995,9 @@ async def lifespan(app: FastAPI):
     # Both the maintained legacy entrypoint and the split worker pass here.
     # Retain the descriptor until process exit: bounded shutdown can leave
     # finalizers alive after this lifespan returns.
-    acquire_state_ownership(STATE_DIR)
+    # On Windows the exclusive state lease below covers the single-process runtime.
+    if os.name != "nt":
+        acquire_state_ownership(STATE_DIR)
     global SERVER_SHUTTING_DOWN, QUEUE_RECOVERY_TASK, EXECUTION_MAINTENANCE
     install_root = os.environ.get("AGENTS_SERVER_INSTALL_DIR")
     if EXECUTION_MAINTENANCE is None and install_root:
@@ -103371,7 +103377,7 @@ def main() -> int:
     # must target the socket selected by the CLI, not the import-time default.
     SERVER_BIND_ADDRESS = str(args.bind)
     SERVER_PORT = int(args.port)
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=args.bind,
         port=args.port,
@@ -103388,6 +103394,13 @@ def main() -> int:
         # work after SIGTERM, and the restart watchdog is the only way out.
         timeout_graceful_shutdown=uvicorn_graceful_shutdown_seconds(),
     )
+    server = uvicorn.Server(config)
+    if os.name == "nt" and os.environ.pop("FOLIO_MANAGED_SERVER", "") == "1":
+        def watch_desktop():
+            sys.stdin.buffer.read(1)
+            server.should_exit = True
+        threading.Thread(target=watch_desktop, daemon=True).start()
+    server.run()
     return 0
 
 

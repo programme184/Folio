@@ -2066,6 +2066,7 @@ export interface ServerSetupInput {
 }
 
 export interface ServerSetupCapabilities {
+  initialSSHHost?: string
   available: boolean
   local: boolean
   ssh: boolean
