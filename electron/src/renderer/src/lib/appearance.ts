@@ -28,6 +28,7 @@ export function applyAppearance(mode: AppearanceMode): void {
   document.documentElement.dataset.appearance = mode
   document.documentElement.dataset.theme = resolved
   document.documentElement.style.colorScheme = resolved
+  void window.agentsDock?.native?.setWindowAppearance?.(resolved).catch(() => undefined)
 }
 
 export function setAppearanceMode(mode: AppearanceMode): void {

@@ -19,6 +19,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import type { CanvasPreviewStore } from './canvas-preview'
 import { CodeIntelligenceConnections } from './code-intelligence-connections'
 import { openLocalIdeFolder, openSessionIde } from './ide-launcher'
+import { windowsTitleBarOverlay } from './window-chrome'
 
 export interface RegisterIpcOptions {
   language?: Pick<LanguageSettings, 'get' | 'set'>
@@ -606,6 +607,12 @@ export function registerIpc(
     return translateToChinese(text)
   })
   ipcMain.removeHandler('native:minimize-window')
+  handleWithEvent('native:window-appearance', (event, appearance) => {
+    if (appearance !== 'light' && appearance !== 'dark') throw new TypeError('Invalid window appearance')
+    if (process.platform === 'win32') {
+      BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay(windowsTitleBarOverlay(appearance))
+    }
+  })
   ipcMain.handle('native:minimize-window', event => {
     requireTrustedSender(event, 'native:minimize-window')
     BrowserWindow.fromWebContents(event.sender)?.minimize()

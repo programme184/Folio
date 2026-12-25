@@ -2,7 +2,7 @@ import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -526,7 +526,18 @@ exit "\$INSTALL_STATUS"
 `
 }
 
-export function serverSetupCapabilities(): ServerSetupCapabilities {
+export function serverSetupCapabilities(
+  windowsOpenSSH = process.platform === 'win32' && existsSync(sshCommand())
+): ServerSetupCapabilities {
+  if (process.platform === 'win32') {
+    return {
+      available: windowsOpenSSH,
+      local: false,
+      ssh: windowsOpenSSH,
+      sshPassword: false,
+      reason: windowsOpenSSH ? undefined : 'Install the Windows OpenSSH Client to enable guided remote setup.'
+    }
+  }
   const supportedPlatform = process.platform === 'darwin' || process.platform === 'linux'
   const sandboxed = Boolean(process.mas)
   return {
@@ -535,7 +546,7 @@ export function serverSetupCapabilities(): ServerSetupCapabilities {
     ssh: supportedPlatform && !sandboxed,
     reason: sandboxed
       ? 'The App Store sandbox cannot install background services. Use the direct desktop build or the setup guide.'
-      : supportedPlatform ? undefined : `One-click setup is not available on ${process.platform === 'win32' ? 'Windows' : process.platform}.`
+      : supportedPlatform ? undefined : `One-click setup is not available on ${process.platform}.`
   }
 }
 
@@ -581,7 +592,8 @@ export function validateSSHIdentityPath(value: unknown): string | undefined {
   if (value === undefined || value === '') return undefined
   if (typeof value !== 'string') throw new Error('Choose an SSH private key file.')
   const candidate = value.trim()
-  if (!candidate.startsWith('/') || candidate.includes('\0') || /[\r\n]/.test(candidate)) {
+  const absolute = process.platform === 'win32' ? /^[a-z]:[\\/]/i.test(candidate) : candidate.startsWith('/')
+  if (!absolute || candidate.includes('\0') || /[\r\n]/.test(candidate)) {
     throw new Error('Choose an SSH private key file.')
   }
   let info: ReturnType<typeof statSync>
@@ -730,6 +742,10 @@ export class ServerSetupManager {
     if (!capability.available) throw new Error(capability.reason || 'One-click server setup is unavailable in this build.')
     if (this.state === 'running') throw new Error('AgentsServer setup is already running.')
     const validated = validateServerSetupInput(input)
+    if (!capability[validated.target]) throw new Error(`The ${validated.target} setup target is unavailable on this computer.`)
+    if (validated.sshPassword && capability.sshPassword === false) {
+      throw new Error('Use an SSH key or agent for guided setup, or connect manually.')
+    }
     this.cancelRequested = false
     this.state = 'running'
     this.target = validated.target
@@ -783,16 +799,14 @@ export class ServerSetupManager {
     sshPassword?: string,
     sshIdentityPath?: string
   ): Promise<ServerSetupResult | null> {
-    const identity = sshIdentityPath ? stageSSHIdentity(sshIdentityPath) : null
-    const sshConfig = identity ? createExplicitSSHConfig(identity.file) : createUserSSHConfig()
-    const passwordPrompt = identity || !sshPassword ? null : createSSHPasswordPrompt(sshPassword)
+    const { identityFile, sshConfig, passwordPrompt, cleanup } = prepareSSHConnection(sshIdentityPath, sshPassword)
     const usingPassword = Boolean(passwordPrompt)
     try {
       const resolvedHost = await resolveSSHConfigHost(sshHost, sshConfig?.file)
       this.emitProgress(progress, { phase: 'connect', message: `Connecting to ${sshHost}…` })
       const result = await this.runProcess(
         sshCommand(),
-        remoteShellArgs(sshHost, 'sh', sshConfig?.file, usingPassword, identity?.file),
+        remoteShellArgs(sshHost, 'sh', sshConfig?.file, usingPassword, identityFile),
         REMOTE_EXISTING_SERVER_DISCOVERY_SCRIPT,
         progress,
         false,
@@ -817,9 +831,7 @@ export class ServerSetupManager {
       })
       return result
     } finally {
-      if (identity) rmSync(identity.directory, { recursive: true, force: true })
-      if (passwordPrompt) rmSync(passwordPrompt.directory, { recursive: true, force: true })
-      if (sshConfig) rmSync(sshConfig.directory, { recursive: true, force: true })
+      cleanup()
     }
   }
 
@@ -883,9 +895,7 @@ export class ServerSetupManager {
     sshPassword?: string,
     sshIdentityPath?: string
   ): Promise<ServerSetupResult> {
-    const identity = sshIdentityPath ? stageSSHIdentity(sshIdentityPath) : null
-    const sshConfig = identity ? createExplicitSSHConfig(identity.file) : createUserSSHConfig()
-    const passwordPrompt = identity || !sshPassword ? null : createSSHPasswordPrompt(sshPassword)
+    const { identityFile, sshConfig, passwordPrompt, cleanup } = prepareSSHConnection(sshIdentityPath, sshPassword)
     const usingPassword = Boolean(passwordPrompt)
     try {
       const resolvedHost = await resolveSSHConfigHost(sshHost, sshConfig?.file)
@@ -894,14 +904,14 @@ export class ServerSetupManager {
       }
       this.remotePlatform = ''
       this.emitProgress(progress, { phase: 'connect', message: `Connecting to ${sshHost}…` })
-      const shellArgs = () => remoteShellArgs(sshHost, 'sh', sshConfig?.file, usingPassword, identity?.file)
+      const shellArgs = () => remoteShellArgs(sshHost, 'sh', sshConfig?.file, usingPassword, identityFile)
       await this.runProcess(sshCommand(), shellArgs(), SERVER_SETUP_PREFLIGHT_SCRIPT + serverSetupVersionGuard(release), progress, false, {
         phase: 'connect',
         message: `Connecting to ${sshHost}…`,
         environment: passwordPrompt?.environment
       })
       this.throwIfCancelled()
-      const staged = await this.stageRemoteInstallFiles(sshHost, release, progress, sshConfig?.file, usingPassword, identity?.file, passwordPrompt?.environment)
+      const staged = await this.stageRemoteInstallFiles(sshHost, release, progress, sshConfig?.file, usingPassword, identityFile, passwordPrompt?.environment)
       this.throwIfCancelled()
       const result = await this.runInstaller(sshCommand(), [
         ...shellArgs(),
@@ -920,9 +930,7 @@ export class ServerSetupManager {
       }
       return result
     } finally {
-      if (identity) rmSync(identity.directory, { recursive: true, force: true })
-      if (passwordPrompt) rmSync(passwordPrompt.directory, { recursive: true, force: true })
-      if (sshConfig) rmSync(sshConfig.directory, { recursive: true, force: true })
+      cleanup()
     }
   }
 
@@ -1001,6 +1009,7 @@ export class ServerSetupManager {
       const child = spawn(sshCommand(), remoteCommandArgs(sshHost, remoteStageReceiveCommand(filename), configFile, password, identityFile), {
         env: { ...process.env, PATH: serverSetupProcessPath(process.env.PATH), LC_ALL: 'C', LANG: 'C', ...environment },
         stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
         detached: process.platform !== 'win32'
       })
       this.active = child
@@ -1106,6 +1115,7 @@ export class ServerSetupManager {
       const child = spawn(command, args, {
         env: { ...process.env, PATH: serverSetupProcessPath(process.env.PATH), LC_ALL: 'C', LANG: 'C', ...options.environment },
         stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
         detached: process.platform !== 'win32'
       })
       this.active = child
@@ -1265,7 +1275,34 @@ export class ServerSetupManager {
   }
 }
 
-function sshCommand(): string { return process.platform === 'darwin' ? '/usr/bin/ssh' : 'ssh' }
+function sshCommand(): string {
+  if (process.platform === 'win32') return join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', 'ssh.exe')
+  return process.platform === 'darwin' ? '/usr/bin/ssh' : 'ssh'
+}
+
+function prepareSSHConnection(key?: string, password?: string) {
+  // Windows OpenSSH resolves aliases, jump hosts and known_hosts from the user profile.
+  // Keep the original key ACLs: Unix mode bits cannot secure a temporary copy on Windows.
+  if (process.platform === 'win32') {
+    return { identityFile: key, sshConfig: null, passwordPrompt: null, cleanup: () => {} }
+  }
+  const identity = key ? stageSSHIdentity(key) : null
+  let sshConfig: ReturnType<typeof createUserSSHConfig> = null
+  let passwordPrompt: ReturnType<typeof createSSHPasswordPrompt> | null = null
+  const cleanup = () => {
+    if (identity) rmSync(identity.directory, { recursive: true, force: true })
+    if (passwordPrompt) rmSync(passwordPrompt.directory, { recursive: true, force: true })
+    if (sshConfig) rmSync(sshConfig.directory, { recursive: true, force: true })
+  }
+  try {
+    sshConfig = identity ? createExplicitSSHConfig(identity.file) : createUserSSHConfig()
+    if (!identity && password) passwordPrompt = createSSHPasswordPrompt(password)
+    return { identityFile: identity?.file, sshConfig, passwordPrompt, cleanup }
+  } catch (error) {
+    cleanup()
+    throw error
+  }
+}
 
 /** Rewrite ~/… identity paths so they stay in HOME when ssh's account home is /root. */
 export function expandSSHConfigHome(text: string, home: string): string {
@@ -1354,7 +1391,7 @@ export function parseSSHConfigHosts(text: string): string[] {
   return hosts
 }
 
-export function configuredSSHHosts(home = process.env.HOME?.trim() || ''): string[] {
+export function configuredSSHHosts(home = process.platform === 'win32' ? homedir() : process.env.HOME?.trim() || ''): string[] {
   const source = home ? join(home, '.ssh', 'config') : ''
   if (!source || !existsSync(source)) return []
   try {
@@ -1396,6 +1433,7 @@ export function resolveSSHConfigHost(sshHost: string, configFile?: string): Prom
     execFile(sshCommand(), [...(configFile ? ['-F', configFile] : []), '-G', sshHost], {
       encoding: 'utf8',
       env: { ...process.env, PATH: serverSetupProcessPath(process.env.PATH), LC_ALL: 'C', LANG: 'C' },
+      windowsHide: true,
       timeout: 5_000,
       maxBuffer: 256 * 1024
     }, (_error, stdout) => {
@@ -1419,7 +1457,7 @@ function sshClientOptions(configFile?: string, password = false, identityFile?: 
     '-o', 'ServerAliveInterval=15',
     '-o', 'ServerAliveCountMax=4',
     '-o', 'TCPKeepAlive=yes',
-    '-o', 'StrictHostKeyChecking=accept-new'
+    '-o', process.platform === 'win32' ? 'StrictHostKeyChecking=yes' : 'StrictHostKeyChecking=accept-new'
   ]
 }
 
@@ -1536,7 +1574,7 @@ async function downloadVerifiedFileOnce(
 
 export async function extractUvBinary(archive: string, directory: string): Promise<string> {
   await new Promise<void>((resolve, reject) => {
-    execFile('tar', ['-xzf', archive, '-C', directory], { timeout: 60_000 }, error => error ? reject(error) : resolve())
+    execFile('tar', ['-xzf', archive, '-C', directory], { windowsHide: true, timeout: 60_000 }, error => error ? reject(error) : resolve())
   })
   const binary = findNamedFile(directory, 'uv')
   assertNativeExecutable(binary)
@@ -1574,6 +1612,7 @@ function assertNativeExecutable(path: string): void {
 }
 
 export function serverSetupProcessPath(currentPath = ''): string {
+  if (process.platform === 'win32') return currentPath
   const common = [
     process.env.HOME ? `${process.env.HOME}/.local/bin` : '',
     process.env.HOME ? `${process.env.HOME}/.cargo/bin` : '',
