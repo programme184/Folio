@@ -134,6 +134,7 @@
       ]
     },
     "win": {
+      "publish": [{ "provider": "github", "owner": "programme184", "repo": "Folio", "channel": "beta", "releaseType": "draft" }],
       "icon": "build/AgentsDock.png",
       "artifactName": "${productName}-${version}-win-${arch}.${ext}",
       "target": [

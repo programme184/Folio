@@ -1,5 +1,9 @@
 # Public development log
 
+## Folio Windows installer
+
+The Windows x64 installer uses the Folio icon, app identity, shortcut and GitHub release feed. Other desktop platforms retain their existing build settings.
+
 ## Restore diffs for observed workspace changes
 
 Folio IDE now opens the recorded before and after contents when reviewing

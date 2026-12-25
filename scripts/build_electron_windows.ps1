@@ -12,7 +12,7 @@ $Output = if ($env:AGENTSDOCK_WINDOWS_OUTPUT) {
   Join-Path $Root 'dist\windows'
 }
 $ExpectedOutputRoot = [System.IO.Path]::GetFullPath((Join-Path $Root 'dist'))
-$IconSource = Join-Path $Root 'Sources\ZenithDockIOS\Resources\Assets.xcassets\AppIcon.appiconset\AppIcon-1024.png'
+$IconSource = Join-Path $Root 'docs\assets\folio-icon.png'
 $IconOutput = Join-Path $Project 'build\AgentsDock.png'
 $Architecture = if ($env:AGENTSDOCK_WINDOWS_ARCH) { $env:AGENTSDOCK_WINDOWS_ARCH } else { 'x64' }
 $CoordinatedStage = $null
@@ -56,9 +56,7 @@ try {
   }
 
   Invoke-Checked pnpm typecheck
-  # Guided AgentsServer installation is intentionally unavailable on Windows;
-  # its test file executes real POSIX shell fixtures. The complete suite still
-  # runs on the macOS/Linux builders, while Windows runs every portable test.
+  # The server setup suite runs POSIX shell fixtures.
   Invoke-Checked pnpm exec vitest run --exclude src/main/server-setup.test.ts
   Invoke-Checked pnpm build
 
@@ -73,7 +71,7 @@ try {
     }
     New-Item -ItemType Directory -Force -Path $Output | Out-Null
 
-    & pnpm exec electron-builder --win nsis --x64 --publish never @CoordinatedConfigArguments "--config.directories.output=$Output"
+    & pnpm exec electron-builder --win nsis --x64 --publish never --config.productName=Folio --config.extraMetadata.productName=Folio --config.appId=io.github.programme184.Folio --config.nsis.shortcutName=Folio @CoordinatedConfigArguments "--config.directories.output=$Output"
     $BuilderExitCode = $LASTEXITCODE
     if ($BuilderExitCode -eq 0) {
       break
@@ -93,8 +91,8 @@ try {
   Pop-Location
 }
 
-$Installer = @(Get-ChildItem -LiteralPath $Output -File -Filter 'AgentsDock-*-win-x64.exe')
-$Blockmap = @(Get-ChildItem -LiteralPath $Output -File -Filter 'AgentsDock-*-win-x64.exe.blockmap')
+$Installer = @(Get-ChildItem -LiteralPath $Output -File -Filter 'Folio-*-win-x64.exe')
+$Blockmap = @(Get-ChildItem -LiteralPath $Output -File -Filter 'Folio-*-win-x64.exe.blockmap')
 $Metadata = @(Get-ChildItem -LiteralPath $Output -File | Where-Object { $_.Name -in @('latest.yml', 'beta.yml') })
 if ($Installer.Count -ne 1 -or $Blockmap.Count -ne 1 -or $Metadata.Count -ne 1) {
   throw 'Windows packaging did not produce exactly one installer, blockmap, and updater metadata file.'

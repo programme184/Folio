@@ -208,7 +208,10 @@ it('renders observed cross-repository changes without agent review actions', asy
   const footer = title.closest('section')!
   expect(footer).toHaveTextContent('first/src/entry.py')
   expect(footer).toHaveTextContent('second/src/entry.py')
-  expect(footer.querySelector('button')).toBeNull()
+  const links = footer.querySelectorAll('button')
+  expect(links).toHaveLength(2)
+  expect(links[0]).toHaveTextContent('first/src/entry.py')
+  expect(links[1]).toHaveTextContent('second/src/entry.py')
 })
 it('recovers an idle imported answer even when its finish marker is absent', async () => {
   const answer = { id: 'imported-answer', seq: 20, session_id: session.id, run_id: 'imported', type: 'assistant_text', text: 'Imported final answer.' }

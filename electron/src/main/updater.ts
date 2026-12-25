@@ -13,7 +13,8 @@ const MAC_INSTALL_SETTLE_MS = 8_000
 const RELEASE_CHECK_TIMEOUT_MS = 15_000
 const BETA_FEED_MAX_BYTES = 512 * 1024
 const RELEASE_METADATA_MAX_BYTES = 64 * 1024
-const RELEASES_URL = 'https://github.com/ZhengyiLuo/AgentsDock/releases'
+const folioWindows = process.platform === 'win32' && app.isPackaged && app.getName?.() === 'Folio'
+const RELEASES_URL = folioWindows ? 'https://github.com/programme184/Folio/releases' : 'https://github.com/ZhengyiLuo/AgentsDock/releases'
 const RELEASES_ATOM_URL = `${RELEASES_URL}.atom`
 const STABLE_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const APP_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.([1-9]\d*))?$/
@@ -479,8 +480,8 @@ export class AppUpdateManager {
     if (this.track === 'stable' && this.betaFeedOverridden) {
       autoUpdater.setFeedURL({
         provider: 'github',
-        owner: 'ZhengyiLuo',
-        repo: 'AgentsDock'
+        owner: folioWindows ? 'programme184' : 'ZhengyiLuo',
+        repo: folioWindows ? 'Folio' : 'AgentsDock'
       })
       this.betaFeedOverridden = false
     }

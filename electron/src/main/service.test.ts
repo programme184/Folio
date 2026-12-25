@@ -10381,7 +10381,7 @@ describe('server profile lifecycle', () => {
     // genuinely non-private even when the test runner uses a restrictive umask.
     if (process.platform !== 'win32') chmodSync(unsafe, 0o755)
     mkdirSync(symlinkTarget, { mode: 0o700 })
-    symlinkSync(symlinkTarget, symlink)
+    symlinkSync(symlinkTarget, symlink, process.platform === 'win32' ? 'junction' : 'dir')
     writeFileSync(join(stale, 'private.png'), 'stale', { mode: 0o600 })
     const old = new Date(Date.now() - 48 * 60 * 60_000)
     utimesSync(stale, old, old)
