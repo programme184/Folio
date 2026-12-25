@@ -2,8 +2,8 @@
   "name": "agentsdock-electron",
   "productName": "AgentsDock",
   "desktopName": "agentsdock.desktop",
-  "version": "1.0.12-beta.10",
-  "releaseBuildNumber": "1280",
+  "version": "1.0.12-beta.11",
+  "releaseBuildNumber": "1281",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "pnpm@11.9.0",
@@ -26,7 +26,7 @@
   "build": {
     "appId": "com.zhengyiluo.AgentsDock",
     "productName": "AgentsDock",
-    "buildVersion": "1280",
+    "buildVersion": "1281",
     "asar": true,
     "directories": {
       "output": "dist"
@@ -134,7 +134,10 @@
       ]
     },
     "win": {
-      "extraResources": [{ "from": "build/folio-server", "to": "folio-server" }],
+      "extraResources": [
+        { "from": "build/folio-server", "to": "folio-server" },
+        { "from": "build/Folio-IDE-Code-OSS", "to": "Folio-IDE-Code-OSS", "filter": ["**/*"] }
+      ],
       "publish": [
         {
           "provider": "github",

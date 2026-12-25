@@ -26,6 +26,12 @@ export function ideLinuxSandboxArgs(args: string[], platform: NodeJS.Platform, h
 
 async function resolveIdeExecutable(): Promise<string | null> {
   const binary = process.platform === 'win32' ? 'Code - OSS.exe' : 'code-oss'
+  const bundled = process.platform === 'win32' && app.isPackaged
+    ? join(process.resourcesPath, 'Folio-IDE-Code-OSS', 'VSCodium.exe') : null
+  if (bundled && !process.env.FOLIO_IDE_EXECUTABLE) {
+    if (!existsSync(bundled)) throw new Error('Folio IDE is missing. Reinstall Folio to restore the bundled editor.')
+    return bundled
+  }
   const localBuild = [
     ...[0, 1, 2, 3].map(depth => join(app.getAppPath(), ...Array(depth).fill('..'), 'dist', 'Folio-IDE-Code-OSS', binary)),
     join(dirname(process.execPath), 'Folio-IDE-Code-OSS', binary)

@@ -36,6 +36,20 @@ describe('WorkingDirectoryInput', () => {
     vi.restoreAllMocks()
   })
 
+  it('switches drives on the active server and only commits on confirmation', async () => {
+    const complete = vi.fn(async (input: string) => ({ ...completion(input, [], true), drives: ['C:\\', 'D:\\'] }))
+    Object.defineProperty(window, 'agentsDock', { configurable: true, value: { workingDirectories: { complete } } })
+    const onCommit = vi.fn()
+    const user = userEvent.setup()
+    render(<WorkingDirectoryInput value="" defaultCwd={'C:\\Users'} onChange={() => {}} onCommit={onCommit} available showBrowseButton />)
+    await user.click(screen.getByRole('button', { name: 'Browse folders on active server' }))
+    await user.click(await screen.findByRole('button', { name: 'D:' }))
+    expect(await screen.findByText('D:\\')).toBeVisible()
+    expect(onCommit).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Use this folder' }))
+    expect(onCommit).toHaveBeenCalledWith('D:\\')
+  })
+
   it('shows server folders on focus and completes the highlighted path with Tab', async () => {
     const complete = vi.fn(async (path: string) => completion(path, ['alpha', 'beta'], path === '/srv/work'))
     Object.defineProperty(window, 'agentsDock', {

@@ -1,3 +1,4 @@
+import { ServerDrives } from './ServerDrives'
 // Localized display strings use semantic catalog keys.
 import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
@@ -289,6 +290,7 @@ export function WorkingDirectoryInput({
         <span><strong id={pickerTitleId}>{t("ui.WorkingDirectoryInput.WorkingDirectoryInput.browse_server_folders_453935d")}</strong><small>{t("ui.WorkingDirectoryInput.WorkingDirectoryInput.select_a_folder_on_the_active_agentsserver_2629b54")}</small></span>
         <button ref={browseCloseRef} type="button" aria-label={t("ui.WorkingDirectoryInput.WorkingDirectoryInput.close_server_folder_browser_8cdbfb6")} onClick={closeBrowse}><X size={14} /></button>
       </header>
+      <ServerDrives drives={browseCompletion?.drives} path={currentBrowsePath} disabled={browseLoading} navigate={root => { setBrowsePath(root); setBrowseRetry(retry => retry + 1) }} />
       <div className="working-directory-picker-location">
         <button type="button" aria-label={t("ui.WorkingDirectoryInput.WorkingDirectoryInput.go_to_parent_folder_7d4c500")} disabled={!canBrowseUp || browseLoading} onClick={() => setBrowsePath(parentBrowsePath)}><ArrowUp size={14} /></button>
         <code title={currentBrowsePath}>{currentBrowsePath || t("ui.WorkingDirectoryInput.WorkingDirectoryInput.server_default_42b9983")}</code>

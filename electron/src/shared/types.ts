@@ -2347,6 +2347,7 @@ export interface WorkingDirectorySuggestion {
 }
 
 export interface WorkingDirectoryCompletion {
+  drives?: string[]
   input: string
   resolved_path: string
   exists: boolean

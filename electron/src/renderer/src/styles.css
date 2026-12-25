@@ -3762,3 +3762,8 @@ button.tool-event-toggle:hover { background: #242424; }
 .code-changes-footer button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-changes-footer b { color: var(--vscode-gitDecoration-addedResourceForeground, #73c991); }
 .code-changes-footer i { color: var(--vscode-gitDecoration-deletedResourceForeground, #f48771); font-style: normal; }
+
+.server-drives { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px; color: var(--muted); font-size: var(--text-size-label); }
+.cwd-popover .server-drives { padding: 10px; }
+.server-drives button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-radius: var(--radius-control); }
+.server-drives button:hover, .server-drives button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }

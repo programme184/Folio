@@ -43,6 +43,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $IconOutput -Parent) | Out
 Copy-Item -LiteralPath $IconSource -Destination $IconOutput -Force
 
 Invoke-Checked python (Join-Path $Root 'scripts\stage_windows_server.py')
+Invoke-Checked python (Join-Path $Root 'scripts\stage_windows_ide.py')
 Push-Location $Project
 try {
   if ($env:AGENTSDOCK_COORDINATED_MANIFEST -or $env:AGENTSDOCK_COORDINATED_SIGNATURE) {

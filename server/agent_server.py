@@ -2566,6 +2566,12 @@ def validated_opencode_cwd(
     return str(path)
 
 
+def windows_drive_roots() -> list[str]:
+    """Enumerate the server account’s drive letters without probing network media."""
+    mask = ctypes.windll.kernel32.GetLogicalDrives()
+    return [letter + ":\\" for i, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ") if mask & (1 << i)]
+
+
 def complete_working_directory_sync(requested: str | None, limit: int = 24) -> dict[str, Any]:
     """Return bounded directory-only completions from the AgentsServer host.
 
@@ -2580,6 +2586,8 @@ def complete_working_directory_sync(requested: str | None, limit: int = 24) -> d
         raise HTTPException(status_code=400, detail="working directory path is too long")
     bounded_limit = max(1, min(int(limit), MAX_WORKING_DIRECTORY_COMPLETIONS))
     source = raw or existing_cwd(DEFAULT_CWD)
+    if os.name == "nt" and re.fullmatch(r"[A-Za-z]:", source):
+        source += os.sep
     expanded = os.path.expanduser(source)
     if not os.path.isabs(expanded):
         expanded = os.path.join(existing_cwd(DEFAULT_CWD), expanded)
@@ -2629,6 +2637,7 @@ def complete_working_directory_sync(requested: str | None, limit: int = 24) -> d
 
     return {
         "input": raw,
+        **({"drives": windows_drive_roots()} if os.name == "nt" else {}),
         "resolved_path": normalized,
         "exists": exact,
         "base_path": scan_path,

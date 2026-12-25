@@ -1,5 +1,9 @@
 # Public development log
 
+## Folio for Windows · 1.0.12-beta.11
+
+The active Windows server reports drive roots in both working directory pickers. Windows setup includes the unmodified VSCodium build of Code OSS so the IDE can open without locating an executable or downloading one on first launch.
+
 ## Folio for Windows · 1.0.12-beta.10
 
 Windows bundles a loopback server with an isolated Python runtime. The desktop starts it for an unconfigured profile. SSH password setup verifies host keys and uses one connection for discovery and installation. The installer, desktop and IDE use the leaf icon.

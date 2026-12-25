@@ -1,3 +1,4 @@
+import { ServerDrives } from './ServerDrives'
 // Localized display strings use semantic catalog keys.
 import { t } from '@shared/i18n'
 import { useLocale } from '../lib/i18n'
@@ -146,6 +147,7 @@ export function WorkingDirectoryPopover({ session }: { session: Session }) {
                 onClick={() => void choose(path)}
               ><Folder size={14} aria-hidden="true" /><span>{folderLabel(path)}</span></button>)}
             </div>}
+            <ServerDrives drives={completion?.drives} path={currentPath} disabled={loading || saving} navigate={root => void load(root)} />
             <div className="cwd-popover-path">
               <button
                 type="button"
