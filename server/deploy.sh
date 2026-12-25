@@ -93,6 +93,7 @@ RUNTIME_FILES=(
   "$SCRIPT_DIR/gemini_api.py"
   "$SCRIPT_DIR/cursor_process_guard.py"
   "$SCRIPT_DIR/transcript_reader.py"
+  "$SCRIPT_DIR/jsonl_tail.py"
   "$SCRIPT_DIR/claude_history_repair.py"
   "$SCRIPT_DIR/claude_history_provenance.py"
   "$SCRIPT_DIR/codex_history_repair.py"

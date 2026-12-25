@@ -64,6 +64,10 @@ def stage(temp):
     subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
                     '--python-version=3.12', '--platform=win_amd64', '--target', str(runtime/'packages'),
                     *[name+'=='+versions[name] for name in names]], check=True)
+    # Exercise imports from the exact release file list before packaging.
+    subprocess.run([str(runtime/'python.exe'), '-X', 'utf8', '-B', str(server/'agent_server.py'), '--help'],
+                   env={**os.environ, 'AGENTSDOCK_STATE_DIR': str(temp/'check-state'),
+                        'AGENTS_SERVER_CONFIG_DIR': str(temp/'check-config')}, check=True)
     if DEST.exists():
         if DEST.is_symlink() or DEST.resolve() != DEST:
             raise ValueError('Unexpected staging path')

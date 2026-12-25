@@ -31650,7 +31650,7 @@ async def host_health_record() -> dict[str, Any]:
         for run in active_runs
         if run.get("pgid") is not None
     }
-    top_rows = await asyncio.to_thread(top_process_rows, 20)
+    top_rows = [] if os.name == "nt" else await asyncio.to_thread(top_process_rows, 20)
     top_processes = []
     for row in top_rows:
         clean = trim_process_args(row)

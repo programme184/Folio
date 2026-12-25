@@ -97,6 +97,7 @@ FILES = (
     "gemini_api.py",
     "cursor_process_guard.py",
     "transcript_reader.py",
+    "jsonl_tail.py",
     "claude_history_repair.py",
     "claude_history_provenance.py",
     "codex_history_repair.py",
