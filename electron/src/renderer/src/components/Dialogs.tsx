@@ -824,6 +824,8 @@ export function ServerOnboardingDialog() {
       setTarget('ssh')
       setSSHHost('')
       setSSHPassword('')
+      setSSHIdentityPath('')
+      setSSHIdentityLabel('')
       setPort('7850')
       if (nextIntent === 'host-team-network') {
         const origin = detail?.origin
@@ -954,7 +956,7 @@ export function ServerOnboardingDialog() {
     const selected = await window.agentsDock.setup.chooseIdentity?.()
     if (!selected) return
     setSSHIdentityPath(selected)
-    setSSHIdentityLabel(selected.split('/').pop() || selected)
+    setSSHIdentityLabel(selected.split(/[\\/]/).pop() || selected)
     setSSHPassword('')
   }
 
@@ -1103,6 +1105,10 @@ export function ServerOnboardingDialog() {
       : mode === 'add'
         ? t('mergeDialogs.setup.addDescription')
         : t('mergeDialogs.setup.description')
+  const sshOnly = capabilities?.ssh && !capabilities.local
+  const installHint = !sshOnly || installing ? null
+    : !sshHost.trim() ? t('ui.Dialogs.ServerOnboardingDialog.enter_host')
+      : !validServerPort ? t('ui.Dialogs.ServerOnboardingDialog.enter_port') : null
   const primaryActionLabel = installing
     ? betaUpdate ? t('ui.Dialogs.ServerOnboardingDialog.updating_dfe40ef') : t('ui.Dialogs.ServerOnboardingDialog.setting_up_c894bba')
     : setupError
@@ -1147,18 +1153,18 @@ export function ServerOnboardingDialog() {
       {view === 'setup' ? <div className="server-setup-flow">
         <section className="server-setup-intro">
           <span><Sparkles size={13} /> {betaUpdate ? t("ui.Dialogs.ServerOnboardingDialog.signed_beta_update_0664ad0") : t("ui.Dialogs.ServerOnboardingDialog.one_command_handled_for_you_49543ac")}</span>
-          <h3>{betaUpdate ? t("ui.Dialogs.ServerOnboardingDialog.where_is_this_server_running_cba67ef") : t("ui.Dialogs.ServerOnboardingDialog.where_should_your_agents_run_a20926f")}</h3>
+          <h3>{sshOnly ? t('ui.Dialogs.ServerOnboardingDialog.remote_only') : betaUpdate ? t("ui.Dialogs.ServerOnboardingDialog.where_is_this_server_running_cba67ef") : t("ui.Dialogs.ServerOnboardingDialog.where_should_your_agents_run_a20926f")}</h3>
           <p>{betaUpdate ? t("ui.Dialogs.ServerOnboardingDialog.agentsdock_installs_the_verified_beta_pinn_d42fc02") : t("ui.Dialogs.ServerOnboardingDialog.agentsdock_installs_or_updates_agentsserve_18bd75e")}</p>
         </section>
-        <div className="server-setup-targets">
+        {!sshOnly && <div className="server-setup-targets">
           <button type="button" className={target === 'ssh' ? 'active' : ''} aria-pressed={target === 'ssh'} disabled={installing} onClick={() => setTarget('ssh')}>
             <span className="server-target-icon"><Network size={19} /></span><span><strong>{t("ui.Dialogs.ServerOnboardingDialog.remote_machine_d9dd1af")}</strong><small>{t("ui.Dialogs.ServerOnboardingDialog.use_a_server_terminal_or_existing_ssh_acce_bf48cdb")}</small></span>{target === 'ssh' && <span className="server-target-check"><Check size={13} /></span>}
           </button>
           <button type="button" className={target === 'local' ? 'active' : ''} aria-pressed={target === 'local'} disabled={installing} onClick={() => setTarget('local')}>
             <span className="server-target-icon"><Laptop size={19} /></span><span><strong>{t("ui.Dialogs.ServerOnboardingDialog.this_computer_26f9f95")}</strong><small>{t("ui.Dialogs.ServerOnboardingDialog.run_agents_alongside_agentsdock_4f38761")}</small></span>{target === 'local' && <span className="server-target-check"><Check size={13} /></span>}
           </button>
-        </div>
-          {target === 'ssh' && !betaUpdate && <>
+        </div>}
+        {target === 'ssh' && !betaUpdate && <>
           <button type="button" className="server-setup-guide prominent" disabled={installing} onClick={() => {
             setView('manual')
             void window.agentsDock.native.openExternal(AGENTS_SERVER_SETUP_GUIDE_URL)
@@ -1173,9 +1179,9 @@ export function ServerOnboardingDialog() {
           {target === 'ssh' && <label><span>{t("ui.Dialogs.ServerOnboardingDialog.ssh_host_7e873f3")}</span><div className="input-with-icon"><KeyRound size={15} /><input autoFocus list={configuredSSHHosts.length > 0 ? 'agentsdock-configured-ssh-hosts' : undefined} value={sshHost} disabled={installing} onChange={event => setSSHHost(event.target.value)} placeholder={t("ui.Dialogs.ServerOnboardingDialog.user_server_or_ssh_alias_86bea1d")} autoCapitalize="none" autoCorrect="off" />{configuredSSHHosts.length > 0 && <datalist id="agentsdock-configured-ssh-hosts">{configuredSSHHosts.map(host => <option key={host} value={host} />)}</datalist>}</div></label>}
           <label className="server-port-field"><span>{t("ui.Dialogs.ServerOnboardingDialog.agentsserver_port_93ea882")}</span><input name="agentsdock-server-http-port" autoComplete="off" inputMode="numeric" min={1024} max={65535} aria-invalid={port.length > 0 && !validServerPort} value={port} disabled={installing} onChange={event => setPort(event.target.value.replace(/\D/g, '').slice(0, 5))} /></label>
           {target === 'ssh' && <label className="server-password-field"><span>{t('ui.Dialogs.ServerOnboardingDialog.ssh_identity')}</span><div className="server-identity-picker"><input readOnly value={sshIdentityLabel} title={sshIdentityPath} placeholder={t('ui.Dialogs.ServerOnboardingDialog.ssh_identity_placeholder')} /><button type="button" className="quiet-button" disabled={installing} onClick={() => void chooseIdentity()}>{t('ui.Dialogs.ServerOnboardingDialog.ssh_identity_choose')}</button>{sshIdentityPath && <button type="button" className="quiet-button" disabled={installing} onClick={() => { setSSHIdentityPath(''); setSSHIdentityLabel('') }}>{t('ui.Dialogs.ServerOnboardingDialog.ssh_identity_clear')}</button>}</div></label>}
-          {target === 'ssh' && <label className="server-password-field"><span>{t('ui.Dialogs.ServerOnboardingDialog.ssh_password')}</span><input type="password" value={sshPassword} disabled={installing || Boolean(sshIdentityPath)} maxLength={1024} onChange={event => setSSHPassword(event.target.value)} placeholder={t('ui.Dialogs.ServerOnboardingDialog.ssh_password_placeholder')} autoComplete="new-password" /></label>}
+          {target === 'ssh' && capabilities?.sshPassword !== false && <label className="server-password-field"><span>{t('ui.Dialogs.ServerOnboardingDialog.ssh_password')}</span><input type="password" value={sshPassword} disabled={installing || Boolean(sshIdentityPath)} maxLength={1024} onChange={event => setSSHPassword(event.target.value)} placeholder={t('ui.Dialogs.ServerOnboardingDialog.ssh_password_placeholder')} autoComplete="new-password" /></label>}
         </div>
-        <p className="server-setup-help">{target === 'ssh' ? <>{t("ui.Dialogs.ServerOnboardingDialog.ssh_host_key_and_connection_port_come_from_25c52e3")} {configuredSSHHosts.length > 0 && t('ui.Dialogs.ServerOnboardingDialog.ssh_config_hosts_loaded')}</> : t("ui.Dialogs.ServerOnboardingDialog.agentsserver_http_api_port_default_7850_po_9ba1d3d")}</p>
+        <p className="server-setup-help">{sshOnly ? t('ui.Dialogs.ServerOnboardingDialog.windows_ssh_help') : target === 'ssh' ? <>{t("ui.Dialogs.ServerOnboardingDialog.ssh_host_key_and_connection_port_come_from_25c52e3")} {configuredSSHHosts.length > 0 && t('ui.Dialogs.ServerOnboardingDialog.ssh_config_hosts_loaded')}</> : t("ui.Dialogs.ServerOnboardingDialog.agentsserver_http_api_port_default_7850_po_9ba1d3d")}</p>
         <label className="server-setup-team-hub"><input type="checkbox" checked={teamHubHost} disabled={installing} onChange={event => setTeamHubHost(event.target.checked)} /><span><strong>{t('teamNetwork.setup.start')}</strong><small>{betaUpdate ? t('teamNetwork.setup.preserveRole') : t('teamNetwork.setup.privateHost')}</small></span></label>
         {installStartedAt !== null && <div className={`server-setup-status ${setupError ? 'failed' : installing ? 'running' : 'stopped'}`} role="status" aria-live="polite">
           <span className="server-setup-status-icon">{setupError ? <CircleAlert size={15} /> : installing ? <LoaderCircle className="spin" size={15} /> : <Clock3 size={15} />}</span>
@@ -1201,9 +1207,16 @@ export function ServerOnboardingDialog() {
           </div>
         </div>}
         <div className="server-setup-note"><Server size={16} /><span>{t('ui.setup.historyBefore')}<code>~/.agentsdock</code>{t('ui.setup.historyAfter')}</span></div>
-        <footer><button type="button" className="quiet-button" disabled={installing} onClick={() => setOpen(false)}>{t("ui.Dialogs.ServerOnboardingDialog.not_now_a0e63d7")}</button><div className="server-setup-footer-actions">{installing && <button type="button" className="quiet-button danger" disabled={cancelling} onClick={() => void cancelInstall()}>{cancelling ? <LoaderCircle className="spin" size={13} /> : <X size={13} />} {cancelling ? t("ui.Dialogs.ServerOnboardingDialog.cancelling_91b104d") : t("ui.Dialogs.ServerOnboardingDialog.cancel_setup_c17bac1")}</button>}<button type="button" className="primary-button" disabled={installing || !validServerPort || (target === 'ssh' && !sshHost.trim())} onClick={() => void install()}>{installing ? <LoaderCircle className="spin" size={14} /> : setupError ? <RefreshCw size={14} /> : <Download size={14} />} {primaryActionLabel}</button></div></footer>
+        <footer>
+          <button type="button" className="quiet-button" disabled={installing} onClick={() => setOpen(false)}>{t("ui.Dialogs.ServerOnboardingDialog.not_now_a0e63d7")}</button>
+          <div className="server-setup-footer-actions">
+            {installHint && <small role="status">{installHint}</small>}
+            {installing && <button type="button" className="quiet-button danger" disabled={cancelling} onClick={() => void cancelInstall()}>{cancelling ? <LoaderCircle className="spin" size={13} /> : <X size={13} />} {cancelling ? t("ui.Dialogs.ServerOnboardingDialog.cancelling_91b104d") : t("ui.Dialogs.ServerOnboardingDialog.cancel_setup_c17bac1")}</button>}
+            <button type="button" className="primary-button" disabled={installing || !validServerPort || (target === 'ssh' && !sshHost.trim())} onClick={() => void install()}>{installing ? <LoaderCircle className="spin" size={14} /> : setupError ? <RefreshCw size={14} /> : <Download size={14} />} {primaryActionLabel}</button>
+          </div>
+        </footer>
       </div> : <form onSubmit={submit} className="dialog-form server-setup-manual">
-        {capabilities?.reason && <div className="server-setup-note"><Server size={15} /><span>{capabilities.reason}</span></div>}
+        {capabilities?.reason && <div className="server-setup-note"><Server size={15} /><span>{capabilities.sshPassword === false && !capabilities.ssh ? t('ui.Dialogs.ServerOnboardingDialog.windows_missing_ssh') : capabilities.reason}</span></div>}
         <button type="button" className="server-setup-guide" onClick={() => void window.agentsDock.native.openExternal(AGENTS_SERVER_SETUP_GUIDE_URL)}>
           <span className="server-setup-icon"><Server size={19} /></span>
           <span><strong>{t("ui.Dialogs.ServerOnboardingDialog.open_setup_guide_8d9f188")}</strong><small>{t("ui.Dialogs.ServerOnboardingDialog.manual_installation_tailscale_and_cli_auth_87a6a7d")}</small></span>

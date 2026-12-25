@@ -504,6 +504,7 @@ const api: AgentsDockAPI = {
     requestCloseWindow: () => ipcRenderer.invoke('native:request-close-window'),
     minimizeWindow: () => ipcRenderer.invoke('native:minimize-window'),
     toggleMaximizeWindow: () => ipcRenderer.invoke('native:toggle-maximize-window'),
+    setWindowAppearance: appearance => ipcRenderer.invoke('native:window-appearance', appearance),
     completeCloseFlush: (requestId, saved) => ipcRenderer.invoke('native:close-flush-complete', requestId, saved),
     retryStorage: () => ipcRenderer.invoke('native:retry-storage')
   },

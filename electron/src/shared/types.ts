@@ -2068,6 +2068,7 @@ export interface ServerSetupCapabilities {
   available: boolean
   local: boolean
   ssh: boolean
+  sshPassword?: boolean
   reason?: string
 }
 

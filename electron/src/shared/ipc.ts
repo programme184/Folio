@@ -703,6 +703,7 @@ export interface AgentsDockAPI {
     requestCloseWindow(): Promise<boolean>
     minimizeWindow(): Promise<void>
     toggleMaximizeWindow(): Promise<boolean>
+    setWindowAppearance?(appearance: 'light' | 'dark'): Promise<void>
     completeCloseFlush(requestId: string, saved?: boolean): Promise<boolean>
     retryStorage(): Promise<void>
   }

@@ -247,7 +247,7 @@ export function WindowFrameControls() {
   useLocale()
   const [maximized, setMaximized] = useState(false)
   const selectedSessionId = useAppStore(state => state.selectedSessionId)
-  const darwin = document.documentElement.dataset.platform === 'darwin'
+  const nativeCaption = ['darwin', 'win32'].includes(document.documentElement.dataset.platform ?? '')
   const run = (action: () => Promise<unknown>) => { void action().catch(() => undefined) }
   const openLocalIde = (): void => {
     void window.agentsDock.native.openLocalIde(selectedSessionId ?? undefined).catch(error => {
@@ -261,7 +261,7 @@ export function WindowFrameControls() {
     <button type="button" className="window-open-local-ide" title={t(selectedSessionId ? 'native.openSessionIde' : 'native.openLocalIde')} aria-label={t(selectedSessionId ? 'native.openSessionIde' : 'native.openLocalIde')}
       onClick={openLocalIde}><SquareArrowOutUpRight size={15} /></button>
     <WorkspaceLayoutControls />
-    {darwin ? null : <>
+    {nativeCaption ? null : <>
       <button type="button" aria-label={t('window.minimize')} onClick={() => run(() => window.agentsDock.native.minimizeWindow())}><Minus size={14} /></button>
       <button type="button" aria-label={t(maximized ? 'window.restore' : 'window.maximize')} onClick={() => run(async () => setMaximized(await window.agentsDock.native.toggleMaximizeWindow()))}><Square size={12} /></button>
       <button type="button" className="window-frame-close" aria-label={t('native.close')} onClick={() => run(() => window.agentsDock.native.requestCloseWindow())}><X size={15} /></button>

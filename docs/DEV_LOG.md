@@ -1,5 +1,48 @@
 # Public development log
 
+## Windows guided setup over SSH
+
+Windows clients with the system OpenSSH client can open guided setup for
+remote hosts. Setup reads configured aliases and lets OpenSSH use the
+selected private key in place. The Windows workflow uses keys or an SSH
+agent and requires a verified host key. It keeps manual connections
+available and rejects local installation and password automation. The
+dialog keeps its actions accessible when the content needs to scroll.
+
+The local package based on `a69cf53e` uses desktop `1.0.12-beta.8` build
+`1278`. Type checking, compilation and 141 focused tests passed. The
+installed Chinese UI was exercised through first run, manual and guided
+tabs, adding a server through settings, field validation and retry. A
+loopback listener observed Windows OpenSSH client identification twice
+and disconnected before authentication. A real SSH login, AgentsServer
+deployment, server authorization and live provider requests remain
+untested. This local build is unpublished.
+
+## Windows caption controls and portable desktop storage
+
+Windows now uses the native caption overlay for minimize, maximize, restore
+and close, with app tools placed outside its reserved area. Caption colors
+follow the app theme. Native close retains the existing renderer persistence
+handshake. macOS traffic lights and Linux custom controls keep their platform
+behavior.
+
+Packages marked for portable storage keep settings, SQLite data, Chromium
+sessions, caches, temporary files, logs, crash reports and default downloads
+under the data directory beside the application folder. Profile overrides
+are confined to that root, and an unwritable root fails without a fallback
+to roaming application data.
+
+Validation: local changes based on `c72af1a5`, desktop `1.0.12-beta.8` build
+`1278`. TypeScript checks, production compilation and 63 focused tests passed.
+The installed Windows x64 binary was exercised at 125 percent scale through
+its real settings UI and native caption accessibility controls: light/dark
+selection, maximize, restore, minimize, restore from minimized state and
+native close with persistence. An ordinary launch without a profile override
+confirmed the portable directories, with actual Chromium cache files present.
+The local installer was checked not to recreate its old updater cache.
+No AgentsServer or provider workflow was exercised; the Windows Snap hover
+menu was not exercised. Availability: installed local package, unpublished.
+
 ## Connect Electron to the loopback Rust Codex preview
 
 The explicit native desktop preview now connects without the general

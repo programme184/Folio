@@ -21,6 +21,8 @@ import { workspacePathFromInternalLink } from '../shared/workspace-link-url'
 import { LazyTeamHubService } from './team-hub-lazy-service'
 import { TeamHubService } from './team-hub-service'
 import { resolveUserDataPath } from './user-data-path'
+import { configurePortableStorage } from './portable-storage'
+import { platformWindowChrome } from './window-chrome'
 import {
   SECURE_PEER_INVITE_EVENT,
   installSecurePeerDeepLinkLifecycle,
@@ -51,17 +53,18 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'agentsdock-canvas', privileges: { standard: true, secure: true, bypassCSP: true, supportFetchAPI: true, corsEnabled: true, codeCache: true } }
 ])
 
-process.on('uncaughtException', error => { reportStorageError(error); appLog('fatal', 'uncaught exception', errorDetails(error)) })
-process.on('unhandledRejection', reason => { reportStorageError(reason); appLog('fatal', 'unhandled rejection', errorDetails(reason)) })
-
 // Keep the preview app's cache, drafts, and encrypted settings when the
 // production bundle replaces it as the canonical AgentsDock binary.
-app.setPath('userData', resolveUserDataPath(
+const userDataPath = resolveUserDataPath(
   app.getPath('appData'),
   process.resourcesPath,
   app.isPackaged,
   process.env.AGENTSDOCK_USER_DATA
-))
+)
+const portableStorage = configurePortableStorage(app, process.resourcesPath, userDataPath)
+if (!portableStorage) app.setPath('userData', userDataPath)
+process.on('uncaughtException', error => { reportStorageError(error); appLog('fatal', 'uncaught exception', errorDetails(error)) })
+process.on('unhandledRejection', reason => { reportStorageError(reason); appLog('fatal', 'unhandled rejection', errorDetails(reason)) })
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -189,6 +192,12 @@ if (!app.requestSingleInstanceLock()) {
         }
       })
       appLog('main', 'application ready', { version: app.getVersion(), electron: process.versions.electron })
+      if (portableStorage) {
+        appLog('storage', 'portable directories configured', Object.fromEntries(
+          (['userData', 'sessionData', 'temp', 'logs', 'crashDumps', 'downloads'] as const)
+            .map(name => [name, app.getPath(name)])
+        ))
+      }
       appLog('main', 'constructing app service')
       service = new AppService({
         onServerReachable: (profileId, health) => coordinatedUpdates?.serverReachable(profileId, health),
@@ -476,12 +485,7 @@ function installEmbeddedPaneHost(
 }
 
 function createWindow(cascade = 0): BrowserWindow {
-  const platformWindowOptions = process.platform === 'darwin'
-    ? {
-        titleBarStyle: 'hiddenInset' as const,
-        trafficLightPosition: { x: 16, y: 16 }
-      }
-    : {}
+  const platformWindowOptions = platformWindowChrome(process.platform)
   const iconPath = folioWindowIconPath()
   const loadedIcon = iconPath ? nativeImage.createFromPath(iconPath) : null
   // A full 512px image is dropped by the Linux window icon property.
@@ -492,9 +496,8 @@ function createWindow(cascade = 0): BrowserWindow {
     minWidth: 1040,
     minHeight: 680,
     show: false,
-    title: '',
+    title: 'Folio',
     ...(windowIcon ? { icon: windowIcon } : {}),
-    frame: process.platform === 'darwin',
     autoHideMenuBar: process.platform !== 'darwin',
     ...platformWindowOptions,
     backgroundColor: '#171717',
