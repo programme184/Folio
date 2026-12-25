@@ -2,8 +2,8 @@
   "name": "agentsdock-electron",
   "productName": "AgentsDock",
   "desktopName": "agentsdock.desktop",
-  "version": "1.0.12-beta.8",
-  "releaseBuildNumber": "1278",
+  "version": "1.0.12-beta.9",
+  "releaseBuildNumber": "1279",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "pnpm@11.9.0",
@@ -26,7 +26,7 @@
   "build": {
     "appId": "com.zhengyiluo.AgentsDock",
     "productName": "AgentsDock",
-    "buildVersion": "1278",
+    "buildVersion": "1279",
     "asar": true,
     "directories": {
       "output": "dist"

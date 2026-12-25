@@ -101,6 +101,7 @@ describe('desktop release destination migration', () => {
 
   it('does not move Android to the desktop feed', () => {
     expect(read('mobile-react/src/lib/android-update.ts')).toContain('AgentsDock-Releases')
-    expect(read('README.md')).toContain('AgentsDock-Releases/releases/download/android-')
+    expect(read('mobile-react/src/lib/android-update.ts')).toContain('/ZhengyiLuo/AgentsDock-Releases/releases/download/')
+    expect(read('README.md')).toContain('A desktop source build does not build or update mobile apps.')
   })
 })

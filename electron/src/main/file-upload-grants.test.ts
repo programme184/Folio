@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -163,9 +163,20 @@ describe('FileUploadGrantRegistry', () => {
   })
 
   it('rejects a chooser symlink if its target changes before upload and uploads the original canonical target', () => {
-    const { root, first, second } = fixture()
-    const link = join(root, 'chosen.txt')
-    symlinkSync(first, link)
+    const { root } = fixture()
+    const a = join(root, 'a')
+    const b = join(root, 'b')
+    mkdirSync(a)
+    mkdirSync(b)
+    const first = join(a, 'chosen.txt')
+    const second = join(b, 'chosen.txt')
+    writeFileSync(first, 'first')
+    writeFileSync(second, 'second')
+    const alias = join(root, 'alias')
+    const windows = process.platform === 'win32'
+    const link = windows ? join(alias, 'chosen.txt') : join(root, 'chosen.txt')
+    if (windows) symlinkSync(a, alias, 'junction')
+    else symlinkSync(first, link)
     const grants = new FileUploadGrantRegistry()
     grants.register([link], scope)
     const admitted = grants.admit([link], scope, 'chat-a')
@@ -174,8 +185,13 @@ describe('FileUploadGrantRegistry', () => {
     admitted[0].close()
 
     grants.register([link], scope)
-    unlinkSync(link)
-    symlinkSync(second, link)
+    if (windows) {
+      rmdirSync(alias)
+      symlinkSync(b, alias, 'junction')
+    } else {
+      unlinkSync(link)
+      symlinkSync(second, link)
+    }
     expect(() => grants.admit([link], scope, 'chat-a')).toThrow(/choose this file again/i)
   })
 

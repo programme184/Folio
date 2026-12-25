@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { createRendererLoadRecovery } from './renderer-load-recovery'
 
@@ -15,7 +16,7 @@ describe('renderer load recovery', () => {
       maxAttempts: 3
     })
 
-    expect(recovery.recover(-6, 'file:///app/out/renderer/index.html', true)).toBe(true)
+    expect(recovery.recover(-6, pathToFileURL('/app/out/renderer/index.html').href, true)).toBe(true)
     await vi.advanceTimersByTimeAsync(10)
     expect(reload).not.toHaveBeenCalled()
     available = true
@@ -33,9 +34,9 @@ describe('renderer load recovery', () => {
       active: () => true
     })
 
-    expect(recovery.recover(-105, 'file:///app/out/renderer/index.html', true)).toBe(false)
+    expect(recovery.recover(-105, pathToFileURL('/app/out/renderer/index.html').href, true)).toBe(false)
     expect(recovery.recover(-6, 'file:///app/out/renderer/missing.html', true)).toBe(false)
-    expect(recovery.recover(-6, 'file:///app/out/renderer/index.html', false)).toBe(false)
+    expect(recovery.recover(-6, pathToFileURL('/app/out/renderer/index.html').href, false)).toBe(false)
     expect(reload).not.toHaveBeenCalled()
   })
 
@@ -51,7 +52,7 @@ describe('renderer load recovery', () => {
       maxAttempts: 2
     })
 
-    recovery.recover(-6, 'file:///app/out/renderer/index.html', true)
+    recovery.recover(-6, pathToFileURL('/app/out/renderer/index.html').href, true)
     await vi.advanceTimersByTimeAsync(30)
     expect(reload).not.toHaveBeenCalled()
     expect(vi.getTimerCount()).toBe(0)
