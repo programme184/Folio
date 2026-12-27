@@ -140,7 +140,7 @@ fn row_is_supported(row: &Value) -> bool {
 }
 
 fn validate_preferences(row: &Value, request: &Value) -> Result<(), Error> {
-    if !row_is_supported(&row) {
+    if !row_is_supported(row) {
         return Err(error(
             409,
             "native text send requires a supported read-only Codex chat",

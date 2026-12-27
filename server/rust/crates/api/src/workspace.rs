@@ -567,8 +567,8 @@ async fn write(
                     )
                     .map_err(io_error)?;
                 }
-                fs::fchmod(&file, Mode::from_raw_mode(old.metadata.mode() & 0o777))
-                    .map_err(io_error)?;
+                let mode = Mode::from_raw_mode((old.metadata.mode() & 0o777) as _);
+                fs::fchmod(&file, mode).map_err(io_error)?;
                 file.sync_all().map_err(std_io_error)?;
                 let latest = TextFile::open(&fd, name)?;
                 if !latest.writable()

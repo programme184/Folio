@@ -126,13 +126,11 @@ pub fn pristine_summary(row: &Value, event_file: Option<bool>) -> Option<Value> 
     {
         return None;
     }
-    for key in ["latest_non_job_agent_event_seq"] {
-        if map
-            .get(key)
-            .is_some_and(|value| value != 0 && !value.is_null())
-        {
-            return None;
-        }
+    if map
+        .get("latest_non_job_agent_event_seq")
+        .is_some_and(|value| value != 0 && !value.is_null())
+    {
+        return None;
     }
     for key in ["latest_agent_event_seq", "last_read_agent_event_seq"] {
         if !row[key].is_null()
