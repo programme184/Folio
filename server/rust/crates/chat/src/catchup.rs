@@ -2,8 +2,6 @@
 //! The HTTP host supplies the client visibility and redaction policy.
 use crate::sequence::Sequence;
 use serde_json::Value;
-#[cfg(test)]
-use std::fs;
 use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
 #[cfg(unix)]
