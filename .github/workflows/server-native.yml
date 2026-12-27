@@ -20,13 +20,15 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
-      AGENTS_SERVER_CONFIG_DIR: ${{ runner.temp }}/native-config
-      AGENTSDOCK_STATE_DIR: ${{ runner.temp }}/native-state
-      CODEX_SESSIONS_ROOT: ${{ runner.temp }}/native-codex
-      CLAUDE_PROJECTS_ROOT: ${{ runner.temp }}/native-claude
-      CARGO_TARGET_DIR: ${{ runner.temp }}/native-target
       PYTHONPATH: server
     steps:
+      - name: Isolate native test state
+        run: |
+          echo "AGENTS_SERVER_CONFIG_DIR=$RUNNER_TEMP/native-config" >> "$GITHUB_ENV"
+          echo "AGENTSDOCK_STATE_DIR=$RUNNER_TEMP/native-state" >> "$GITHUB_ENV"
+          echo "CODEX_SESSIONS_ROOT=$RUNNER_TEMP/native-codex" >> "$GITHUB_ENV"
+          echo "CLAUDE_PROJECTS_ROOT=$RUNNER_TEMP/native-claude" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/native-target" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
