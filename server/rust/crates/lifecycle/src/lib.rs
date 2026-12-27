@@ -36,6 +36,8 @@ impl std::error::Error for LeaseError {}
 /// replacement inode could let another process bypass a live owner's flock.
 pub struct StateLease {
     _file: File,
+    #[cfg(windows)]
+    _directory: agentsdock_storage::private_directory::Directory,
 }
 
 impl StateLease {
@@ -72,7 +74,17 @@ impl StateLease {
         }
     }
 
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    pub fn acquire(state: &Path) -> Result<Self, LeaseError> {
+        fs::create_dir_all(state)?;
+        let directory = agentsdock_storage::private_directory::Directory::open(state, true)?;
+        let file = windows_lock(&directory, ".server-process.lock", state)?;
+        Ok(Self {
+            _file: file,
+            _directory: directory,
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
     pub fn acquire(_state: &Path) -> Result<Self, LeaseError> {
         Err(LeaseError::Io(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -140,5 +152,19 @@ mod tests {
             StateLease::acquire(&root.0),
             Err(LeaseError::UnsafeLock(_))
         ));
+    }
+}
+
+#[cfg(windows)]
+fn windows_lock(
+    directory: &agentsdock_storage::private_directory::Directory,
+    name: &str,
+    root: &Path,
+) -> Result<File, LeaseError> {
+    let file = directory.lock_file(name)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => Err(LeaseError::Busy(root.join(name))),
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
     }
 }

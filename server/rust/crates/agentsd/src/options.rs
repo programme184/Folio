@@ -94,18 +94,21 @@ mod tests {
             ])
             .is_err()
         );
+        let root = std::env::temp_dir();
+        let bin = root.join("codex-bin");
+        let home = root.join("codex-home");
         let options = parse(&[
             "serve",
             "--state-dir",
             "/tmp/native",
             "--codex-bin",
-            "/usr/bin/codex",
+            bin.to_str().unwrap(),
             "--codex-home",
-            "/tmp/codex",
+            home.to_str().unwrap(),
         ])
         .unwrap()
         .unwrap();
-        assert_eq!(options.codex.unwrap().1, PathBuf::from("/tmp/codex"));
+        assert_eq!(options.codex.unwrap().1, home);
     }
     #[test]
     fn backend_default_matches_legacy_names_precedence_and_invalid_fallback() {

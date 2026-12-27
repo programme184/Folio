@@ -15,6 +15,10 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let Some(options) = options::Options::parse(std::env::args().skip(1))? else {
         return Ok(());
     };
+    #[cfg(windows)]
+    if !options.address.ip().is_loopback() {
+        return Err("Windows native preview requires a loopback listener".into());
+    }
     let token = std::env::var("AGENTSDOCK_AGENT_TOKEN").unwrap_or_default();
     if agentsdock_identity::exact_header_secret(token.as_bytes()).is_none() {
         return Err("AGENTSDOCK_AGENT_TOKEN must be a nonempty ASCII native header secret".into());

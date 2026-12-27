@@ -101,6 +101,7 @@ dependencies = [
 name = "agentsdock-lifecycle"
 version = "0.1.0"
 dependencies = [
+ "agentsdock-storage",
  "libc",
 ]
 
@@ -192,6 +193,7 @@ name = "agentsdock-storage"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

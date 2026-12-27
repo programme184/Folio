@@ -1,0 +1,171 @@
+//! Exercise a real listener without sharing credentials, projects or state.
+#![cfg(windows)]
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    time::Duration,
+};
+
+struct Fixture(PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+struct Server(Child, String);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn launch(state: &Path) -> Child {
+    Command::new(env!("CARGO_BIN_EXE_agentsd"))
+        .args(["serve", "--bind", "127.0.0.1", "--port", "0", "--state-dir"])
+        .arg(state)
+        .env("AGENTSDOCK_AGENT_TOKEN", "native-test-only")
+        .env("AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW", "1")
+        .env_remove("AGENTSDOCK_NATIVE_DESKTOP_PREVIEW")
+        .env_remove("AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+impl Server {
+    fn start(state: &Path) -> Self {
+        let mut server = Self(launch(state), String::new());
+        let mut line = String::new();
+        BufReader::new(server.0.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let event: Value = serde_json::from_str(&line).unwrap();
+        server.1 = event["address"].as_str().unwrap().into();
+        server
+    }
+    fn request(&self, method: &str, path: &str, body: Value, status: u16) -> Value {
+        let mut stream = TcpStream::connect(&self.1).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        let token = if status == 401 {
+            "wrong"
+        } else {
+            "native-test-only"
+        };
+        let bytes = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        write!(stream,"{method} /api/{path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}",self.1,bytes.len()).unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        let (head, payload) = response.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{method} {path} {response}"
+        );
+        serde_json::from_str(payload).unwrap()
+    }
+}
+#[test]
+fn windows_session_lifecycle() {
+    let tmp = std::env::temp_dir().join(format!(
+        "folio-native-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&tmp).unwrap();
+    let root = Fixture(tmp);
+    let state = root.0.join("state");
+    let cwd = root.0.join("测试");
+    fs::create_dir_all(cwd.join("项目")).unwrap();
+    fs::write(cwd.join("skip.txt"), "ignored").unwrap();
+    let server = Server::start(&state);
+    let mut second = launch(&state);
+    for _ in 0..80 {
+        if second.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if second.try_wait().unwrap().is_none() {
+        let _ = second.kill();
+    }
+    let out = second.wait_with_output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Another process owns"));
+    server.request("GET", "sessions", Value::Null, 401);
+    let escaped = cwd
+        .to_str()
+        .unwrap()
+        .as_bytes()
+        .iter()
+        .map(|b| format!("%{b:02X}"))
+        .collect::<String>();
+    let folders = server.request(
+        "GET",
+        &format!("working-directories/complete?path={escaped}"),
+        Value::Null,
+        200,
+    );
+    assert_eq!(folders["suggestions"].as_array().unwrap().len(), 1);
+    assert_eq!(folders["suggestions"][0]["name"], "项目");
+    assert!(
+        folders["drives"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(&cwd.to_str().unwrap()[..3]))
+    );
+    let created = server.request(
+        "POST",
+        "sessions",
+        json!({"backend":"codex","cwd":cwd}),
+        200,
+    );
+    let id = created["session"]["id"].as_str().unwrap();
+    let path = format!("sessions/{id}");
+    server.request("PATCH", &path, json!({"title":"跨进程保存"}), 200);
+    let ws = format!("{path}/workspace");
+    let get =
+        |suffix: &str, status| server.request("GET", &format!("{ws}{suffix}"), Value::Null, status);
+    assert_eq!(get("", 200)["root"], json!(cwd));
+    fs::write(cwd.join("binary"), [0, 255]).unwrap();
+    get("/file?path=binary", 415);
+    fs::write(cwd.join("large"), vec![0u8; 2 * 1024 * 1024 + 1]).unwrap();
+    get("/file?path=large", 413);
+    get("/file?path=CON", 400);
+    get("/file?path=skip.txt", 401);
+    assert_eq!(get("/entries", 200)["entries"][0]["name"], "项目");
+    assert_eq!(get("/search?q=skip", 200)["entries"][0]["path"], "skip.txt");
+    get("/file?path=../outside", 400);
+    get("/file?path=skip.txt%3Astream", 400);
+    fs::hard_link(cwd.join("skip.txt"), cwd.join("alias")).unwrap();
+    get("/file?path=alias", 400);
+    fs::remove_file(cwd.join("alias")).unwrap();
+    fs::write(cwd.join("项目/内容.md"), "初稿").unwrap();
+    let url = "/file?path=%E9%A1%B9%E7%9B%AE%2F%E5%86%85%E5%AE%B9.md";
+    let old = get(url, 200);
+    assert_eq!(old["content"], "初稿");
+    let update =
+        json!({"path":"项目/内容.md","expected_revision":old["revision"],"content":"新稿"});
+    server.request("PUT", &format!("{ws}/file"), update.clone(), 200);
+    server.request("PUT", &format!("{ws}/file"), update, 409);
+    assert_eq!(get(url, 200)["content"], "新稿");
+
+    drop(server);
+    let restarted = Server::start(&state);
+    let detail = restarted.request("GET", &path, Value::Null, 200);
+    assert_eq!(detail["session"]["title"], "跨进程保存");
+    assert_eq!(
+        restarted.request("GET", &format!("{ws}{url}"), Value::Null, 200)["content"],
+        "新稿"
+    );
+}

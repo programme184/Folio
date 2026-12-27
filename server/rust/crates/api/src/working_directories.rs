@@ -8,14 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
-use std::{
-    collections::HashMap,
-    ffi::{CStr, CString},
-    fs,
-    io::ErrorKind,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::HashMap, fs, io::ErrorKind, path::Path, sync::Arc};
 use tokio::sync::Semaphore;
 
 const MAX_LIMIT: usize = 50;
@@ -66,6 +59,10 @@ pub async fn complete(
             "working directory paths cannot contain NUL bytes",
         );
     }
+    #[cfg(windows)]
+    if raw.replace('/', "\\").starts_with("\\\\") {
+        return error(StatusCode::BAD_REQUEST, "Use a local drive path.");
+    }
     let Ok(permit) = SCANS.try_acquire() else {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -99,6 +96,7 @@ fn setting(suffix: &str) -> Option<String> {
     })
 }
 
+#[cfg(unix)]
 fn expand_home(path: &str, home: &str) -> String {
     let Some(path_tail) = path.strip_prefix('~') else {
         return path.into();
@@ -116,7 +114,9 @@ fn expand_home(path: &str, home: &str) -> String {
     }
 }
 
+#[cfg(unix)]
 fn user_home(name: &str) -> Option<String> {
+    use std::ffi::{CStr, CString};
     let name = CString::new(name).ok()?;
     let mut record = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut result = std::ptr::null_mut();
@@ -143,7 +143,8 @@ fn user_home(name: &str) -> Option<String> {
     }
 }
 
-fn scan(raw: &str, limit: usize) -> Value {
+#[cfg(unix)]
+fn resolve(raw: &str) -> (String, String, String, bool) {
     let home = std::env::home_dir()
         .and_then(|path| path.into_os_string().into_string().ok())
         .unwrap_or_else(|| "/tmp".into());
@@ -183,12 +184,62 @@ fn scan(raw: &str, limit: usize) -> Value {
                 )
             })
     };
+    (
+        normalized.clone(),
+        base.to_owned(),
+        prefix.to_owned(),
+        exists,
+    )
+}
+
+#[cfg(windows)]
+fn resolve(raw: &str) -> (String, String, String, bool) {
+    use std::path::PathBuf;
+    let home = std::env::home_dir().unwrap_or_else(std::env::temp_dir);
+    let default = setting("AGENT_CWD")
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| home.clone());
+    let input = raw.replace('/', "\\");
+    let path = match input.as_str() {
+        "" => default,
+        "~" => home,
+        value if value.starts_with("~\\") => home.join(&value[2..]),
+        value
+            if value.len() == 2
+                && value.as_bytes()[0].is_ascii_alphabetic()
+                && value.ends_with(':') =>
+        {
+            PathBuf::from(format!("{value}\\"))
+        }
+        value => default.join(value),
+    };
+    let resolved = std::path::absolute(&path).unwrap_or(path);
+    let name = resolved.to_string_lossy().into_owned();
+    if resolved.is_dir() {
+        return (name.clone(), name, String::new(), true);
+    }
+    let base = resolved
+        .parent()
+        .unwrap_or(&resolved)
+        .to_string_lossy()
+        .into_owned();
+    let prefix = resolved
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    (name, base, prefix, false)
+}
+
+fn scan(raw: &str, limit: usize) -> Value {
+    let (normalized, base, prefix, exists) = resolve(raw);
     let mut candidates = Vec::new();
     let mut truncated = false;
     let mut message = None;
-    match fs::read_dir(base) {
+    match fs::read_dir(&base) {
         Ok(entries) => {
-            let folded_prefix = casefold(prefix);
+            let folded_prefix = casefold(&prefix);
             for (index, entry) in entries.enumerate() {
                 if index == SCAN_LIMIT {
                     truncated = true;
@@ -228,14 +279,35 @@ fn scan(raw: &str, limit: usize) -> Value {
         .into_iter()
         .take(limit)
         .map(|(_, name, symlink)| {
-            let separator = if base.ends_with('/') { "" } else { "/" };
-            json!({"name":name,"path":format!("{base}{separator}{name}/"),"symlink":symlink})
+            let slash = std::path::MAIN_SEPARATOR_STR;
+            let separator = if base.ends_with(slash) { "" } else { slash };
+            json!({"name":name,"path":format!("{base}{separator}{name}{slash}"),"symlink":symlink})
         })
         .collect();
-    json!({"input":raw,"resolved_path":normalized,"exists":exists,"base_path":base,
-        "suggestions":suggestions,"truncated":truncated,"message":message})
+    let response = json!({"input":raw,"resolved_path":normalized,"exists":exists,"base_path":base,
+        "suggestions":suggestions,"truncated":truncated,"message":message});
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLogicalDrives() -> u32;
+        }
+        // SAFETY: this API takes no pointers and returns a drive bitmask.
+        let mask = unsafe { GetLogicalDrives() };
+        let mut response = response;
+        response["drives"] = json!(
+            (b'A'..=b'Z')
+                .filter(|d| mask & (1u32 << (d - b'A')) != 0)
+                .map(|d| format!("{}:{}", d as char, std::path::MAIN_SEPARATOR))
+                .collect::<Vec<_>>()
+        );
+        response
+    }
+    #[cfg(not(windows))]
+    response
 }
 
+#[cfg(unix)]
 fn normalize(path: &str) -> String {
     let root = if path.starts_with("//") && !path.starts_with("///") {
         "//"

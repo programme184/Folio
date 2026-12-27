@@ -7,20 +7,32 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+#[cfg(unix)]
 use rustix::fd::OwnedFd;
+#[cfg(unix)]
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
+use std::{fs::File, io::Write};
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use agentsdock_storage::private_directory::Directory as OwnedFd;
 use std::{
-    fs::{File, Metadata},
-    io::{Read, Write},
-    os::unix::fs::MetadataExt,
+    fs::Metadata,
+    io::Read,
     path::{Component, PathBuf},
     sync::{Arc, Mutex},
 };
+#[cfg(windows)]
+use windows::*;
 
 const MAX_TEXT: usize = 2 * 1024 * 1024;
 const MAX_ENTRIES: usize = 20_000;
+#[cfg(unix)]
 const READ_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NOFOLLOW)
@@ -30,6 +42,12 @@ static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 type Failure = (StatusCode, Json<Value>);
 type Result<T> = std::result::Result<T, Failure>;
 
+#[cfg(unix)]
+fn modified_ns(meta: &Metadata) -> i64 {
+    meta.mtime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(meta.mtime_nsec())
+}
 pub fn routes() -> Router<Arc<ServiceState>> {
     Router::new()
         .route("/api/sessions/{id}/workspace", get(info))
@@ -43,6 +61,7 @@ pub fn routes() -> Router<Arc<ServiceState>> {
         )
 }
 
+#[cfg(unix)]
 pub fn capability() -> Value {
     json!({
         "available": true, "required": false, "version": 1,
@@ -57,6 +76,7 @@ fn fail(status: StatusCode, code: &str, message: &str) -> Failure {
     )
 }
 
+#[cfg(unix)]
 fn io_error(error: rustix::io::Errno) -> Failure {
     use rustix::io::Errno;
     match error {
@@ -79,6 +99,7 @@ fn io_error(error: rustix::io::Errno) -> Failure {
     }
 }
 
+#[cfg(unix)]
 fn std_io_error(error: std::io::Error) -> Failure {
     io_error(rustix::io::Errno::from_io_error(&error).unwrap_or(rustix::io::Errno::IO))
 }
@@ -125,12 +146,17 @@ fn parts(path: &str) -> Result<Vec<&str>> {
     Ok(parts)
 }
 
+#[cfg(unix)]
+fn preview_enabled(state: &ServiceState) -> bool {
+    state.native_desktop_preview
+}
 struct Workspace {
     root: PathBuf,
     archived: bool,
 }
 
 impl Workspace {
+    #[cfg(unix)]
     fn open(&self) -> Result<OwnedFd> {
         // Pin each directory from / so replacing a saved ancestor with a
         // symlink cannot silently relocate the chat's workspace.
@@ -153,6 +179,7 @@ impl Workspace {
     }
 }
 
+#[cfg(unix)]
 fn open_directory(parent: &OwnedFd, name: impl rustix::path::Arg) -> Result<OwnedFd> {
     fs::openat(parent, name, READ_FLAGS | OFlags::DIRECTORY, Mode::empty()).map_err(io_error)
 }
@@ -169,7 +196,7 @@ where
                 "Workspace temporarily unavailable.",
             )
         };
-        if !state.native_desktop_preview || state.ownership.validate().is_err() {
+        if !preview_enabled(&state) || state.ownership.validate().is_err() {
             return Err(unavailable());
         }
         let permit = WORKERS.try_acquire().map_err(|_| unavailable())?;
@@ -235,6 +262,7 @@ async fn info(State(state): State<Arc<ServiceState>>, Path(id): Path<String>) ->
     .await
 }
 
+#[cfg(unix)]
 fn directory_entries(fd: &OwnedFd, prefix: &str, archived: bool) -> Result<Vec<Value>> {
     let mut entries = Vec::new();
     for (index, item) in Dir::read_from(fd).map_err(io_error)?.enumerate() {
@@ -349,8 +377,14 @@ struct TextFile {
 
 impl TextFile {
     fn open(parent: &OwnedFd, name: &str) -> Result<Self> {
+        #[cfg(windows)]
+        let file = parent.open_regular(name).map_err(std_io_error)?;
+        #[cfg(unix)]
         let file =
             File::from(fs::openat(parent, name, READ_FLAGS, Mode::empty()).map_err(io_error)?);
+        #[cfg(windows)]
+        let (volume, index) =
+            agentsdock_storage::private_directory::identity(&file).map_err(std_io_error)?;
         let metadata = file.metadata().map_err(std_io_error)?;
         if !metadata.is_file() {
             return Err(invalid_path());
@@ -366,10 +400,19 @@ impl TextFile {
             return Err(too_large());
         }
         let mut digest = Sha256::new();
-        digest.update(metadata.dev().to_le_bytes());
-        digest.update(metadata.ino().to_le_bytes());
-        digest.update(metadata.ctime().to_le_bytes());
-        digest.update(metadata.ctime_nsec().to_le_bytes());
+        #[cfg(windows)]
+        {
+            digest.update(volume.to_le_bytes());
+            digest.update(index.to_le_bytes());
+            digest.update(modified_ns(&metadata).to_le_bytes());
+        }
+        #[cfg(unix)]
+        {
+            digest.update(metadata.dev().to_le_bytes());
+            digest.update(metadata.ino().to_le_bytes());
+            digest.update(metadata.ctime().to_le_bytes());
+            digest.update(metadata.ctime_nsec().to_le_bytes());
+        }
         digest.update(&bytes);
         let revision = format!("{:x}", digest.finalize());
         let text = String::from_utf8(bytes)
@@ -390,13 +433,20 @@ impl TextFile {
     }
 
     fn writable(&self) -> bool {
-        self.metadata.nlink() == 1 && self.metadata.mode() & 0o222 != 0
+        #[cfg(windows)]
+        {
+            !self.metadata.permissions().readonly()
+        }
+        #[cfg(unix)]
+        {
+            self.metadata.nlink() == 1 && self.metadata.mode() & 0o222 != 0
+        }
     }
 
     fn response(&self, ws: &Workspace, path: &str, name: &str) -> Value {
         json!({
             "root":ws.root,"path":path,"name":name,"content":self.text,"revision":self.revision,
-            "size":self.text.len(),"mtime_ns":self.metadata.mtime().saturating_mul(1_000_000_000).saturating_add(self.metadata.mtime_nsec()),
+            "size":self.text.len(),"mtime_ns":modified_ns(&self.metadata),
             "writable":!ws.archived && self.writable(),"scope":"workspace",
         })
     }
@@ -458,55 +508,72 @@ async fn write(
                 "This file cannot be replaced safely.",
             ));
         }
-        let temp = format!(".agentsdock-{}.tmp", uuid::Uuid::new_v4().simple());
-        let mut file = File::from(
-            fs::openat(
-                &fd,
-                &temp,
-                OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL,
-                Mode::RUSR | Mode::WUSR,
-            )
-            .map_err(io_error)?,
-        );
-        let result = (|| {
-            file.write_all(text.as_bytes()).map_err(std_io_error)?;
-            let created = file.metadata().map_err(std_io_error)?;
-            if (created.uid(), created.gid()) != (old.metadata.uid(), old.metadata.gid()) {
-                fs::fchown(
-                    &file,
-                    Some(rustix::process::Uid::from_raw(old.metadata.uid())),
-                    Some(rustix::process::Gid::from_raw(old.metadata.gid())),
-                )
-                .map_err(io_error)?;
-            }
-            fs::fchmod(&file, Mode::from_raw_mode(old.metadata.mode() & 0o777))
-                .map_err(io_error)?;
-            file.sync_all().map_err(std_io_error)?;
-            let latest = TextFile::open(&fd, name)?;
-            if !latest.writable()
-                || latest.revision != old.revision
-                || (
-                    latest.metadata.dev(),
-                    latest.metadata.ino(),
-                    latest.metadata.ctime(),
-                    latest.metadata.ctime_nsec(),
-                ) != (
-                    old.metadata.dev(),
-                    old.metadata.ino(),
-                    old.metadata.ctime(),
-                    old.metadata.ctime_nsec(),
-                )
-            {
-                return Err(conflict());
-            }
-            fs::renameat(&fd, &temp, &fd, *name).map_err(io_error)?;
-            fs::fsync(&fd).map_err(io_error)?;
+        #[cfg(windows)]
+        {
+            fd.replace_text(name, text.as_bytes(), || {
+                TextFile::open(&fd, name).is_ok_and(|f| f.writable() && f.revision == old.revision)
+            })
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::WouldBlock {
+                    conflict()
+                } else {
+                    std_io_error(e)
+                }
+            })?;
             Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
-        })();
-        if result.is_err() {
-            let _ = fs::unlinkat(&fd, &temp, AtFlags::empty());
         }
-        result
+        #[cfg(unix)]
+        {
+            let temp = format!(".agentsdock-{}.tmp", uuid::Uuid::new_v4().simple());
+            let mut file = File::from(
+                fs::openat(
+                    &fd,
+                    &temp,
+                    OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL,
+                    Mode::RUSR | Mode::WUSR,
+                )
+                .map_err(io_error)?,
+            );
+            let result = (|| {
+                file.write_all(text.as_bytes()).map_err(std_io_error)?;
+                let created = file.metadata().map_err(std_io_error)?;
+                if (created.uid(), created.gid()) != (old.metadata.uid(), old.metadata.gid()) {
+                    fs::fchown(
+                        &file,
+                        Some(rustix::process::Uid::from_raw(old.metadata.uid())),
+                        Some(rustix::process::Gid::from_raw(old.metadata.gid())),
+                    )
+                    .map_err(io_error)?;
+                }
+                fs::fchmod(&file, Mode::from_raw_mode(old.metadata.mode() & 0o777))
+                    .map_err(io_error)?;
+                file.sync_all().map_err(std_io_error)?;
+                let latest = TextFile::open(&fd, name)?;
+                if !latest.writable()
+                    || latest.revision != old.revision
+                    || (
+                        latest.metadata.dev(),
+                        latest.metadata.ino(),
+                        latest.metadata.ctime(),
+                        latest.metadata.ctime_nsec(),
+                    ) != (
+                        old.metadata.dev(),
+                        old.metadata.ino(),
+                        old.metadata.ctime(),
+                        old.metadata.ctime_nsec(),
+                    )
+                {
+                    return Err(conflict());
+                }
+                fs::renameat(&fd, &temp, &fd, *name).map_err(io_error)?;
+                fs::fsync(&fd).map_err(io_error)?;
+                Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+            })();
+            if result.is_err() {
+                let _ = fs::unlinkat(&fd, &temp, AtFlags::empty());
+            }
+            result
+        }
     })
     .await
 }

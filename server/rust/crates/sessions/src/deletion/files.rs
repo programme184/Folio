@@ -29,19 +29,19 @@ pub fn validate_identity(value: &str) -> io::Result<()> {
 }
 pub fn owned_files(root: &Path, id: &str) -> io::Result<Report> {
     valid_id(id)?;
-    unix::owned_files(root, id)
+    platform::owned_files(root, id)
 }
 pub fn local_roots(state: &Path, id: &str) -> io::Result<Report> {
     valid_id(id)?;
-    unix::local_roots(state, id)
+    platform::local_roots(state, id)
 }
 pub fn local_tree(parent: &Path, id: &str) -> io::Result<Report> {
     valid_id(id)?;
-    unix::local_tree(parent, id)
+    platform::local_tree(parent, id)
 }
 
 #[cfg(unix)]
-mod unix {
+mod platform {
     use super::*;
     use std::{
         ffi::{CStr, CString, OsString},
@@ -402,25 +402,72 @@ mod unix {
         }
     }
 }
-#[cfg(not(unix))]
-mod unix {
+#[cfg(windows)]
+mod platform {
     use super::*;
-    pub(super) fn owned_files(_: &Path, _: &str) -> io::Result<Report> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native cleanup requires Unix directory descriptors",
-        ))
+    use agentsdock_storage::private_directory::Directory;
+    fn optional(result: io::Result<Directory>) -> io::Result<Option<Directory>> {
+        match result {
+            Ok(dir) => Ok(Some(dir)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
-    pub(super) fn local_roots(_: &Path, _: &str) -> io::Result<Report> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native cleanup requires Unix directory descriptors",
-        ))
+    pub(super) fn owned_files(root: &Path, id: &str) -> io::Result<Report> {
+        let mut report = Report::default();
+        let Some(root) = optional(Directory::open(root, true))? else {
+            return Ok(report);
+        };
+        for entry in root.entries()? {
+            let owned = |dir: &Directory| {
+                let Some(data) = dir.read("meta.json", 1024 * 1024)? else {
+                    return Ok(false);
+                };
+                let Ok(text) = std::str::from_utf8(&data) else {
+                    return Ok(false);
+                };
+                let Ok(value) = agentsdock_contracts::json::parse(text) else {
+                    return Ok(false);
+                };
+                Ok(crate::scalar::trim(&crate::scalar::or_string(&value["session_id"], "")) == id)
+            };
+            record(&mut report, &entry, root.retire_tree(&entry, owned));
+        }
+        Ok(report)
     }
-    pub(super) fn local_tree(_: &Path, _: &str) -> io::Result<Report> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native cleanup requires Unix directory descriptors",
-        ))
+    fn record(report: &mut Report, category: &str, result: io::Result<bool>) {
+        match result {
+            Ok(true) => report.removed += 1,
+            Ok(false) => (),
+            Err(error) => report
+                .failures
+                .push((category.to_owned(), error.to_string())),
+        }
+    }
+    fn retire(parent: &Directory, id: &str) -> io::Result<bool> {
+        // Windows path lookup is case-insensitive but session IDs are not.
+        if !parent.entries()?.iter().any(|entry| entry == id) {
+            return Ok(false);
+        }
+        parent.retire_tree(id, |_| Ok(true))
+    }
+    pub(super) fn local_roots(state: &Path, id: &str) -> io::Result<Report> {
+        let mut report = Report::default();
+        let Some(root) = optional(Directory::open(state, true))? else {
+            return Ok(report);
+        };
+        for category in ["sessions", "code_diffs"] {
+            if let Some(parent) = optional(root.open_child(category, true))? {
+                record(&mut report, category, retire(&parent, id));
+            }
+        }
+        Ok(report)
+    }
+    pub(super) fn local_tree(path: &Path, id: &str) -> io::Result<Report> {
+        let mut report = Report::default();
+        if let Some(parent) = optional(Directory::open(path, true))? {
+            record(&mut report, id, retire(&parent, id));
+        }
+        Ok(report)
     }
 }

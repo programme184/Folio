@@ -141,6 +141,15 @@ async fn create_inner(state: Arc<ServiceState>, mut request: Value) -> Result<Va
     let cwd = cwd
         .canonicalize()
         .map_err(|_| error(400, "working directory does not exist"))?;
+    // Keep conventional drive paths in chat metadata when they resolve
+    // identically. Never strip device prefixes from arbitrary paths.
+    #[cfg(windows)]
+    let cwd = cwd
+        .to_str()
+        .and_then(|s| s.strip_prefix(r"\\?\"))
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute() && p.canonicalize().is_ok_and(|resolved| resolved == cwd))
+        .unwrap_or(cwd);
     if !cwd.is_dir() {
         return Err(error(400, "working directory must be a directory"));
     }
@@ -218,7 +227,11 @@ pub(crate) fn timestamp() -> Result<String, Error> {
     let mut utc = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: both pointers refer to valid, properly aligned stack storage.
     let utc = unsafe {
-        if libc::gmtime_r(&seconds, utc.as_mut_ptr()).is_null() {
+        #[cfg(unix)]
+        let failed = libc::gmtime_r(&seconds, utc.as_mut_ptr()).is_null();
+        #[cfg(windows)]
+        let failed = libc::gmtime_s(utc.as_mut_ptr(), &seconds) != 0;
+        if failed {
             return Err(error(500, "clock conversion failed"));
         }
         utc.assume_init()

@@ -4,6 +4,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(windows)]
+#[path = "windows_private.rs"]
+pub mod private_directory;
 #[cfg(unix)]
 pub mod private_directory;
 
@@ -91,9 +94,13 @@ impl JournalBatch {
     pub fn open(path: &Path) -> io::Result<Self> {
         let file = OpenOptions::new()
             .read(true)
-            .append(true)
+            .write(true)
+            .append(!cfg!(windows))
             .create(true)
             .open(path)?;
+        // Windows append-only handles cannot truncate on rollback.
+        #[cfg(windows)]
+        std::io::Seek::seek(&mut &file, std::io::SeekFrom::End(0))?;
         let original_size = file.metadata()?.len();
         Ok(Self {
             file,

@@ -4,6 +4,7 @@
 use pyo3::{exceptions::PyValueError, prelude::*};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
+#[cfg(unix)]
 use std::os::fd::BorrowedFd;
 
 #[pyclass]
@@ -47,7 +48,22 @@ pub fn event_lines_fd(fd: i32, start: u64, require_newline: bool) -> PyResult<Na
     }
     // SAFETY: the caller owns an open file for the duration of this call.
     // try_clone_to_owned duplicates it before the Python object can close it.
+    #[cfg(unix)]
     let borrowed = unsafe { BorrowedFd::borrow_raw(fd) };
+    #[cfg(windows)]
+    let borrowed = {
+        // Resolve the descriptor in Python's own CRT before duplicating it.
+        let handle = Python::attach(|py| {
+            py.import("msvcrt")?
+                .call_method1("get_osfhandle", (fd,))?
+                .extract::<isize>()
+        })?;
+        if handle == 0 || handle == -1 {
+            return Err(PyValueError::new_err("invalid event file handle"));
+        }
+        // SAFETY: Python owns this live file while the GIL is held.
+        unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(handle as _) }
+    };
     let owned = borrowed.try_clone_to_owned()?;
     let mut file = File::from(owned);
     file.seek(SeekFrom::Start(start))?;

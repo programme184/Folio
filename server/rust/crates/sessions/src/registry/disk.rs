@@ -184,7 +184,12 @@ impl Io for Disk {
         self.validate()?;
         // A prepared undo record must never outlive its pre-transaction file.
         // This also stabilizes a preceding non-fsync coalesced publication.
-        match fs::File::open(&self.path) {
+        // FlushFileBuffers requires a writable handle on Windows.
+        match fs::OpenOptions::new()
+            .read(true)
+            .write(cfg!(windows))
+            .open(&self.path)
+        {
             Ok(file) => file.sync_all().map_err(|e| Error::storage(e.to_string()))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(Error::storage(e.to_string())),

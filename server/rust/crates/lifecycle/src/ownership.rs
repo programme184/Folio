@@ -39,8 +39,37 @@ pub struct ExecutionOwnership {
     path: PathBuf,
     pid: u32,
     identity: (u64, u64),
+    #[cfg(windows)]
+    _admin: agentsdock_storage::private_directory::Directory,
 }
 impl ExecutionOwnership {
+    #[cfg(windows)]
+    pub fn acquire(state: &Path) -> Result<Self, LeaseError> {
+        use agentsdock_storage::private_directory::{Directory, identity};
+        fs::create_dir_all(state)?;
+        let root = Directory::open(state, true)?;
+        let admin = root.child("admin", true)?;
+        let path = fs::canonicalize(state)?.join("admin");
+        let file = crate::windows_lock(&admin, "state-owner.lock", &path)?;
+        Ok(Self {
+            identity: identity(&file)?,
+            file,
+            path: path.join("state-owner.lock"),
+            pid: std::process::id(),
+            _admin: admin,
+        })
+    }
+    #[cfg(windows)]
+    pub fn validate(&self) -> Result<(), LeaseError> {
+        use agentsdock_storage::private_directory::identity;
+        if self.pid != std::process::id()
+            || identity(&self.file)? != self.identity
+            || identity(&File::open(&self.path)?)? != self.identity
+        {
+            return Err(LeaseError::UnsafeLock(self.path.clone()));
+        }
+        Ok(())
+    }
     #[cfg(unix)]
     pub fn acquire(state: &Path) -> Result<Self, LeaseError> {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
@@ -93,7 +122,7 @@ impl ExecutionOwnership {
         }
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub fn acquire(_state: &Path) -> Result<Self, LeaseError> {
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
@@ -101,7 +130,7 @@ impl ExecutionOwnership {
         )
         .into())
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     pub fn validate(&self) -> Result<(), LeaseError> {
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,

@@ -17545,3 +17545,7 @@ Windows validation used two disposable VSCodium profiles. The second restored th
 ### IDE startup and identity
 
 Use the tree asset for the workbench and empty editor. Seed Code OSS startup colors before opening a fresh profile and preserve the selected theme across projects. The desktop tests passed (275), as did the three workbench patch tests. Verified the installed tree visually on Windows. First-frame timing has not been measured.
+
+### Windows Rust migration checkpoint
+
+Ported process ownership, file identity, journal recovery, session storage, working-directory completion and opt-in workspace file access. Windows passed 108 workspace tests including the bridge. The route probe still fails with 182 undetected methods and HTTP 503. See server/rust/WINDOWS_PARITY.md for reproduction and limits. Python remains installed and active. Linux was not tested.

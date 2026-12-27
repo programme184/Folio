@@ -15,6 +15,10 @@ use std::sync::Arc;
 
 pub fn routes() -> Router<Arc<ServiceState>> {
     let routes = Router::new()
+        .route(
+            "/api/working-directories/complete",
+            get(super::working_directories::complete),
+        )
         .route("/api/health", get(health))
         .route("/api/sessions", get(list_sessions))
         .route("/api/sessions", post(super::session_creation::create))
@@ -34,13 +38,9 @@ pub fn routes() -> Router<Arc<ServiceState>> {
             "/api/sessions/{session_id}/order",
             post(super::session_metadata::order),
         );
+    let routes = routes.merge(super::workspace::routes());
     #[cfg(unix)]
     let routes = routes
-        .merge(super::workspace::routes())
-        .route(
-            "/api/working-directories/complete",
-            get(super::working_directories::complete),
-        )
         .route(
             "/api/sessions/{session_id}/turns",
             post(super::turn_admission::post),

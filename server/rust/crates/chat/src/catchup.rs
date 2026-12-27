@@ -2,9 +2,18 @@
 //! The HTTP host supplies the client visibility and redaction policy.
 use crate::sequence::Sequence;
 use serde_json::Value;
-use std::fs::{self, File, Metadata};
+#[cfg(test)]
+use std::fs;
+use std::fs::{File, Metadata};
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
-use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
+fn identity(file: &File) -> io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = file.metadata()?;
+    Ok((m.dev(), m.ino()))
+}
+#[cfg(windows)]
+use agentsdock_storage::private_directory::identity;
 use std::path::Path;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -28,9 +37,8 @@ impl Continuation {
         }
     }
 
-    fn matches(&self, metadata: &Metadata) -> bool {
-        self.device == metadata.dev()
-            && self.inode == metadata.ino()
+    fn matches(&self, metadata: &Metadata, id: (u64, u64)) -> bool {
+        (self.device, self.inode) == id
             && self.size <= metadata.len()
             && self.offset <= metadata.len()
     }
@@ -79,12 +87,13 @@ where
         }
         Err(error) => return Err(error.into()),
     };
+    let id = identity(&file).map_err(E::from)?;
     let opened = file.metadata().map_err(E::from)?;
     // A byte offset is valid only for the exact sequence cursor produced by
     // that page. Reusing it after a failed send with an older `after` would
     // silently skip rows even if the inode has not changed.
     let start =
-        if previous.is_some_and(|cursor| cursor.matches(&opened) && cursor.scanned == *after) {
+        if previous.is_some_and(|cursor| cursor.matches(&opened, id) && cursor.scanned == *after) {
             continuation.offset
         } else {
             0
@@ -130,24 +139,14 @@ where
         }
     }
     let finished = reader.get_ref().metadata().map_err(E::from)?;
-    let current = fs::metadata(path).ok();
-    let stable = opened.dev() == finished.dev()
-        && opened.ino() == finished.ino()
-        && opened.len() <= finished.len()
+    let stable = opened.len() <= finished.len()
         && next_offset <= finished.len()
-        && current
-            .as_ref()
-            .is_some_and(|now| now.dev() == opened.dev() && now.ino() == opened.ino());
-    let generation = if stable {
-        &finished
-    } else {
-        current.as_ref().unwrap_or(&finished)
-    };
+        && File::open(path).and_then(|file| identity(&file)).ok() == Some(id);
     continuation = Continuation {
         offset: if stable { next_offset } else { 0 },
-        device: generation.dev(),
-        inode: generation.ino(),
-        size: generation.len(),
+        device: id.0,
+        inode: id.1,
+        size: finished.len(),
         scanned: scanned.clone(),
     };
     Ok(Page {

@@ -18,9 +18,7 @@ mod turn_admission;
 mod turn_control;
 #[cfg(unix)]
 mod turn_queue;
-#[cfg(unix)]
 mod working_directories;
-#[cfg(unix)]
 mod workspace;
 use agentsdock_lifecycle::ProcessOwnership;
 use axum::{Router, middleware};
