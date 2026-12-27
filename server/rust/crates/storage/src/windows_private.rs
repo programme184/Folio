@@ -98,6 +98,18 @@ impl Directory {
         }
         self.open_child(component, private)
     }
+    pub fn create_entry(&self, name: &str, directory: bool) -> io::Result<File> {
+        let path = self.path.join(checked(name)?);
+        if directory {
+            fs::create_dir(&path)?;
+            let child = self.open_child(name, false)?;
+            return child._pins.0.try_clone();
+        }
+        let f = options().write(true).create_new(true).open(path)?;
+        identity(&f)?;
+        f.sync_all()?;
+        Ok(f)
+    }
     pub fn read_entries(&self) -> io::Result<fs::ReadDir> {
         fs::read_dir(&self.path)
     }

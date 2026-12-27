@@ -64,6 +64,13 @@ class NativeWorkspaceHttpTests(unittest.TestCase):
                     self.assertTrue(entries["has_more"])
                     search = call(files + "/search?q=notes")
                     self.assertEqual([e["path"] for e in search["entries"]], ["folder/notes.txt"])
+                    call(files + "/entry", {"path": "drafts", "kind": "directory"})
+                    item = {"path": "drafts/文档.md", "kind": "file"}
+                    created = call(files + "/entry", item)
+                    self.assertEqual(created["entry"], call(files + "/entries?path=drafts")["entries"][0])
+                    self.assertEqual(created["file"]["content"], "")
+                    rejected(409, files + "/entry", body=item)
+                    rejected(400, files + "/entry", body={**item, "path": "../outside.txt"})
                     media = workspace / "图.png"
                     media.write_bytes(b"0123456789")
                     headers = {"X-AgentsDock-Token": "isolated-workspace"}

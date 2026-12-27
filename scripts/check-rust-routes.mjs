@@ -1,4 +1,4 @@
-// Compare the running native listener with literal FastAPI registrations.
+// Compare the running native listener with the exported FastAPI contract.
 // OPTIONS checks registration, not behavior. Never point this at a live server.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -11,8 +11,15 @@ import { fileURLToPath } from 'node:url'
 
 const server = fileURLToPath(new URL('../server/', import.meta.url))
 const python = await readFile(join(server, 'agent_server.py'), 'utf8')
-const routes = [...python.matchAll(/^@app\.(get|post|put|patch|delete|head|websocket)\(\s*["'](\/api\/[^"']+)["']/gm)]
+const literal = [...python.matchAll(/^@app\.(get|post|put|patch|delete|head|websocket)\(\s*["'](\/api\/[^"']+)["']/gm)]
   .map(([, verb, path]) => ({ method: verb.toUpperCase(), path }))
+const contract = JSON.parse(await readFile(join(server, 'rust/crates/contracts/baseline/routes.json'), 'utf8'))
+const catalog = new Map()
+for (const { methods, path, transport, feature } of contract.routes) {
+  const verbs = transport === 'websocket' ? ['WEBSOCKET'] : methods
+  for (const method of verbs) catalog.set(method + ' ' + path, { method, path, feature })
+}
+const routes = [...catalog.values()]
 if (!process.argv[2] || !routes.length) throw Error('Expected a path to a built agentsd and a nonempty route baseline')
 const root = await mkdtemp(join(tmpdir(), 'folio-native-audit-'))
 const token = randomUUID()
@@ -31,7 +38,8 @@ try {
   const headers = { authorization: 'Bearer ' + token }
   const call = (path, method) => fetch('http://' + address + path, { method, headers, redirect:'error', signal:AbortSignal.timeout(4000) })
   const health = await call('/api/health', 'GET')
-  const ready = health.ok && (await health.json()).client_api_ready === true
+  const readiness = await health.json()
+  const ready = health.ok && readiness.client_api_ready === true && readiness.ok === true
   const missing = []
   for (const {method,path} of routes) {
     const response = await call(path.replace(/\{[^}]+\}/g,'folio_fixture'), 'OPTIONS')
@@ -39,7 +47,22 @@ try {
     await response.body?.cancel()
     if (response.status === 404 || !allow.includes(method === 'WEBSOCKET' ? 'GET' : method)) missing.push(method + ' ' + path)
   }
-  console.log(JSON.stringify({ baseline:routes.length, missingCount:missing.length, health:health.status, ready, missing },null,2))
+  const absent = new Set(missing)
+  const literalMissing = literal.filter(({method,path}) => {
+    const key = method + ' ' + path
+    return !catalog.has(key) || absent.has(key)
+  }).length
+  const byFeature = {}
+  for (const key of missing) {
+    const { feature } = catalog.get(key)
+    byFeature[feature] = (byFeature[feature] || 0) + 1
+  }
+  console.log(JSON.stringify({
+    contractVersion: contract.api_contract_version,
+    baseline: routes.length, missingCount: missing.length,
+    literalCount: literal.length, literalMissing,
+    health: health.status, ready, byFeature, missing
+  }, null, 2))
   if (!ready || missing.length) process.exitCode = 1
 } finally {
   clearTimeout(timeout)

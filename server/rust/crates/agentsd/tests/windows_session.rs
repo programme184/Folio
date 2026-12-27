@@ -194,6 +194,27 @@ fn windows_session_lifecycle() {
     get("/download?path=../outside", 400);
     get("/preview?path=skip.txt", 415);
     get("/download?path=skip.txt", 401);
+    let create = |path: &str, kind: &str, status| {
+        server.request(
+            "POST",
+            &format!("{ws}/entry"),
+            json!({"path":path,"kind":kind}),
+            status,
+        )
+    };
+    create("drafts", "directory", 200);
+    let added = create("drafts/文档.md", "file", 200);
+    assert_eq!(added["file"]["content"], "");
+    assert_eq!(
+        get("/entries?path=drafts", 200)["entries"][0],
+        added["entry"]
+    );
+    create("drafts/文档.md", "file", 409);
+    create("drafts", "directory", 409);
+    create("../outside", "file", 400);
+    create("bad:stream", "file", 400);
+    create("skip.txt", "file", 409);
+    assert_eq!(fs::read_to_string(cwd.join("skip.txt")).unwrap(), "ignored");
     drop(server);
     let restarted = Server::start(&state);
     let detail = restarted.request("GET", &path, Value::Null, 200);

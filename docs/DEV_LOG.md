@@ -17553,3 +17553,7 @@ Ported process ownership, file identity, journal recovery, session storage, work
 ### Workspace media and native CI
 
 Use bounded streams from the validated handle for downloads and single-range previews. On Windows, 110 tests passed including HTTP GET, HEAD, byte ranges, unsupported formats, traversal, authorization and Unicode filenames. Video transcoding is still pending. The route check found 178 missing methods. Fixed runner temp resolution, replaced the retired macOS runner and applied rustfmt to unblock Linux tests.
+
+### Native workspace creation and full route inventory
+
+Added exclusive relative file and directory creation and returned entry revisions. Verified duplicate, traversal and Unicode cases in the Windows listener. All 110 Windows tests passed. Switched the route check to the exported FastAPI contract including mounted routers and WebSockets. The unready listener registers 22 of 267 unique method/path pairs. Ubuntu passed 192 native tests and the authenticated preview and download regression before the creation change. Keep Python active.

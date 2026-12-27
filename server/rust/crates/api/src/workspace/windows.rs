@@ -88,7 +88,7 @@ pub(super) fn directory_entries(fd: &OwnedFd, prefix: &str, archived: bool) -> R
             format!("{prefix}/{name}")
         };
         entries.push(json!({"name":name,"path":path,"kind":kind,"hidden":name.starts_with('.')||meta.file_attributes()&2!=0,
-        "size":(kind=="file").then_some(meta.len()),"mtime_ns":modified_ns(&meta),
+        "revision":entry::windows_revision(&meta),"size":(kind=="file").then_some(meta.len()),"mtime_ns":modified_ns(&meta),
         "writable":kind=="file" && !archived && !meta.permissions().readonly() && fd.open_regular(&name).is_ok()}));
     }
     entries.sort_by_cached_key(|e| {

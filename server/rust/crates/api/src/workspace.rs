@@ -1,5 +1,6 @@
 //! Workspace file access confined to the selected chat's working directory.
 use super::ServiceState;
+mod entry;
 mod media;
 use axum::{
     Json, Router,
@@ -52,6 +53,10 @@ fn modified_ns(meta: &Metadata) -> i64 {
 pub fn routes() -> Router<Arc<ServiceState>> {
     Router::new()
         .route("/api/sessions/{id}/workspace", get(info))
+        .route(
+            "/api/sessions/{id}/workspace/entry",
+            axum::routing::post(entry::create),
+        )
         .route(
             "/api/sessions/{id}/workspace/preview",
             get(media::serve::<true>),
@@ -320,6 +325,7 @@ fn directory_entries(fd: &OwnedFd, prefix: &str, archived: bool) -> Result<Vec<V
         entries.push(json!({
             "name":name,"path":path,"kind":kind,"hidden":name.starts_with('.'),
             "size":(kind=="file").then_some(meta.st_size),
+        "revision":entry::revision(meta.st_dev,meta.st_ino,meta.st_size,mtime_ns),
             "mtime_ns":i64::try_from(mtime_ns).ok(),
             "writable":kind=="file" && !archived && meta.st_nlink==1 && meta.st_mode & 0o222 != 0,
         }));
@@ -403,7 +409,9 @@ fn open_file(parent: &OwnedFd, name: &str) -> Result<std::fs::File> {
 }
 impl TextFile {
     fn open(parent: &OwnedFd, name: &str) -> Result<Self> {
-        let file = open_file(parent, name)?;
+        Self::from_file(open_file(parent, name)?)
+    }
+    fn from_file(file: std::fs::File) -> Result<Self> {
         #[cfg(windows)]
         let (volume, index) =
             agentsdock_storage::private_directory::identity(&file).map_err(std_io_error)?;
