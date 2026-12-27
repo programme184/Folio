@@ -99,7 +99,12 @@ class NativeServiceProcessTests(unittest.TestCase):
         status, body = self.request(port, [token])
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), {'runtime': 'rust', 'client_api_ready': False, 'state_owned': True})
-        self.assertEqual(self.request(port, [token], '/api/health')[0], 404)
+        status, body = self.request(port, [token], '/api/health')
+        self.assertEqual(status, 503)
+        health = json.loads(body)
+        self.assertIs(health['ok'], False)
+        self.assertIs(health['client_api_ready'], False)
+        self.assertIs(health['chat_readiness']['ready'], False)
         process.send_signal(signal.SIGTERM)
         self.assertEqual(process.wait(timeout=15), 0)
 

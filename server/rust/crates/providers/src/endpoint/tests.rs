@@ -56,13 +56,14 @@ async fn cancelled_or_abandoned_reader_closes_observed_socket_and_joins() {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(
-            tokio::time::timeout(Duration::from_secs(3), socket.read(&mut request))
-                .await
-                .unwrap()
-                .unwrap(),
-            0
-        );
+        // An interrupted HTTP response can end with EOF or a TCP reset.
+        let closed = tokio::time::timeout(Duration::from_secs(3), socket.read(&mut request))
+            .await
+            .unwrap();
+        match closed {
+            Ok(n) => assert_eq!(n, 0),
+            Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset),
+        }
         service.shutdown().await.unwrap();
         assert_eq!(
             service
@@ -89,13 +90,14 @@ async fn shutdown_fences_clones_and_joins_an_observed_credential_request() {
     service.shutdown().await.unwrap();
     assert_eq!(operation.wait().await.unwrap_err().kind, ErrorKind::Closed);
     assert!(clone.check_credentials(target(&base)).is_err());
-    assert_eq!(
-        tokio::time::timeout(Duration::from_secs(3), socket.read(&mut request))
-            .await
-            .unwrap()
-            .unwrap(),
-        0
-    );
+    // An interrupted HTTP response can end with EOF or a TCP reset.
+    let closed = tokio::time::timeout(Duration::from_secs(3), socket.read(&mut request))
+        .await
+        .unwrap();
+    match closed {
+        Ok(n) => assert_eq!(n, 0),
+        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::ConnectionReset),
+    }
 }
 #[test]
 fn router_paths_auth_policy_and_private_debug() {
