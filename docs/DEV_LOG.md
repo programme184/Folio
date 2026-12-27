@@ -17549,3 +17549,7 @@ Use the tree asset for the workbench and empty editor. Seed Code OSS startup col
 ### Windows Rust migration checkpoint
 
 Ported process ownership, file identity, journal recovery, session storage, working-directory completion and opt-in workspace file access. Windows passed 108 workspace tests including the bridge. The route probe still fails with 182 undetected methods and HTTP 503. See server/rust/WINDOWS_PARITY.md for reproduction and limits. Python remains installed and active. Linux was not tested.
+
+### Workspace media and native CI
+
+Use bounded streams from the validated handle for downloads and single-range previews. On Windows, 110 tests passed including HTTP GET, HEAD, byte ranges, unsupported formats, traversal, authorization and Unicode filenames. Video transcoding is still pending. The route check found 178 missing methods. Fixed runner temp resolution, replaced the retired macOS runner and applied rustfmt to unblock Linux tests.

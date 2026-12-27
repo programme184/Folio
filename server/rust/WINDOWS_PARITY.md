@@ -16,7 +16,7 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 
 ## Baseline
 
-108 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 17 of 199 literal API registrations in agent_server.py. This only checks method registration. It cannot establish behavior, include dynamically registered handlers, verify WebSocket protocols or exercise platform-specific providers.
+110 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 21 of 199 literal API registrations in agent_server.py. This only checks method registration. It cannot establish behavior, include dynamically registered handlers, verify WebSocket protocols or exercise platform-specific providers.
 
 Before cutover, compare status codes, payloads, streams, auth, cancellation, recovery and data persistence against the Python service on both platforms. Include file operations, real provider turns, terminal persistence, jobs, updates, Team Hub, cross-chat and secure peers. Verify existing state migration, rollback and clean installations without Python or the bridge.
 
@@ -179,12 +179,8 @@ Before cutover, compare status codes, payloads, streams, auth, cancellation, rec
 - `GET /api/sessions/{session_id}/diffs/{run_id}/observed-file`
 - `GET /api/sessions/{session_id}/workspace/absolute-entries`
 - `GET /api/sessions/{session_id}/workspace/absolute-file`
-- `GET /api/sessions/{session_id}/workspace/preview`
-- `HEAD /api/sessions/{session_id}/workspace/preview`
 - `GET /api/sessions/{session_id}/workspace/absolute-preview`
 - `HEAD /api/sessions/{session_id}/workspace/absolute-preview`
-- `GET /api/sessions/{session_id}/workspace/download`
-- `HEAD /api/sessions/{session_id}/workspace/download`
 - `PUT /api/sessions/{session_id}/workspace/absolute-file`
 - `POST /api/sessions/{session_id}/workspace/entry`
 - `POST /api/sessions/{session_id}/workspace/absolute-entry`

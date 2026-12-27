@@ -117,13 +117,23 @@ async fn create_inner(state: Arc<ServiceState>, mut request: Value) -> Result<Va
         .validate()
         .map_err(|_| error(503, "state ownership changed"))?;
     if state.native_desktop_preview {
-        let fields = request.as_object_mut().ok_or_else(|| error(422, "session must be an object"))?;
+        let fields = request
+            .as_object_mut()
+            .ok_or_else(|| error(422, "session must be an object"))?;
         for (key, value) in [
-            ("backend", "codex"), ("codex_sandbox_mode", "read-only"),
-            ("codex_approval_policy", "never"), ("provider_jobs_access", "blocked"),
+            ("backend", "codex"),
+            ("codex_sandbox_mode", "read-only"),
+            ("codex_approval_policy", "never"),
+            ("provider_jobs_access", "blocked"),
         ] {
-            if fields.get(key).is_some_and(|actual| !actual.is_null() && actual != value) {
-                return Err(error(422, "native desktop preview supports read-only Codex chats only"));
+            if fields
+                .get(key)
+                .is_some_and(|actual| !actual.is_null() && actual != value)
+            {
+                return Err(error(
+                    422,
+                    "native desktop preview supports read-only Codex chats only",
+                ));
             }
             fields.insert(key.into(), json!(value));
         }

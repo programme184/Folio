@@ -1,5 +1,6 @@
 //! Workspace file access confined to the selected chat's working directory.
 use super::ServiceState;
+mod media;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, RawQuery, State},
@@ -51,6 +52,14 @@ fn modified_ns(meta: &Metadata) -> i64 {
 pub fn routes() -> Router<Arc<ServiceState>> {
     Router::new()
         .route("/api/sessions/{id}/workspace", get(info))
+        .route(
+            "/api/sessions/{id}/workspace/preview",
+            get(media::serve::<true>),
+        )
+        .route(
+            "/api/sessions/{id}/workspace/download",
+            get(media::serve::<false>),
+        )
         .route("/api/sessions/{id}/workspace/entries", get(entries))
         .route("/api/sessions/{id}/workspace/search", get(search))
         .route(
@@ -188,6 +197,16 @@ async fn with_workspace<F>(state: Arc<ServiceState>, id: String, work: F) -> Res
 where
     F: FnOnce(Workspace) -> Result<Value> + Send + 'static,
 {
+    run_workspace(state, id, move |ws| {
+        work(ws).map(|value| Json(value).into_response())
+    })
+    .await
+}
+
+async fn run_workspace<F>(state: Arc<ServiceState>, id: String, work: F) -> Response
+where
+    F: FnOnce(Workspace) -> Result<Response> + Send + 'static,
+{
     let result = async {
         let unavailable = || {
             fail(
@@ -228,7 +247,7 @@ where
     }
     .await;
     match result {
-        Ok(value) => Json(value).into_response(),
+        Ok(value) => value,
         Err(failure) => failure.into_response(),
     }
 }
@@ -353,7 +372,7 @@ async fn search(
             for entry in directory_entries(&fd, &path, ws.archived)? {
                 scanned += 1;
                 let path = entry["path"].as_str().expect("workspace entry path");
-                if entry["kind"] == "directory" && entry["name"] != ".git" {
+                if entry["kind"] == "directory" && !matches!(entry["name"].as_str(),Some(".git"|".hg"|".svn"|".cache"|".next"|".turbo"|".venv"|"__pycache__"|"DerivedData"|"build"|"dist"|"node_modules"|"target"|"venv")) {
                     paths.push(path.to_owned());
                 }
                 if path.to_lowercase().contains(&needle) {
@@ -375,13 +394,16 @@ struct TextFile {
     revision: String,
 }
 
+fn open_file(parent: &OwnedFd, name: &str) -> Result<std::fs::File> {
+    #[cfg(windows)]
+    let file = parent.open_regular(name).map_err(std_io_error)?;
+    #[cfg(unix)]
+    let file = File::from(fs::openat(parent, name, READ_FLAGS, Mode::empty()).map_err(io_error)?);
+    Ok(file)
+}
 impl TextFile {
     fn open(parent: &OwnedFd, name: &str) -> Result<Self> {
-        #[cfg(windows)]
-        let file = parent.open_regular(name).map_err(std_io_error)?;
-        #[cfg(unix)]
-        let file =
-            File::from(fs::openat(parent, name, READ_FLAGS, Mode::empty()).map_err(io_error)?);
+        let file = open_file(parent, name)?;
         #[cfg(windows)]
         let (volume, index) =
             agentsdock_storage::private_directory::identity(&file).map_err(std_io_error)?;

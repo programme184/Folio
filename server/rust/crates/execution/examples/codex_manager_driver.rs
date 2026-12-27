@@ -143,18 +143,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 json!({"result":{}})
             }
             "sessions" => json!({"result":registry.snapshot().await?.records}),
-            "inspect_run_recovery" | "reconcile_completed_run" => match if op["op"] == "reconcile_completed_run" {
-                runs::reconcile_completed(&manager, owner.clone(), &id).await
-            } else {
-                runs::inspect_recovery(&manager, owner.clone(), &id).await
-            } {
-                Ok(runs::RecoveryStatus::Idle) => json!({"result":{"state":"idle"}}),
-                Ok(runs::RecoveryStatus::Unproven) => json!({"result":{"state":"unproven"}}),
-                Ok(runs::RecoveryStatus::Found {run, thread, turn, status}) =>
-                    json!({"result":{"run":run,"thread":thread,"turn":turn,"status":format!("{status:?}")}}),
-                Ok(runs::RecoveryStatus::Recovered {turn}) => json!({"result":{"state":"recovered","turn":turn}}),
-                Err(failure) => receipt(Err(failure)),
-            },
+            "inspect_run_recovery" | "reconcile_completed_run" => {
+                match if op["op"] == "reconcile_completed_run" {
+                    runs::reconcile_completed(&manager, owner.clone(), &id).await
+                } else {
+                    runs::inspect_recovery(&manager, owner.clone(), &id).await
+                } {
+                    Ok(runs::RecoveryStatus::Idle) => json!({"result":{"state":"idle"}}),
+                    Ok(runs::RecoveryStatus::Unproven) => json!({"result":{"state":"unproven"}}),
+                    Ok(runs::RecoveryStatus::Found {
+                        run,
+                        thread,
+                        turn,
+                        status,
+                    }) => {
+                        json!({"result":{"run":run,"thread":thread,"turn":turn,"status":format!("{status:?}")}})
+                    }
+                    Ok(runs::RecoveryStatus::Recovered { turn }) => {
+                        json!({"result":{"state":"recovered","turn":turn}})
+                    }
+                    Err(failure) => receipt(Err(failure)),
+                }
+            }
             "begin_admitted_turn" => {
                 if send_receipts.is_none() {
                     send_receipts = Some(Receipts::new(owner.clone(), registry.clone(), 32).await?);
@@ -196,9 +206,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     fingerprint,
                     move || async move {
                         let launch = runs::start_observed(
-                            &manager, ownership, &session, prepared, admission,
+                            &manager,
+                            ownership,
+                            &session,
+                            prepared,
+                            admission,
                             move |_, stop| {
-                                if stop_before_launch { stop.request(); }
+                                if stop_before_launch {
+                                    stop.request();
+                                }
                             },
                         )
                         .await?;

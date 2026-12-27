@@ -248,7 +248,8 @@ pub async fn recover_started(state: &ServiceState) {
             Ok(true) => native_turn_events::persist_agent_tip(state, id).await,
             Ok(false) => {}
             Err(failure) => eprintln!(
-                "Native restart recovery for {id} remains pending: {}", failure.message
+                "Native restart recovery for {id} remains pending: {}",
+                failure.message
             ),
         }
     }

@@ -48,6 +48,17 @@ impl Server {
         server
     }
     fn request(&self, method: &str, path: &str, body: Value, status: u16) -> Value {
+        let (_, payload) = self.raw_request(method, path, body, status, "");
+        serde_json::from_str(&payload).unwrap()
+    }
+    fn raw_request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Value,
+        status: u16,
+        extra: &str,
+    ) -> (String, String) {
         let mut stream = TcpStream::connect(&self.1).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(8)))
@@ -62,7 +73,7 @@ impl Server {
         } else {
             body.to_string()
         };
-        write!(stream,"{method} /api/{path} HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}",self.1,bytes.len()).unwrap();
+        write!(stream,"{method} /api/{path} HTTP/1.1\r\n{extra}Host: {}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}",self.1,bytes.len()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         let (head, payload) = response.split_once("\r\n\r\n").unwrap();
@@ -70,7 +81,7 @@ impl Server {
             head.starts_with(&format!("HTTP/1.1 {status} ")),
             "{method} {path} {response}"
         );
-        serde_json::from_str(payload).unwrap()
+        (head.to_string(), payload.to_string())
     }
 }
 #[test]
@@ -160,6 +171,29 @@ fn windows_session_lifecycle() {
     server.request("PUT", &format!("{ws}/file"), update, 409);
     assert_eq!(get(url, 200)["content"], "新稿");
 
+    fs::write(cwd.join("图.png"), "0123456789").unwrap();
+    let preview = format!("{ws}/preview?path=%E5%9B%BE.png");
+    let download = format!("{ws}/download?path=%E5%9B%BE.png");
+    let (head, bytes) =
+        server.raw_request("GET", &preview, Value::Null, 206, "Range: bytes=2-5\r\n");
+    assert_eq!(bytes, "2345");
+    assert!(head.contains("content-range: bytes 2-5/10"));
+    assert!(head.contains("content-type: image/png"));
+    let (head, bytes) =
+        server.raw_request("HEAD", &preview, Value::Null, 206, "Range: bytes=-3\r\n");
+    assert!(bytes.is_empty());
+    assert!(head.contains("content-length: 3"));
+    let (head, _) = server.raw_request("GET", &preview, Value::Null, 416, "Range: bytes=10-\r\n");
+    assert!(head.contains("content-range: bytes */10"));
+    let (head, bytes) = server.raw_request("GET", &download, Value::Null, 200, "");
+    assert!(head.contains("attachment; filename*=UTF-8''%E5%9B%BE.png"));
+    assert_eq!(bytes, "0123456789");
+    let (head, bytes) = server.raw_request("HEAD", &download, Value::Null, 200, "");
+    assert!(head.contains("content-length: 10"));
+    assert!(bytes.is_empty());
+    get("/download?path=../outside", 400);
+    get("/preview?path=skip.txt", 415);
+    get("/download?path=skip.txt", 401);
     drop(server);
     let restarted = Server::start(&state);
     let detail = restarted.request("GET", &path, Value::Null, 200);
