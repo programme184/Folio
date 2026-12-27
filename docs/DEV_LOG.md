@@ -17523,3 +17523,15 @@ Apply the shared workbench drag and terminal hooks when staging VSCodium. Keep n
 Markdown opens in a single editable surface. The current line exposes syntax and inactive lines show headings, emphasis, inline code, links and tasks. Existing source, split and rendered views are available from the desktop. Folio IDE uses native text decorations and retains native undo, save and diff. Folio launches its isolated profiles with workspace trust prompts disabled for all local and remote projects. Only open projects you trust, as tasks and extensions may run project code.
 
 Windows validation used an isolated VSCodium project for trust, formatting, undo, task state, save and native diff. An isolated local server exercised UTF-8 edits, CRLF patch reversal, stale write rejection and byte-for-byte round trips of Markdown and PNG attachments. Component tests covered the desktop editor and mode switching. No live messages were sent. Provider-generated change reviews and manual drag-and-drop were not exercised end to end.
+
+### Markdown tables and IDE color themes
+
+Folio desktop and IDE share an editable Markdown surface with rendered GFM tables, task lists, fenced code, math and sanitized HTML. Click a table cell to edit its Markdown, press Enter to apply or Escape to cancel. Alt-click exposes the table source. Removed the separate Folio Markdown preview and synchronized split. The IDE uses a custom text editor and preserves the native Text Editor through Reopen Editor With.
+
+The theme picker uses the native Select Color Theme command. The bundled static color definitions and MIT licenses come from the Open VSX releases GitHub/github-vscode-theme 6.8.0, dracula-theme/theme-dracula 2.25.1 and Catppuccin/catppuccin-vsc 3.19.0.
+
+The former preview passed a Chinese GFM reference test before removal. Windows validation included editor component tests and an isolated VSCodium extension host using a temporary document. The webview test verified default editor selection, a narrow table, links, inline code, single-cell editing and CRLF save. The host switched between GitHub Light Default and Dracula. Remote document saves and full interactive desktop editing were not exercised in this pass.
+
+### Compact live Markdown spacing
+
+Use inclusive CodeMirror block boundaries and fold whitespace between rendered blocks without editing the Markdown source. Leave the selected separator editable. The shared renderer tests cover consecutive blanks and editing transitions. In an isolated Windows IDE the heading and paragraph gaps at 20px went from 112px to 10px. The test also switched to an editable paragraph and saved a neighboring table cell with CRLF intact.

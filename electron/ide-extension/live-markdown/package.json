@@ -8,51 +8,79 @@
   },
   "main": "./extension.cjs",
   "activationEvents": [
-    "onLanguage:markdown"
+    "onCustomEditor:folio.markdown"
   ],
   "contributes": {
-    "commands": [
+    "themes": [
       {
-        "command": "folioMarkdown.source",
-        "title": "Folio Markdown · Toggle source",
-        "enablement": "editorLangId == markdown"
+        "label": "GitHub Light Default",
+        "uiTheme": "vs",
+        "path": "./themes/github-vscode-theme-light-default.json"
       },
       {
-        "command": "folioMarkdown.task",
-        "title": "Folio Markdown · Toggle task",
-        "enablement": "editorLangId == markdown"
+        "label": "GitHub Dark Default",
+        "uiTheme": "vs-dark",
+        "path": "./themes/github-vscode-theme-dark-default.json"
       },
       {
-        "command": "folioMarkdown.bold",
-        "title": "Folio Markdown · Bold",
-        "enablement": "editorLangId == markdown"
+        "label": "Dracula Theme",
+        "uiTheme": "vs-dark",
+        "path": "./themes/theme-dracula-dracula.json"
       },
       {
-        "command": "folioMarkdown.italic",
-        "title": "Folio Markdown · Italic",
-        "enablement": "editorLangId == markdown"
+        "label": "Dracula Theme Soft",
+        "uiTheme": "vs-dark",
+        "path": "./themes/theme-dracula-dracula-soft.json"
+      },
+      {
+        "label": "Catppuccin Mocha",
+        "uiTheme": "vs-dark",
+        "path": "./themes/catppuccin-vsc-mocha.json"
+      },
+      {
+        "label": "Catppuccin Macchiato",
+        "uiTheme": "vs-dark",
+        "path": "./themes/catppuccin-vsc-macchiato.json"
+      },
+      {
+        "label": "Catppuccin Frapp\u00e9",
+        "uiTheme": "vs-dark",
+        "path": "./themes/catppuccin-vsc-frappe.json"
+      },
+      {
+        "label": "Catppuccin Latte",
+        "uiTheme": "vs",
+        "path": "./themes/catppuccin-vsc-latte.json"
       }
     ],
-    "keybindings": [
+    "commands": [
       {
-        "command": "folioMarkdown.source",
-        "key": "ctrl+alt+m",
-        "when": "editorTextFocus && editorLangId == markdown"
-      },
+        "command": "folioMarkdown.theme",
+        "title": "Folio: Select Color Theme",
+        "icon": "$(color-mode)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "folioMarkdown.theme",
+          "group": "navigation@98"
+        }
+      ]
+    },
+    "customEditors": [
       {
-        "command": "folioMarkdown.task",
-        "key": "alt+x",
-        "when": "editorTextFocus && editorLangId == markdown"
-      },
-      {
-        "command": "folioMarkdown.bold",
-        "key": "ctrl+b",
-        "when": "editorTextFocus && editorLangId == markdown && editorHasSelection"
-      },
-      {
-        "command": "folioMarkdown.italic",
-        "key": "ctrl+i",
-        "when": "editorTextFocus && editorLangId == markdown && editorHasSelection"
+        "viewType": "folio.markdown",
+        "displayName": "Folio Markdown",
+        "selector": [
+          {
+            "filenamePattern": "*.md"
+          },
+          {
+            "filenamePattern": "*.markdown"
+          }
+        ],
+        "priority": "default"
       }
     ]
   }

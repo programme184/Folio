@@ -13,7 +13,6 @@ import {
   type RefObject,
   type WheelEvent as ReactWheelEvent,
   useCallback,
-  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -31,7 +30,6 @@ import {
   Columns2,
   Copy,
   Download,
-  Eye,
   FileCode2,
   FileDiff,
   FileImage,
@@ -92,7 +90,6 @@ import { useWorkspaceGitLabels } from '../lib/workspace-git-labels'
 import './WorkspaceEditor.css'
 
 const LazyCodeMirrorEditor = lazy(() => import('./CodeMirrorEditor').then(module => ({ default: module.CodeMirrorEditor })))
-const LazySafeHtmlMarkdownContent = lazy(() => import('./SafeHtmlMarkdownContent'))
 const LazyWorkspaceChanges = lazy(() => import('./WorkspaceChanges').then(module => ({ default: module.WorkspaceChanges })))
 const LazyWorkspacePaperViewer = lazy(() => import('./WorkspacePaperViewer').then(module => ({ default: module.WorkspacePaperViewer })))
 const LazyWorkspaceCanvasViewer = lazy(() => import('./WorkspaceCanvasViewer').then(module => ({ default: module.WorkspaceCanvasViewer })))
@@ -116,9 +113,6 @@ const DEFAULT_EXPLORER_WIDTH = 232
 const MIN_EXPLORER_WIDTH = 160
 const MIN_EDITOR_CONTENT_WIDTH = 240
 const EXPLORER_RESIZE_HANDLE_WIDTH = 5
-const DEFAULT_MARKDOWN_SOURCE_PERCENT = 50
-const MIN_MARKDOWN_SOURCE_PERCENT = 20
-const MAX_MARKDOWN_SOURCE_PERCENT = 80
 const workspaceMemory = new Map<string, WorkspaceMemoryState>()
 
 type EditorSplitSide = 'left' | 'right'
@@ -128,7 +122,6 @@ interface EditorSplitPreference {
   side: EditorSplitSide
   editorPercent: number
   explorerWidth: number
-  markdownSourcePercent: number
 }
 
 interface OpenWorkspaceFile extends WorkspaceFile {
@@ -233,7 +226,7 @@ interface PendingOpenReservation {
   paletteGeneration: number | null
 }
 type PaletteCloseReason = 'cancel' | 'commit'
-type MarkdownViewMode = 'live' | 'source' | 'split' | 'preview'
+type MarkdownViewMode = 'live' | 'source'
 // Workspace files add video playback and sandboxed Canvas rendering on top of
 // the shared viewer kinds.
 type WorkspaceViewerKind = Exclude<InternalFileViewerKind, 'unsupported'> | 'video' | 'canvas'
@@ -479,21 +472,6 @@ export function WorkspaceEditor({
     primary: null,
     secondary: null
   })
-  const markdownScrollSyncRef = useRef<Record<EditorGroupId, MarkdownScrollSyncController> | null>(null)
-  if (!markdownScrollSyncRef.current) {
-    markdownScrollSyncRef.current = {
-      primary: createMarkdownScrollSyncController(),
-      secondary: createMarkdownScrollSyncController()
-    }
-  }
-  const markdownSourceScrollElementCallbacks = useMemo<Record<EditorGroupId, (element: HTMLElement | null) => void>>(() => ({
-    primary: element => markdownScrollSyncRef.current?.primary.setSource(element),
-    secondary: element => markdownScrollSyncRef.current?.secondary.setSource(element)
-  }), [])
-  const markdownPreviewScrollElementCallbacks = useMemo<Record<EditorGroupId, (element: HTMLDivElement | null) => void>>(() => ({
-    primary: element => markdownScrollSyncRef.current?.primary.setPreview(element),
-    secondary: element => markdownScrollSyncRef.current?.secondary.setPreview(element)
-  }), [])
   const paletteReturnFocusRef = useRef<HTMLElement | null>(null)
   const paletteGroupRef = useRef<EditorGroupId | null>(null)
   const paletteFocusWasOpenRef = useRef(false)
@@ -703,8 +681,6 @@ export function WorkspaceEditor({
         window.cancelAnimationFrame(splitFrameRef.current)
         splitFrameRef.current = null
       }
-      markdownScrollSyncRef.current?.primary.destroy()
-      markdownScrollSyncRef.current?.secondary.destroy()
       for (const requestId of artifactReadRequestsRef.current.values()) {
         void window.agentsDock.files.cancelReadText(session.id, requestId)
       }
@@ -3848,8 +3824,7 @@ export function WorkspaceEditor({
     const largeTextPreview = Boolean(file?.truncated)
     const savedMarkdownMode = file ? markdownViewModes.get(file.path) : undefined
     const markdownMode = file?.viewerKind === 'markdown'
-      ? largeTextPreview ? 'source' : tabbedPane && savedMarkdownMode === 'split'
-        ? 'preview' : savedMarkdownMode ?? 'live'
+      ? largeTextPreview ? 'source' : savedMarkdownMode ?? 'live'
       : null
     const setMarkdownMode = (mode: MarkdownViewMode) => {
       if (!file) return
@@ -3864,6 +3839,7 @@ export function WorkspaceEditor({
       <Suspense fallback={<div className="workspace-editor-loading"><LoaderCircle className="spin" size={17} /> {t('editor.loadingSyntaxHighlighting')}</div>}>
         <LazyCodeMirrorEditor
           liveMarkdown={markdownMode === 'live'}
+          resolveMarkdownImage={source => resolveWorkspaceMarkdownImage(source, file, profileScope, session.id)}
           key={`${group}:${file.path}`}
           path={file.path}
           value={file.draft}
@@ -3888,9 +3864,6 @@ export function WorkspaceEditor({
           onNavigationHandled={requestId => setEditorNavigation(current => (
             current?.requestId === requestId ? null : current
           ))}
-          onScrollElementChange={file.viewerKind === 'markdown'
-            ? markdownSourceScrollElementCallbacks[group]
-            : undefined}
           onChange={(value, lines) => {
             updateFile(file.path, current => ({
               ...current,
@@ -3936,8 +3909,6 @@ export function WorkspaceEditor({
               {file.viewerKind === 'markdown' && !largeTextPreview && <div className="workspace-editor-markdown-controls" role="group" aria-label={t('editor.markdownViewMode')}>
                 <button type="button" aria-pressed={markdownMode === 'live'} onClick={() => setMarkdownMode('live')}>{t('editor.live')}</button>
                 <button type="button" aria-pressed={markdownMode === 'source'} onClick={() => setMarkdownMode('source')}><FileCode2 size={12} />{t('editor.source')}</button>
-                {!tabbedPane && <button type="button" aria-pressed={markdownMode === 'split'} onClick={() => setMarkdownMode('split')}><Columns2 size={12} />{t('editor.split')}</button>}
-                <button type="button" aria-pressed={markdownMode === 'preview'} onClick={() => setMarkdownMode('preview')}><Eye size={12} />{t('editor.preview')}</button>
               </div>}
               {file.truncated && file.artifact && <button
                 type="button"
@@ -4083,23 +4054,6 @@ export function WorkspaceEditor({
                   ? <Suspense fallback={<div className="workspace-editor-loading">Loading Canvas…</div>}>
                     <LazyWorkspaceCanvasViewer source={file.draft} label={editorContentLabel(file)} />
                   </Suspense>
-                : file.viewerKind === 'markdown'
-                  ? <WorkspaceMarkdownView
-                    mode={markdownMode ?? 'split'}
-                    sourceEditor={sourceEditor}
-                    value={file.draft}
-                    file={file}
-                    profileScope={profileScope}
-                    sessionId={session.id}
-                    sourcePercent={editorSplit.markdownSourcePercent}
-                    onSourcePercentChange={percent => {
-                      setEditorSplit(current => ({ ...current, markdownSourcePercent: percent }))
-                      window.requestAnimationFrame(() => (
-                        markdownScrollSyncRef.current?.[group].syncFromSource()
-                      ))
-                    }}
-                    previewScrollElementRef={markdownPreviewScrollElementCallbacks[group]}
-                  />
                   : sourceEditor}
           <footer className="workspace-editor-status-bar">
             {(file.viewerKind === 'text' || file.viewerKind === 'markdown') && <div className="workspace-editor-appearance-controls">
@@ -5766,242 +5720,6 @@ function WorkspaceImageViewer({ source, label }: { source: string; label: string
 }
 
 
-interface MarkdownScrollSyncController {
-  setSource(element: HTMLElement | null): void
-  setPreview(element: HTMLElement | null): void
-  syncFromSource(): void
-  destroy(): void
-}
-
-function createMarkdownScrollSyncController(): MarkdownScrollSyncController {
-  let source: HTMLElement | null = null
-  let preview: HTMLElement | null = null
-  let frame: number | null = null
-  let pending: { driver: HTMLElement; target: HTMLElement } | null = null
-  let expected: { element: HTMLElement; top: number } | null = null
-
-  const cancelPending = () => {
-    if (frame !== null) window.cancelAnimationFrame(frame)
-    frame = null
-    pending = null
-    expected = null
-  }
-  const flush = () => {
-    frame = null
-    const request = pending
-    pending = null
-    if (!request) return
-    const driverMaximum = Math.max(0, request.driver.scrollHeight - request.driver.clientHeight)
-    const targetMaximum = Math.max(0, request.target.scrollHeight - request.target.clientHeight)
-    const fraction = driverMaximum > 0
-      ? Math.min(1, Math.max(0, request.driver.scrollTop / driverMaximum))
-      : 0
-    const targetTop = fraction * targetMaximum
-    if (Math.abs(request.target.scrollTop - targetTop) <= 1) return
-    expected = { element: request.target, top: targetTop }
-    request.target.scrollTop = targetTop
-  }
-  const schedule = (driver: HTMLElement | null, target: HTMLElement | null) => {
-    if (!driver || !target) return
-    if (expected?.element === driver) {
-      const matchesExpected = Math.abs(driver.scrollTop - expected.top) <= 1
-      expected = null
-      if (matchesExpected) return
-    }
-    pending = { driver, target }
-    if (frame === null) frame = window.requestAnimationFrame(flush)
-  }
-  const onSourceScroll = () => schedule(source, preview)
-  const onPreviewScroll = () => schedule(preview, source)
-  const replaceSource = (element: HTMLElement | null) => {
-    if (source === element) return
-    source?.removeEventListener('scroll', onSourceScroll)
-    cancelPending()
-    source = element
-    source?.addEventListener('scroll', onSourceScroll, { passive: true })
-  }
-  const replacePreview = (element: HTMLElement | null) => {
-    if (preview === element) return
-    preview?.removeEventListener('scroll', onPreviewScroll)
-    cancelPending()
-    preview = element
-    preview?.addEventListener('scroll', onPreviewScroll, { passive: true })
-  }
-
-  return {
-    setSource: replaceSource,
-    setPreview: replacePreview,
-    syncFromSource: () => schedule(source, preview),
-    destroy: () => {
-      source?.removeEventListener('scroll', onSourceScroll)
-      preview?.removeEventListener('scroll', onPreviewScroll)
-      cancelPending()
-      source = null
-      preview = null
-    }
-  }
-}
-
-function WorkspaceMarkdownView({
-  mode,
-  sourceEditor,
-  value,
-  file,
-  profileScope,
-  sessionId,
-  sourcePercent,
-  onSourcePercentChange,
-  previewScrollElementRef
-}: {
-  mode: MarkdownViewMode
-  sourceEditor: ReactNode
-  value: string
-  file: OpenWorkspaceFile
-  profileScope: WorkspaceProfileScope | null
-  sessionId: string
-  sourcePercent: number
-  onSourcePercentChange: (percent: number) => void
-  previewScrollElementRef: (element: HTMLDivElement | null) => void
-}) {
-  useLocale()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const dragRef = useRef<{ pointerId: number; percent: number } | null>(null)
-  const frameRef = useRef<number | null>(null)
-  const [dragging, setDragging] = useState(false)
-
-  useEffect(() => () => {
-    if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
-  }, [])
-
-  const applyPercent = (percent: number) => {
-    containerRef.current?.style.setProperty(
-      '--workspace-markdown-source-percent',
-      `${clampMarkdownSourcePercent(percent)}%`
-    )
-  }
-  const updateFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current
-    const container = containerRef.current
-    if (!drag || drag.pointerId !== event.pointerId || !container) return
-    const bounds = container.getBoundingClientRect()
-    if (bounds.width <= 0) return
-    drag.percent = clampMarkdownSourcePercent((event.clientX - bounds.left) / bounds.width * 100)
-    if (frameRef.current !== null) return
-    frameRef.current = window.requestAnimationFrame(() => {
-      frameRef.current = null
-      const latest = dragRef.current
-      if (latest) applyPercent(latest.percent)
-    })
-  }
-  const finishPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current
-    if (!drag || drag.pointerId !== event.pointerId) return
-    dragRef.current = null
-    if (frameRef.current !== null) {
-      window.cancelAnimationFrame(frameRef.current)
-      frameRef.current = null
-    }
-    applyPercent(drag.percent)
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-    setDragging(false)
-    onSourcePercentChange(drag.percent)
-  }
-  const resizeFromKeyboard = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-    event.preventDefault()
-    const step = event.shiftKey ? 10 : 3
-    const next = event.key === 'Home'
-      ? MIN_MARKDOWN_SOURCE_PERCENT
-      : event.key === 'End'
-        ? MAX_MARKDOWN_SOURCE_PERCENT
-        : clampMarkdownSourcePercent(sourcePercent + (event.key === 'ArrowRight' ? step : -step))
-    applyPercent(next)
-    onSourcePercentChange(next)
-  }
-  const style = mode === 'split'
-    ? { '--workspace-markdown-source-percent': `${clampMarkdownSourcePercent(sourcePercent)}%` } as CSSProperties
-    : undefined
-
-  return <div
-    ref={containerRef}
-    className={`workspace-editor-markdown workspace-editor-markdown-${mode}${dragging ? ' workspace-editor-markdown-resizing' : ''}`}
-    style={style}
-  >
-    {mode !== 'preview' && <div className="workspace-editor-markdown-source">{sourceEditor}</div>}
-    {mode === 'split' && <div
-      className="workspace-editor-markdown-resize-handle"
-      role="separator"
-      aria-label={t('editor.resizeMarkdownSourceAndPreview')}
-      aria-orientation="vertical"
-      aria-valuemin={MIN_MARKDOWN_SOURCE_PERCENT}
-      aria-valuemax={MAX_MARKDOWN_SOURCE_PERCENT}
-      aria-valuenow={Math.round(sourcePercent)}
-      aria-valuetext={t('editor.sourcePercent', { percent: Math.round(sourcePercent) })}
-      tabIndex={0}
-      onPointerDown={(event: ReactPointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0 || event.isPrimary === false) return
-        event.preventDefault()
-        dragRef.current = { pointerId: event.pointerId, percent: sourcePercent }
-        event.currentTarget.setPointerCapture?.(event.pointerId)
-        setDragging(true)
-      }}
-      onPointerMove={updateFromPointer}
-      onPointerUp={finishPointer}
-      onPointerCancel={finishPointer}
-      onLostPointerCapture={finishPointer}
-      onKeyDown={resizeFromKeyboard}
-      onDoubleClick={() => {
-        applyPercent(DEFAULT_MARKDOWN_SOURCE_PERCENT)
-        onSourcePercentChange(DEFAULT_MARKDOWN_SOURCE_PERCENT)
-      }}
-    ><span aria-hidden="true" /></div>}
-    {(mode === 'preview' || mode === 'split') && <WorkspaceMarkdownPreview
-      value={value}
-      file={file}
-      profileScope={profileScope}
-      sessionId={sessionId}
-      scrollElementRef={previewScrollElementRef}
-    />}
-  </div>
-}
-
-function WorkspaceMarkdownPreview({
-  value,
-  file,
-  profileScope,
-  sessionId,
-  scrollElementRef
-}: {
-  value: string
-  file: OpenWorkspaceFile
-  profileScope: WorkspaceProfileScope | null
-  sessionId: string
-  scrollElementRef?: (element: HTMLDivElement | null) => void
-}) {
-  useLocale()
-  const deferredValue = useDeferredValue(value)
-  const resolveImageSource = useMemo(() => (
-    (source: string) => resolveWorkspaceMarkdownImage(
-      source,
-      file,
-      profileScope,
-      sessionId
-    )
-  ), [file.origin, file.path, profileScope, sessionId])
-  return <div ref={scrollElementRef} className="workspace-editor-markdown-preview" aria-label={t('editor.previewOf', { name: editorContentLabel(file) })}>
-    <Suspense fallback={<div className="workspace-editor-loading"><LoaderCircle className="spin" size={17} /> {t('editor.loadingPreview')}</div>}>
-      <LazySafeHtmlMarkdownContent
-        text={deferredValue}
-        sessionId={sessionId}
-        fold={false}
-        resolveImageSource={resolveImageSource}
-      />
-    </Suspense>
-  </div>
-}
-
 function resolveWorkspaceMarkdownImage(
   source: string,
   file: OpenWorkspaceFile,
@@ -6288,17 +6006,12 @@ export function resetWorkspaceEditorMemoryForTests(): void {
 }
 
 function isMarkdownViewMode(value: unknown): value is MarkdownViewMode {
-  return value === 'live' || value === 'source' || value === 'split' || value === 'preview'
+  return value === 'live' || value === 'source'
 }
 
 function clampEditorSplitPercent(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_EDITOR_SPLIT_PERCENT
   return Math.min(MAX_EDITOR_SPLIT_PERCENT, Math.max(MIN_EDITOR_SPLIT_PERCENT, value))
-}
-
-function clampMarkdownSourcePercent(value: number): number {
-  if (!Number.isFinite(value)) return DEFAULT_MARKDOWN_SOURCE_PERCENT
-  return Math.min(MAX_MARKDOWN_SOURCE_PERCENT, Math.max(MIN_MARKDOWN_SOURCE_PERCENT, value))
 }
 
 function clampExplorerWidth(value: number, panelWidth?: number): number {
@@ -6326,16 +6039,12 @@ function readEditorSplitPreference(): EditorSplitPreference {
       side: stored?.side === 'left' ? 'left' : 'right',
       editorPercent: clampEditorSplitPercent(Number(stored?.editorPercent ?? DEFAULT_EDITOR_SPLIT_PERCENT)),
       explorerWidth: clampExplorerWidth(Number(stored?.explorerWidth ?? DEFAULT_EXPLORER_WIDTH)),
-      markdownSourcePercent: clampMarkdownSourcePercent(Number(
-        stored?.markdownSourcePercent ?? DEFAULT_MARKDOWN_SOURCE_PERCENT
-      ))
     }
   } catch {
     return {
       side: 'right',
       editorPercent: DEFAULT_EDITOR_SPLIT_PERCENT,
       explorerWidth: DEFAULT_EXPLORER_WIDTH,
-      markdownSourcePercent: DEFAULT_MARKDOWN_SOURCE_PERCENT
     }
   }
 }
@@ -6346,7 +6055,6 @@ function writeEditorSplitPreference(preference: EditorSplitPreference): void {
       side: preference.side,
       editorPercent: clampEditorSplitPercent(preference.editorPercent),
       explorerWidth: clampExplorerWidth(preference.explorerWidth),
-      markdownSourcePercent: clampMarkdownSourcePercent(preference.markdownSourcePercent)
     }))
   } catch {
     // The split remains usable for the current window when storage is unavailable.

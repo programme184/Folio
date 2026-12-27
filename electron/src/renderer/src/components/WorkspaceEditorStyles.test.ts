@@ -13,7 +13,6 @@ describe('workspace editor light theme', () => {
     '.workspace-editor-content',
     '.workspace-editor-explorer',
     '.workspace-editor-editor-toolbar',
-    '.workspace-editor-markdown-preview',
     '.workspace-editor-status-bar',
     '.workspace-editor-palette'
   ])('overrides the dark surface for %s', (selector) => {
@@ -56,12 +55,6 @@ describe('workspace editor light theme', () => {
     )
     expect(styles).not.toContain('--workspace-explorer-width')
     expect(styles).not.toContain('.workspace-editor-explorer-resize-handle')
-  })
-
-  it('allows Markdown preview text to be selected and copied', () => {
-    expect(styles).toMatch(
-      /\.workspace-editor-markdown-preview \{[^}]*user-select:\s*text;/s
-    )
   })
 
   it('wraps split editor controls without clipping the toolbar in narrow panes', () => {

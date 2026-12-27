@@ -944,10 +944,7 @@
 }
 
 .workspace-editor-image-viewer,
-.workspace-editor-pdf-viewer,
-.workspace-editor-markdown,
-.workspace-editor-markdown-source,
-.workspace-editor-markdown-preview {
+.workspace-editor-pdf-viewer {
   min-width: 0;
   min-height: 0;
 }
@@ -1012,99 +1009,6 @@
 
 .workspace-editor-content-split .workspace-editor-chat-panel .message-row.user .message-surface {
   max-width: min(760px, 100%);
-}
-
-.workspace-editor-markdown {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  overflow: hidden;
-}
-
-.workspace-editor-markdown-split {
-  grid-template-columns:
-    minmax(0, var(--workspace-markdown-source-percent, 50%))
-    6px
-    minmax(0, 1fr);
-}
-
-.workspace-editor-markdown-source {
-  overflow: hidden;
-}
-
-.workspace-editor-markdown-resize-handle {
-  min-width: 6px;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  z-index: 2;
-  padding: 0;
-  cursor: col-resize;
-  touch-action: none;
-  background: #171717;
-  border-right: 1px solid #383838;
-  border-left: 1px solid #383838;
-}
-
-.workspace-editor-markdown-resize-handle span {
-  position: relative;
-  z-index: 1;
-  width: 2px;
-  height: 34px;
-  border-radius: 2px;
-  background: #50504d;
-  pointer-events: none;
-}
-
-.workspace-editor-markdown-resize-handle::before {
-  content: "";
-  position: absolute;
-  inset: 0 -4px;
-}
-
-.workspace-editor-markdown-resize-handle:hover,
-.workspace-editor-markdown-resize-handle:focus-visible,
-.workspace-editor-markdown-resizing .workspace-editor-markdown-resize-handle {
-  background: color-mix(in srgb, var(--accent), #171717 72%);
-  outline: none;
-}
-
-.workspace-editor-markdown-resize-handle:hover span,
-.workspace-editor-markdown-resize-handle:focus-visible span,
-.workspace-editor-markdown-resizing .workspace-editor-markdown-resize-handle span {
-  background: #d7d7d3;
-}
-
-.workspace-editor-markdown-resizing {
-  cursor: col-resize;
-  user-select: none;
-}
-
-.workspace-editor-markdown-preview {
-  padding: 22px clamp(20px, 5vw, 64px) 64px;
-  overflow: auto;
-  color: #d8d8d4;
-  background: #1d1d1d;
-  user-select: text;
-}
-
-.workspace-editor-markdown-preview > .markdown {
-  width: min(100%, 900px);
-  margin: 0 auto;
-}
-
-.workspace-editor-markdown-preview [align="center"] {
-  text-align: center;
-}
-
-.workspace-editor-markdown-preview [align="right"] {
-  text-align: right;
-}
-
-.workspace-editor-markdown-preview img {
-  max-width: 100%;
-  height: auto;
 }
 
 .workspace-editor-status-bar {
@@ -1667,9 +1571,6 @@
 }
 
 :root[data-theme="light"] .workspace-editor-split-handle span,
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle span {
-  background: var(--faint);
-}
 
 :root[data-theme="light"] .workspace-editor-split-handle:hover,
 :root[data-theme="light"] .workspace-editor-split-handle:focus-visible,
@@ -1681,11 +1582,6 @@
 :root[data-theme="light"] .workspace-editor-split-handle:hover span,
 :root[data-theme="light"] .workspace-editor-split-handle:focus-visible span,
 :root[data-theme="light"] .workspace-editor-split-dragging .workspace-editor-split-handle span,
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle:hover span,
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle:focus-visible span,
-:root[data-theme="light"] .workspace-editor-markdown-resizing .workspace-editor-markdown-resize-handle span {
-  background: var(--text);
-}
 
 :root[data-theme="light"] .workspace-editor-explorer {
   color: var(--text);
@@ -1831,21 +1727,8 @@
   background: var(--surface-3);
 }
 
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle {
-  background: var(--surface-2);
-  border-color: var(--border);
-}
 
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle:hover,
-:root[data-theme="light"] .workspace-editor-markdown-resize-handle:focus-visible,
-:root[data-theme="light"] .workspace-editor-markdown-resizing .workspace-editor-markdown-resize-handle {
-  background: color-mix(in srgb, var(--accent), var(--surface-2) 82%);
-}
 
-:root[data-theme="light"] .workspace-editor-markdown-preview {
-  color: var(--text);
-  background: var(--surface);
-}
 
 :root[data-theme="light"] .workspace-editor-status-bar {
   color: var(--muted);

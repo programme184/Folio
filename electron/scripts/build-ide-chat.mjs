@@ -37,10 +37,12 @@ await build({
   configFile: false,
   root: path.resolve(root, '..'),
   build: {
-    target: 'node20',
+    target: 'es2022',
     emptyOutDir: false,
     outDir: 'ide-extension/live-markdown',
-    lib: { entry: 'scripts/live-ide.mjs', formats: ['cjs'], fileName: () => 'extension.cjs' },
-    rollupOptions: { external: ['vscode'], output: { inlineDynamicImports: true } }
-  }
+    lib: { entry: 'scripts/document.js', formats: ['iife'], name: 'FolioDocument', fileName: () => 'document.js' },
+    cssCodeSplit: false,
+    rollupOptions: { output: { inlineDynamicImports: true, assetFileNames: 'document.[ext]' } }
+  },
+  define: { 'process.env.NODE_ENV': '"production"' }
 })

@@ -45,6 +45,7 @@ interface CodeMirrorEditorProps {
   path: string
   value: string
   readOnly: boolean
+  resolveMarkdownImage?: (source: string) => string | undefined
   liveMarkdown?: boolean
   ariaLabel: string
   theme?: EditorThemePreference
@@ -90,6 +91,7 @@ export function CodeMirrorEditor({
   value,
   readOnly,
   liveMarkdown,
+  resolveMarkdownImage,
   ariaLabel,
   theme = DEFAULT_EDITOR_APPEARANCE.theme,
   fontSize = DEFAULT_EDITOR_APPEARANCE.fontSize,
@@ -157,7 +159,7 @@ export function CodeMirrorEditor({
       selection: restoredSelection(initialViewState, doc.length),
       extensions: [
         basicSetup,
-        liveMarkdown ? liveEditor : [],
+        liveMarkdown ? liveEditor(resolveMarkdownImage) : [],
         searchOccurrenceCounter,
         localeCompartment.current.of(EditorState.phrases.of(codeMirrorPhrases())),
         appearanceCompartment.current.of(editorAppearanceExtension(resolvedTheme, resolvedFontSize)),

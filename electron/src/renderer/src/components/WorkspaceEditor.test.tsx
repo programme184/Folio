@@ -861,19 +861,6 @@ describe('WorkspaceEditor', () => {
     expect(screen.getByRole('tab', { name: 'App.tsx' })).toBeInTheDocument()
   })
 
-  it('uses one Markdown preview in a pane even when a split view was saved', async () => {
-    vi.mocked(window.agentsDock.preferences.getScoped).mockResolvedValueOnce({ version: 5, cwd: session.cwd,
-      activePath: 'README.md', tabs: [{ path: 'README.md', markdownViewMode: 'split' }] })
-    const view = render(<WorkspaceEditor workspaceKey="tabbed:chat-a" session={session}
-      profileScope={{ profileId: 'profile-a', profileGeneration: 1, serverIdentity: 'server-a' }} available tabbedPane
-      chatContent={<p>Chat</p>} />)
-    expect(await screen.findByRole('heading', { name: 'Project' })).toBeVisible()
-    expect(screen.queryByRole('textbox', { name: 'Contents of README.md' })).not.toBeInTheDocument()
-    expect(view.container.querySelector('.workspace-editor-markdown-split')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Source' }))
-    expect(await screen.findByRole('textbox', { name: 'Contents of README.md' })).toBeVisible()
-  })
-
   it('opens a file selected in the chat Details Files tab in the existing editor', async () => {
     const previousState = useAppStore.getState()
     const scope = { profileId: 'profile-a', profileGeneration: 1, serverIdentity: 'server-a' }
@@ -3226,161 +3213,16 @@ describe('WorkspaceEditor', () => {
     expect(screen.getByText('Attached snapshot')).toBeInTheDocument()
   })
 
-  it('renders Markdown source and preview together and switches view modes', async () => {
+  it('opens Markdown directly in a single editor with a source fallback', async () => {
     const user = userEvent.setup()
     renderEditor()
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Split' }))
-
     expect(await screen.findByRole('textbox', { name: 'Contents of README.md' })).toBeVisible()
-    expect(screen.getByLabelText('Preview of README.md')).toHaveTextContent('Project')
-    expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true')
-
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
-    expect(screen.queryByRole('textbox', { name: 'Contents of README.md' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Preview of README.md')).toBeVisible()
-
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Source' }))
-    expect(screen.getByRole('textbox', { name: 'Contents of README.md' })).toBeVisible()
-    expect(screen.queryByLabelText('Preview of README.md')).not.toBeInTheDocument()
-  })
-
-  it('renders sanitized README HTML and resolves its relative images through the workspace', async () => {
-    const user = userEvent.setup()
-    vi.mocked(window.agentsDock.workspace.read).mockResolvedValueOnce(workspaceFile(
-      'README.md',
-      '<div align="center"><img src="media/robot_wbc.png" width="800" alt="DEMO ATLAS Header"><!-- divider --></div>\n\n# Project'
-    ))
-    renderEditor()
-    fireEvent.keyDown(window, { key: 'o', metaKey: true })
-    await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
-
-    const image = await screen.findByRole('img', { name: 'DEMO ATLAS Header' })
-    expect(image).toHaveAttribute(
-      'src',
-      'agentsdock-media://workspace/profile-a/1/chat-a/media%2Frobot_wbc.png'
-    )
-    expect(image).toHaveAttribute('width', '800')
-    expect(screen.getByLabelText('Preview of README.md').querySelector('div[align="center"]')).not.toBeNull()
-    expect(screen.getByLabelText('Preview of README.md')).not.toHaveTextContent('<div align=')
-  })
-
-  it('resizes and restores the Markdown source/preview split', async () => {
-    const user = userEvent.setup()
-    const first = renderEditor()
-    fireEvent.keyDown(window, { key: 'o', metaKey: true })
-    await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Split' }))
-
-    const divider = screen.getByRole('separator', { name: 'Resize Markdown source and preview' })
-    const markdown = first.container.querySelector<HTMLElement>('.workspace-editor-markdown')
-    expect(markdown?.style.getPropertyValue('--workspace-markdown-source-percent')).toBe('50%')
-    vi.spyOn(markdown as HTMLElement, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      right: 1000,
-      top: 0,
-      bottom: 700,
-      width: 1000,
-      height: 700,
-      x: 0,
-      y: 0,
-      toJSON: () => ({})
-    })
-
-    fireEvent.pointerDown(divider, { pointerId: 11, button: 0, isPrimary: true, clientX: 500 })
-    fireEvent.pointerMove(divider, { pointerId: 11, buttons: 1, isPrimary: true, clientX: 650 })
-    await waitFor(() => expect(markdown?.style.getPropertyValue('--workspace-markdown-source-percent')).toBe('65%'))
-    fireEvent.pointerUp(divider, { pointerId: 11, button: 0, isPrimary: true, clientX: 650 })
-    expect(divider).toHaveAttribute('aria-valuenow', '65')
-
-    fireEvent.keyDown(divider, { key: 'ArrowLeft' })
-    expect(divider).toHaveAttribute('aria-valuenow', '62')
-    expect(JSON.parse(window.localStorage.getItem('agentsdock:workspace-editor-split') ?? '{}')).toMatchObject({
-      markdownSourcePercent: 62
-    })
-
-    first.unmount()
-    resetWorkspaceEditorMemoryForTests()
-    const restored = renderEditor('server-a:chat-markdown-split-restored')
-    fireEvent.keyDown(window, { key: 'o', metaKey: true })
-    await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Split' }))
-    expect(screen.getByRole('separator', { name: 'Resize Markdown source and preview' })).toHaveAttribute('aria-valuenow', '62')
-    expect(restored.container.querySelector<HTMLElement>('.workspace-editor-markdown')?.style.getPropertyValue('--workspace-markdown-source-percent')).toBe('62%')
-  })
-
-  it('keeps Markdown source and preview at roughly the same proportional scroll position', async () => {
-    const user = userEvent.setup()
-    renderEditor()
-    fireEvent.keyDown(window, { key: 'o', metaKey: true })
-    await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(screen.getByRole('button', { name: 'Split' }))
-
-    const source = screen.getByRole('textbox', { name: 'Contents of README.md' })
-    const preview = screen.getByLabelText('Preview of README.md')
-    Object.defineProperties(source, {
-      scrollHeight: { configurable: true, value: 2000 },
-      clientHeight: { configurable: true, value: 500 }
-    })
-    Object.defineProperties(preview, {
-      scrollHeight: { configurable: true, value: 4000 },
-      clientHeight: { configurable: true, value: 500 }
-    })
-
-    source.scrollTop = 750
-    fireEvent.scroll(source)
-    await waitFor(() => expect(preview.scrollTop).toBeCloseTo(1750, 0))
-
-    preview.scrollTop = 875
-    fireEvent.scroll(preview)
-    await waitFor(() => expect(source.scrollTop).toBeCloseTo(375, 0))
-
-    fireEvent.scroll(source)
-    await new Promise(resolve => window.requestAnimationFrame(() => resolve(undefined)))
-    expect(preview.scrollTop).toBeCloseTo(875, 0)
-  })
-
-  it('persists each Markdown tab view mode across chat switches and app relaunches', async () => {
-    const user = userEvent.setup()
-    const first = renderEditor()
-    await waitFor(() => expect(window.agentsDock.preferences.getScoped).toHaveBeenCalled())
-    fireEvent.keyDown(window, { key: 'o', metaKey: true })
-    await user.click(await screen.findByRole('option', { name: /README\.md/i }))
-    await user.click(screen.getByRole('button', { name: 'Preview' }))
-    expect(screen.getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true')
-
-    const promises: Promise<unknown>[] = []
-    window.dispatchEvent(new CustomEvent('agentsdock:flush-draft', { detail: { promises } }))
-    await act(async () => { await Promise.all(promises) })
-    await waitFor(() => expect(window.agentsDock.preferences.setScoped).toHaveBeenLastCalledWith(
-      expect.any(Object),
-      'workspace-editor:chat-a',
-      expect.objectContaining({
-        version: 5,
-        tabs: expect.arrayContaining([
-          expect.objectContaining({ path: 'README.md', markdownViewMode: 'preview' })
-        ])
-      })
-    ))
-    const persisted = vi.mocked(window.agentsDock.preferences.setScoped).mock.calls.at(-1)?.[2]
-    expect(persisted).toBeTruthy()
-
-    first.unmount()
-    resetWorkspaceEditorMemoryForTests()
-    vi.mocked(window.agentsDock.preferences.getScoped).mockResolvedValueOnce(persisted)
-    renderEditor('server-a:chat-a-relaunched')
-
-    expect(await screen.findByRole('tab', { name: 'README.md' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByRole('button', { name: 'Preview' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.queryByRole('textbox', { name: 'Contents of README.md' })).not.toBeInTheDocument()
-    expect(await screen.findByLabelText('Preview of README.md')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('opens a second editor group and switches its file independently', async () => {
@@ -3590,8 +3432,7 @@ describe('WorkspaceEditor', () => {
     expect(JSON.parse(window.localStorage.getItem('agentsdock:workspace-editor-split') ?? '{}')).toEqual({
       side: 'left',
       editorPercent: 50,
-      explorerWidth: 232,
-      markdownSourcePercent: 50
+      explorerWidth: 232
     })
   })
 

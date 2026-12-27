@@ -1,0 +1,51 @@
+.folio-block {
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  line-height: 1.7;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
+  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: .25em 0;
+  color: inherit;
+}
+.folio-block > :first-child { margin-top: 0 }
+.folio-block > :last-child { margin-bottom: 0 }
+.folio-block h1, .folio-block h2, .folio-block h3 { line-height: 1.35; font-weight: 700 }
+.folio-block h1 { font-size: 2em }
+.folio-block h2 { font-size: 1.58em }
+.folio-block h3 { font-size: 1.32em }
+.folio-block table { border-collapse: collapse; width: 100%; table-layout: auto; min-width: min(100%, 20rem); font: inherit }
+.folio-block td, .folio-block th {
+  border: 1px solid color-mix(in srgb, currentColor 36%, transparent);
+  padding: .4em .85em;
+  min-width: 5em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  text-align: left;
+}
+.folio-block [align=center] { text-align: center }
+.folio-block [align=right] { text-align: right }
+.folio-block th { font-weight: 700; background: #8391a416 }
+.folio-block tr:hover { background: #8391a410 }
+.folio-block .folio-cell { box-sizing: border-box; width: 100%; font: inherit; background: transparent; color: inherit; border: 0; outline: 1px solid #5598de }
+.folio-block a { color: var(--vscode-textLink-foreground, #488adc); text-decoration: none }
+.folio-block a:hover { text-decoration: underline }
+.folio-block code { background: #8391a425; padding: .1em .32em; border-radius: 4px; font: .94em var(--vscode-editor-font-family, monospace) }
+.folio-block pre { background: #8391a416; padding: 1em; border-radius: 6px; overflow: auto; white-space: pre }
+.folio-block pre code { background: transparent; padding: 0 }
+.folio-block img { max-width: 100%; height: auto }
+.folio-block blockquote { border-left: 3px solid #8291a4; margin: 0; padding-left: 1em }
+.folio-block ul { list-style: disc; padding-left: 1.5em }
+.folio-block ol { list-style: decimal; padding-left: 1.5em }
+.folio-block .task-list-item { list-style: none }
+.folio-block input[type=checkbox] { cursor: pointer }
+
+.folio-block .hljs-keyword, .folio-block .hljs-selector-tag { color: var(--vscode-symbolIcon-keywordForeground, #a079cb) }
+.folio-block .hljs-string { color: var(--vscode-debugTokenExpression-string, #548e61) }
+.folio-block .hljs-comment { opacity: .72; font-style: italic }
+.folio-block .hljs-number { color: var(--vscode-debugTokenExpression-number, #b47949) }
