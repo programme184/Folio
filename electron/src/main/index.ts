@@ -489,10 +489,12 @@ function installEmbeddedPaneHost(
 
 function createWindow(cascade = 0): BrowserWindow {
   const platformWindowOptions = platformWindowChrome(process.platform)
-  const iconPath = folioWindowIconPath()
+  const leafDir = process.platform === 'win32' && app.isPackaged
+    ? join(process.resourcesPath, 'leaf') : undefined
+  const iconPath = leafDir ? join(leafDir, 'leaf-256.png') : folioWindowIconPath()
   const loadedIcon = iconPath ? nativeImage.createFromPath(iconPath) : null
-  // A full 512px image is dropped by the Linux window icon property.
-  const windowIcon = loadedIcon && !loadedIcon.isEmpty() ? loadedIcon.resize({ width: 128, height: 128 }) : undefined
+  const windowIcon = loadedIcon && !loadedIcon.isEmpty()
+    ? loadedIcon.resize({ width: 128, height: 128 }) : undefined
   const window = new BrowserWindow({
     width: 1500,
     height: 960,
@@ -527,6 +529,14 @@ function createWindow(cascade = 0): BrowserWindow {
       })
     : null
 
+  if (leafDir) {
+    window.setAppDetails({
+      appId: 'io.github.programme184.Folio',
+      appIconPath: join(leafDir, 'folio-leaf.ico'),
+      relaunchCommand: '"' + process.execPath + '"',
+      relaunchDisplayName: 'Folio'
+    })
+  }
   if (process.platform !== 'darwin') window.setMenuBarVisibility(false)
   window.once('ready-to-show', () => {
     if (windowIcon) window.setIcon(windowIcon)

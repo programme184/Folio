@@ -34,7 +34,7 @@ class WorkspaceGitTests(unittest.TestCase):
         return process.stdout.decode()
 
     def write(self, path, content):
-        (self.root / path).write_text(content)
+        (self.root / path).write_text(content, newline="\n")
 
     def initial(self, **files):
         for path, content in (files or {"file.txt": "base\n"}).items():
@@ -68,11 +68,12 @@ class WorkspaceGitTests(unittest.TestCase):
         self.assertEqual(self.status()["staged_count"], 0)
 
     def test_unborn_unstage_and_literal_filename(self):
-        self.write(":(glob)*.txt", "literal\n")
-        self.action("stage", paths=[":(glob)*.txt"])
-        self.action("unstage", paths=[":(glob)*.txt"])
+        literal = "[abc].txt" if os.name == "nt" else ":(glob)*.txt"
+        self.write(literal, "literal\n")
+        self.action("stage", paths=[literal])
+        self.action("unstage", paths=[literal])
         self.assertTrue(self.status()["files"][0]["untracked"])
-        self.action("stage", paths=[":(glob)*.txt"])
+        self.action("stage", paths=[literal])
         self.action("commit", message="first")
         self.assertIsNotNone(self.status()["head"])
 
@@ -152,10 +153,15 @@ class WorkspaceGitTests(unittest.TestCase):
     def test_paths_and_concurrent_index_are_guarded(self):
         self.initial()
         self.write("file.txt", "changed\n")
-        (self.root / "escape").symlink_to(self.root.parent, target_is_directory=True)
+        if os.name == "nt":
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "escape", ".."], cwd=self.root, check=True)
+        else:
+            (self.root / "escape").symlink_to(self.root.parent, target_is_directory=True)
         for path in ("../outside", ".git/config", "escape/outside", "/absolute"):
             with self.subTest(path=path), self.assertRaises(HTTPException):
                 Repository(self.root).diff(path, "unstaged")
+        if os.name == "nt":
+            (self.root / "escape").rmdir()
         (self.root / ".git" / "index.lock").write_text("owned by another command")
         with self.assertRaises(HTTPException) as error:
             self.action("stage", paths=["file.txt"])

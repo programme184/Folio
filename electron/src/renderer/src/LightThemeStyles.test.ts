@@ -9,6 +9,12 @@ const properties = Object.fromEntries(
 )
 
 describe('Gruvbox Light eye-care backgrounds', () => {
+  it('reserves the white canvas for system light mode', () => {
+    const system = styles.split(':root[data-theme="light"][data-appearance="system"] {')[1]?.split('}')[0]
+    expect(system).toContain('--surface: #ffffff;')
+    expect(system).toContain('--dialog-surface: #ffffff;')
+  })
+
   it('uses a warm cream canvas and olive ink', () => {
     expect(properties).toMatchObject({
       '--bg': '#fbf1c7',
@@ -60,7 +66,7 @@ describe('Gruvbox Light eye-care backgrounds', () => {
   it('keeps hover neutral and separate from action and message colors', () => {
     expect(properties['--interaction-hover']).toBe('rgb(60 56 54 / 7%)')
     expect(properties['--interaction-pressed']).toBe('rgb(60 56 54 / 12%)')
-    expect(styles).toMatch(/:root\[data-theme="light"\] \.session-row:hover \{ background: #f2e5bc; \}/)
+    expect(styles).toMatch(/:root\[data-theme="light"\] \.session-row:hover \{ background: var\(--surface-2\); \}/)
     expect(styles).toMatch(/:root\[data-theme="light"\] \.session-row\.selected \{[^}]*background: var\(--surface-3\);/)
   })
 

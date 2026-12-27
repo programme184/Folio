@@ -49,6 +49,7 @@ export const TerminalWorkspace = memo(function TerminalWorkspace({ session, layo
   // xterm's owner to the whole object made unrelated background refreshes run
   // this large component again. Keep the terminal subscribed only to the
   // primitive port-forwarding facts it actually renders.
+  const windowsTerminal = useAppStore(state => state.health?.capabilities?.windows_terminal?.available === true)
   const serverHealthAvailable = useAppStore(state => state.health !== null)
   const portForwardingAdvertised = useAppStore(state => Boolean(state.health?.capabilities?.port_forwarding_v1))
   const portForwardingAvailable = useAppStore(state => {
@@ -361,6 +362,7 @@ export const TerminalWorkspace = memo(function TerminalWorkspace({ session, layo
     searchRef.current = search
     terminal.attachCustomWheelEventHandler(event => {
       echo.reset()
+      if (useAppStore.getState().health?.capabilities?.windows_terminal?.available) return true
       if (mouseEnabledRef.current) return containTerminalWheel(event)
       event.stopPropagation()
       event.preventDefault()
@@ -512,7 +514,7 @@ export const TerminalWorkspace = memo(function TerminalWorkspace({ session, layo
     const onWindowResize = () => scheduleFit('window-resize')
     window.addEventListener('resize', onWindowResize)
     const themeObserver = new MutationObserver(() => { terminal.options.theme = terminalTheme() })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-appearance'] })
     resizeFrame = window.requestAnimationFrame(() => {
       fitTerminal('initial')
       void connect()
@@ -718,8 +720,8 @@ export const TerminalWorkspace = memo(function TerminalWorkspace({ session, layo
         {activeSurface === 'terminal' && <>{actionBusy && <LoaderCircle className="spin" size={13} />}
         <button type="button" className="icon-button" title={t("ui.TerminalWorkspace.TerminalWorkspace.previous_tmux_window_0cbe89e")} disabled={actionBusy} onClick={() => void runAction('previous-window')}><ChevronLeft size={15} /></button>
         <button type="button" className="icon-button" title={t("ui.TerminalWorkspace.TerminalWorkspace.next_tmux_window_5c5d5e4")} disabled={actionBusy} onClick={() => void runAction('next-window')}><ChevronRight size={15} /></button>
-        <ShortcutTooltip shortcut="terminalSplitRight"><button type="button" className="icon-button" aria-label={t("ui.TerminalWorkspace.TerminalWorkspace.split_pane_right_fee3f9f")} disabled={actionBusy} onClick={() => void runAction('split-right')}><Columns2 size={15} /></button></ShortcutTooltip>
-        <ShortcutTooltip shortcut="terminalSplitDown"><button type="button" className="icon-button" aria-label={t("ui.TerminalWorkspace.TerminalWorkspace.split_pane_down_cbaec7a")} disabled={actionBusy} onClick={() => void runAction('split-down')}><Rows2 size={15} /></button></ShortcutTooltip>
+        <ShortcutTooltip shortcut="terminalSplitRight"><button type="button" className="icon-button" aria-label={t("ui.TerminalWorkspace.TerminalWorkspace.split_pane_right_fee3f9f")} disabled={windowsTerminal || actionBusy} onClick={() => void runAction('split-right')}><Columns2 size={15} /></button></ShortcutTooltip>
+        <ShortcutTooltip shortcut="terminalSplitDown"><button type="button" className="icon-button" aria-label={t("ui.TerminalWorkspace.TerminalWorkspace.split_pane_down_cbaec7a")} disabled={windowsTerminal || actionBusy} onClick={() => void runAction('split-down')}><Rows2 size={15} /></button></ShortcutTooltip>
         {activeTerminalWindow && activeTerminalWindow.panes > 1 && <button
           type="button"
           className="icon-button"
@@ -738,9 +740,9 @@ export const TerminalWorkspace = memo(function TerminalWorkspace({ session, layo
           <DropdownMenu.Item className="menu-item" onSelect={copy}><Copy size={14} />{" "}{t("ui.TerminalWorkspace.TerminalWorkspace.copy_selection_63a5c4d")}</DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={paste}><ClipboardPaste size={14} />{" "}{t("ui.TerminalWorkspace.TerminalWorkspace.paste_f3380f7")}</DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-separator" />
-          <DropdownMenu.Item className="menu-item" disabled={actionBusy} onSelect={() => void runAction('toggle-mouse')}><MousePointer2 size={14} /> {mouseEnabled ? t("ui.TerminalWorkspace.TerminalWorkspace.use_local_text_selection_38ab808") : t("ui.TerminalWorkspace.TerminalWorkspace.enable_tmux_mouse_capture_cf0b68b")}</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" disabled={windowsTerminal || actionBusy} onSelect={() => void runAction('toggle-mouse')}><MousePointer2 size={14} /> {mouseEnabled ? t("ui.TerminalWorkspace.TerminalWorkspace.use_local_text_selection_38ab808") : t("ui.TerminalWorkspace.TerminalWorkspace.enable_tmux_mouse_capture_cf0b68b")}</DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-separator" />
-          <DropdownMenu.Item className="menu-item" disabled={actionBusy} onSelect={() => void runAction('kill-pane')}><X size={14} />{" "}{t("ui.TerminalWorkspace.TerminalWorkspace.close_active_pane_d817133")}</DropdownMenu.Item>
+          <DropdownMenu.Item className="menu-item" disabled={windowsTerminal || actionBusy} onSelect={() => void runAction('kill-pane')}><X size={14} />{" "}{t("ui.TerminalWorkspace.TerminalWorkspace.close_active_pane_d817133")}</DropdownMenu.Item>
           <DropdownMenu.Separator className="menu-separator" />
           <DropdownMenu.Item className="menu-item danger" disabled={actionBusy} onSelect={() => setConfirmKill(true)}><Trash2 size={14} />{" "}{t("ui.TerminalWorkspace.TerminalWorkspace.kill_tmux_session_89e94d2")}</DropdownMenu.Item>
         </DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></>}
@@ -846,6 +848,10 @@ export function terminalPaneAtPoint(
 
 function terminalTheme(): ITheme {
   if (document.documentElement.dataset.theme === 'light') {
+    if (document.documentElement.dataset.appearance === 'system') {
+      return { background: '#ffffff', foreground: '#1f2328', cursor: '#0969da', cursorAccent: '#ffffff',
+        selectionBackground: '#0969da33', white: '#59636e', brightWhite: '#47515c' }
+    }
     return {
       background: '#fbf1c7', foreground: '#3c3836', cursor: '#79740e', cursorAccent: '#fbf1c7',
       selectionBackground: '#d5c4a1aa', black: '#3c3836', red: '#9d0006', green: '#79740e', yellow: '#b57614',

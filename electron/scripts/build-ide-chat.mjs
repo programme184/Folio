@@ -32,3 +32,15 @@ for (const [entry, bundle] of [['chat-webview.jsx', 'chat-webview'], ['workspace
     rollupOptions: { output: { inlineDynamicImports: true, assetFileNames: `${bundle}.bundle.[ext]` } }
   }
 })
+
+await build({
+  configFile: false,
+  root: path.resolve(root, '..'),
+  build: {
+    target: 'node20',
+    emptyOutDir: false,
+    outDir: 'ide-extension/live-markdown',
+    lib: { entry: 'scripts/live-ide.mjs', formats: ['cjs'], fileName: () => 'extension.cjs' },
+    rollupOptions: { external: ['vscode'], output: { inlineDynamicImports: true } }
+  }
+})

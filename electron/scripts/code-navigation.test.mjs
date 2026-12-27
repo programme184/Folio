@@ -54,3 +54,8 @@ test('absolute project document paths are not prefixed twice', async () => {
     assert.equal(packets.find(p => p.method === 'textDocument/didOpen').params.textDocument.uri, 'file:///project/src/a%20b.py')
   } finally { client.dispose() }
 })
+
+test('Windows language server drive casing still enforces project boundaries', () => {
+  assert.equal(nav.remotePath('file:///D:/Repo', 'file:///d%3A/Repo/a.ts'), 'a.ts')
+  assert.equal(nav.remotePath('file:///D:/Repo', 'file:///e%3A/Repo/a.ts'), null)
+})

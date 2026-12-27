@@ -48,18 +48,21 @@ class SecurePeerDeliveryLedger:
     def _connect(self) -> sqlite3.Connection:
         if self.path.is_symlink():
             raise PermissionError("secure peer delivery ledger must not be a symlink")
+        if os.name == "nt":
+            from windows_workspace import private_file
+            os.close(private_file(self.path.absolute()))
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA foreign_keys=ON")
-        os.chmod(self.path, 0o600)
+        if os.name != "nt":
+            os.chmod(self.path, 0o600)
         info = os.stat(self.path, follow_symlinks=False)
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_nlink != 1
-            or info.st_uid != os.getuid()
-            or stat.S_IMODE(info.st_mode) != 0o600
+            or (os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600))
         ):
             connection.close()
             raise PermissionError("secure peer delivery ledger is unsafe")

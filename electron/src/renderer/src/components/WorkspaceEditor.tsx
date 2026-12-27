@@ -233,7 +233,7 @@ interface PendingOpenReservation {
   paletteGeneration: number | null
 }
 type PaletteCloseReason = 'cancel' | 'commit'
-type MarkdownViewMode = 'source' | 'split' | 'preview'
+type MarkdownViewMode = 'live' | 'source' | 'split' | 'preview'
 // Workspace files add video playback and sandboxed Canvas rendering on top of
 // the shared viewer kinds.
 type WorkspaceViewerKind = Exclude<InternalFileViewerKind, 'unsupported'> | 'video' | 'canvas'
@@ -3848,9 +3848,8 @@ export function WorkspaceEditor({
     const largeTextPreview = Boolean(file?.truncated)
     const savedMarkdownMode = file ? markdownViewModes.get(file.path) : undefined
     const markdownMode = file?.viewerKind === 'markdown'
-      ? largeTextPreview ? 'source' : tabbedPane
-        ? savedMarkdownMode === 'source' ? 'source' : 'preview'
-        : savedMarkdownMode ?? 'split'
+      ? largeTextPreview ? 'source' : tabbedPane && savedMarkdownMode === 'split'
+        ? 'preview' : savedMarkdownMode ?? 'live'
       : null
     const setMarkdownMode = (mode: MarkdownViewMode) => {
       if (!file) return
@@ -3864,6 +3863,7 @@ export function WorkspaceEditor({
     const sourceEditor = file && (
       <Suspense fallback={<div className="workspace-editor-loading"><LoaderCircle className="spin" size={17} /> {t('editor.loadingSyntaxHighlighting')}</div>}>
         <LazyCodeMirrorEditor
+          liveMarkdown={markdownMode === 'live'}
           key={`${group}:${file.path}`}
           path={file.path}
           value={file.draft}
@@ -3934,6 +3934,7 @@ export function WorkspaceEditor({
             <div className="workspace-editor-editor-actions">
               {file.viewerKind === 'pdf' && <PaperMarkBar />}
               {file.viewerKind === 'markdown' && !largeTextPreview && <div className="workspace-editor-markdown-controls" role="group" aria-label={t('editor.markdownViewMode')}>
+                <button type="button" aria-pressed={markdownMode === 'live'} onClick={() => setMarkdownMode('live')}>{t('editor.live')}</button>
                 <button type="button" aria-pressed={markdownMode === 'source'} onClick={() => setMarkdownMode('source')}><FileCode2 size={12} />{t('editor.source')}</button>
                 {!tabbedPane && <button type="button" aria-pressed={markdownMode === 'split'} onClick={() => setMarkdownMode('split')}><Columns2 size={12} />{t('editor.split')}</button>}
                 <button type="button" aria-pressed={markdownMode === 'preview'} onClick={() => setMarkdownMode('preview')}><Eye size={12} />{t('editor.preview')}</button>
@@ -5956,7 +5957,7 @@ function WorkspaceMarkdownView({
         onSourcePercentChange(DEFAULT_MARKDOWN_SOURCE_PERCENT)
       }}
     ><span aria-hidden="true" /></div>}
-    {mode !== 'source' && <WorkspaceMarkdownPreview
+    {(mode === 'preview' || mode === 'split') && <WorkspaceMarkdownPreview
       value={value}
       file={file}
       profileScope={profileScope}
@@ -6287,7 +6288,7 @@ export function resetWorkspaceEditorMemoryForTests(): void {
 }
 
 function isMarkdownViewMode(value: unknown): value is MarkdownViewMode {
-  return value === 'source' || value === 'split' || value === 'preview'
+  return value === 'live' || value === 'source' || value === 'split' || value === 'preview'
 }
 
 function clampEditorSplitPercent(value: number): number {

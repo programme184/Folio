@@ -107,7 +107,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
     const normalized = value.replace(/\\/g, '/').replace(/^\/(?=[A-Za-z]:\/)/, '')
     if (normalized.includes('\0') || normalized.split('/').includes('..')) throw new Error('Path is outside the IDE project.')
     if (normalized.startsWith('//')) throw new Error('Use a path inside the IDE project.')
-    const drive = /^[A-Za-z]:\//.test(normalized) ? normalized.slice(0, 3) : ''
+    const drive = /^[A-Za-z]:\//.test(normalized) ? normalized.slice(0, 3).toUpperCase() : ''
     const prefix = drive || (normalized.startsWith('/') ? '/' : '')
     return prefix + normalized.slice(prefix.length).split('/').filter(part => part && part !== '.').join('/')
   }

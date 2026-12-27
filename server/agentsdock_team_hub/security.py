@@ -8,6 +8,9 @@ import hashlib
 import hmac
 import json
 import os
+
+if os.name == "nt":
+    import windows_workspace as win
 from pathlib import Path
 import secrets
 import stat
@@ -83,16 +86,16 @@ def canonical_fingerprint(value: Any) -> bytes:
 
 def _validate_secret_file(path: Path) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(path, flags)
+    descriptor = win.open_private(path.absolute()) if os.name == "nt" else os.open(path, flags)
     try:
         info = os.fstat(descriptor)
         if (
             not stat.S_ISREG(info.st_mode)
             or info.st_nlink != 1
-            or info.st_uid != os.getuid()
+            or (os.name != "nt" and info.st_uid != os.getuid())
         ):
             raise PermissionError(f"secret path is not an owner-controlled regular file: {path}")
-        if stat.S_IMODE(info.st_mode) != 0o600:
+        if os.name != "nt" and stat.S_IMODE(info.st_mode) != 0o600:
             raise PermissionError(f"secret file must have mode 0600: {path}")
         chunks: list[bytes] = []
         remaining = 4097
@@ -111,6 +114,9 @@ def _validate_secret_file(path: Path) -> bytes:
 
 
 def ensure_private_directory(path: Path) -> None:
+    if os.name == "nt":
+        win.create_private_directory(path.absolute())
+        return
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     flags |= getattr(os, "O_DIRECTORY", 0)
@@ -131,6 +137,14 @@ def create_secret_file(path: Path, value: bytes) -> None:
     """Create an owner-only secret without following links or overwriting data."""
 
     ensure_private_directory(path.parent)
+    if os.name == "nt":
+        fd = win.private_file(path.absolute(), exclusive=True)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(value)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _validate_secret_file(path)
+        return
     directory_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
     directory_flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_DIRECTORY", 0)
     directory_descriptor = os.open(path.parent, directory_flags)
@@ -181,12 +195,15 @@ def validate_tls_files(certificate_path: Path, private_key_path: Path) -> None:
 
     def inspect(path: Path, *, private: bool) -> None:
         flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(path, flags)
+        if os.name == "nt":
+            descriptor = win.open_private(path.absolute()) if private else win.open(path.absolute(), flags)
+        else:
+            descriptor = os.open(path, flags)
         try:
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise PermissionError(f"TLS path must be a single-link regular file: {path}")
-            if private and (
+            if private and os.name != "nt" and (
                 info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600
             ):
                 raise PermissionError(

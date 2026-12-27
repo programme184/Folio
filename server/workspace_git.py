@@ -20,6 +20,16 @@ from typing import Any, Callable, Literal
 from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+if os.name == "nt":
+    import windows_workspace as workspace_io
+    DIRECTORY_FLAGS = workspace_io.DIRECTORY
+    READ_FLAGS = os.O_RDONLY
+else:
+    workspace_io = os
+    DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+
 MAX_OUTPUT = 2 * 1024 * 1024
 MAX_TEXT = 2 * 1024 * 1024
 DEADLINE_SECONDS = 30
@@ -89,12 +99,15 @@ class Repository:
             with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen(command, cwd=self.root, env=env,
                                            stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL,
-                                           stdout=output, stderr=errors, start_new_session=True)
+                                           stdout=output, stderr=errors, start_new_session=os.name != "nt")
                 try:
                     process.communicate(input, timeout=remaining)
                 except subprocess.TimeoutExpired:
                     with suppress(ProcessLookupError):
-                        os.killpg(process.pid, signal.SIGKILL)
+                        if os.name == "nt":
+                            process.kill()
+                        else:
+                            os.killpg(process.pid, signal.SIGKILL)
                     process.wait()
                     fail("git_timeout", "Git timed out. Refresh repository status before trying again.", 504)
                 output.seek(0)
@@ -113,6 +126,7 @@ class Repository:
     def path(self, value: str) -> str:
         if (not isinstance(value, str) or not value or len(value) > 4096
                 or value.startswith("/") or "\\" in value or "\x00" in value
+                or (os.name == "nt" and any(workspace_io.invalid(part) or part.lower() == "git~1" for part in value.split("/")))
                 or any(part in ("", ".", "..") or part.casefold() == ".git" for part in value.split("/"))):
             fail("git_invalid_path", "Select a repository-relative file outside Git's metadata directory.", 400)
         try:
@@ -127,25 +141,25 @@ class Repository:
                 info = current.lstat()
             except FileNotFoundError:
                 break  # A deleted tracked path may have missing parent directories.
-            if not stat.S_ISDIR(info.st_mode):
+            if not stat.S_ISDIR(info.st_mode) or (os.name == "nt" and current.is_junction()):
                 fail("git_unsafe_path", "Git paths cannot traverse symbolic links or non-directories.", 400)
         return value
 
     def read_worktree(self, path: str) -> bytes | None:
         path = self.path(path)
-        parent = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        parent = workspace_io.open(self.root, DIRECTORY_FLAGS)
         try:
             for part in path.split("/")[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-                os.close(parent)
+                next_fd = workspace_io.open(part, DIRECTORY_FLAGS, dir_fd=parent)
+                workspace_io.close(parent)
                 parent = next_fd
             name = path.split("/")[-1]
-            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            info = workspace_io.stat(name, dir_fd=parent, follow_symlinks=False)
             if stat.S_ISLNK(info.st_mode):
                 return os.fsencode(os.readlink(name, dir_fd=parent))
             if not stat.S_ISREG(info.st_mode):
                 fail("git_not_regular_file", "This Git entry is not a regular text file.", 415)
-            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            fd = workspace_io.open(name, READ_FLAGS, dir_fd=parent)
             try:
                 with os.fdopen(fd, "rb", closefd=False) as stream:
                     data = stream.read(MAX_TEXT + 1)
@@ -159,7 +173,7 @@ class Repository:
         except OSError as exc:
             fail("git_unsafe_path", f"Cannot safely open this repository file: {exc.strerror}", 409)
         finally:
-            os.close(parent)
+            workspace_io.close(parent)
 
     def operation(self) -> str | None:
         for marker, operation in (("rebase-merge", "rebase"), ("rebase-apply", "rebase"),
@@ -326,7 +340,7 @@ class Repository:
     def index_transaction(self):
         lock_path = Path(str(self.index) + ".lock")
         try:
-            lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            lock_fd = os.open(lock_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         except FileExistsError:
             fail("git_index_locked", "Git's index is locked. Let an active operation finish; if a prior workspace action reported an index recovery error, restore its saved index before removing this lock.")
         try:
@@ -342,7 +356,7 @@ class Repository:
             nonlocal preserve_recovery
             if temporary.exists():
                 try:
-                    completed_fd = os.open(temporary, os.O_RDONLY | os.O_NOFOLLOW)
+                    completed_fd = workspace_io.open(temporary, os.O_RDWR if os.name == "nt" else os.O_RDONLY | os.O_NOFOLLOW)
                     try:
                         os.fsync(completed_fd)
                     finally:
@@ -396,36 +410,37 @@ class Repository:
             fail("git_invalid_resolution", "Resolution must be UTF-8 text no larger than 2 MiB.", 400)
         # Secure directory descriptors prevent a concurrent symlink parent swap
         # from redirecting the save outside the canonical worktree.
-        parent = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        parent = workspace_io.open(self.root, DIRECTORY_FLAGS)
         temp_name = ""
         try:
             for part in path.split("/")[:-1]:
-                next_fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-                os.close(parent)
+                next_fd = workspace_io.open(part, DIRECTORY_FLAGS, dir_fd=parent)
+                workspace_io.close(parent)
                 parent = next_fd
             name = path.split("/")[-1]
-            info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            info = workspace_io.stat(name, dir_fd=parent, follow_symlinks=False)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 fail("git_unsafe_resolution", "Only regular files without hard links can be resolved in the editor.")
             temp_name = ".agentsdock-resolution-" + os.urandom(12).hex()
-            fd = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+            fd = workspace_io.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
                          stat.S_IMODE(info.st_mode), dir_fd=parent)
-            os.fchmod(fd, stat.S_IMODE(info.st_mode))
+            if os.name != "nt":
+                os.fchmod(fd, stat.S_IMODE(info.st_mode))
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
                 stream.flush()
                 os.fsync(stream.fileno())
-            latest = os.stat(name, dir_fd=parent, follow_symlinks=False)
+            latest = workspace_io.stat(name, dir_fd=parent, follow_symlinks=False)
             if latest != info or self.read_worktree(path) != expected:
                 fail("git_stale_revision", "The conflict file changed while saving. Refresh before trying again.")
-            os.replace(temp_name, name, src_dir_fd=parent, dst_dir_fd=parent)
+            workspace_io.replace(temp_name, name, src_dir_fd=parent, dst_dir_fd=parent)
         except FileNotFoundError:
             fail("git_resolution_missing", "The conflict result file is missing. Restore it in the terminal before editing.")
         finally:
             if temp_name:
                 with suppress(FileNotFoundError):
-                    os.unlink(temp_name, dir_fd=parent)
-            os.close(parent)
+                    workspace_io.unlink(temp_name, dir_fd=parent)
+            workspace_io.close(parent)
 
     def action(self, request: dict[str, Any]) -> dict[str, Any]:
         action = request["action"]

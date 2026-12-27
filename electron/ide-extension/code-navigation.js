@@ -7,6 +7,10 @@ function remotePath(root, uri) {
     if (base.protocol !== 'file:' || target.protocol !== 'file:' || base.host !== target.host || target.search || target.hash) return null
     const parts = value => value.pathname.split('/').filter(Boolean).map(decodeURIComponent)
     const a = parts(base), b = parts(target)
+    if (/^[a-z]:$/i.test(a[0]) && /^[a-z]:$/i.test(b[0])) {
+      a[0] = a[0].toUpperCase()
+      b[0] = b[0].toUpperCase()
+    }
     if (b.some(p => /[\\/\0]/.test(p) || p === '.' || p === '..') || b.length <= a.length || !a.every((p, i) => p === b[i])) return null
     return b.slice(a.length).join('/')
   } catch { return null }

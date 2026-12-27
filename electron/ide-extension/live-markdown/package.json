@@ -1,0 +1,59 @@
+{
+  "name": "live-markdown",
+  "publisher": "folio",
+  "version": "1.0.0",
+  "displayName": "Folio Live Markdown",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:markdown"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "folioMarkdown.source",
+        "title": "Folio Markdown · Toggle source",
+        "enablement": "editorLangId == markdown"
+      },
+      {
+        "command": "folioMarkdown.task",
+        "title": "Folio Markdown · Toggle task",
+        "enablement": "editorLangId == markdown"
+      },
+      {
+        "command": "folioMarkdown.bold",
+        "title": "Folio Markdown · Bold",
+        "enablement": "editorLangId == markdown"
+      },
+      {
+        "command": "folioMarkdown.italic",
+        "title": "Folio Markdown · Italic",
+        "enablement": "editorLangId == markdown"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "folioMarkdown.source",
+        "key": "ctrl+alt+m",
+        "when": "editorTextFocus && editorLangId == markdown"
+      },
+      {
+        "command": "folioMarkdown.task",
+        "key": "alt+x",
+        "when": "editorTextFocus && editorLangId == markdown"
+      },
+      {
+        "command": "folioMarkdown.bold",
+        "key": "ctrl+b",
+        "when": "editorTextFocus && editorLangId == markdown && editorHasSelection"
+      },
+      {
+        "command": "folioMarkdown.italic",
+        "key": "ctrl+i",
+        "when": "editorTextFocus && editorLangId == markdown && editorHasSelection"
+      }
+    ]
+  }
+}

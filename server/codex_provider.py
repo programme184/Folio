@@ -225,8 +225,19 @@ class ProviderStore:
         if self.root.is_symlink() or self.root.parent.is_symlink():
             raise HTTPException(503, "Provider credential storage is unavailable.")
         if create:
-            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.name == "nt":
+                from windows_workspace import create_private_directory
+                create_private_directory(self.root)
+            else:
+                self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.root.exists():
+            if os.name == "nt":
+                from windows_workspace import check_private_directory
+                try:
+                    check_private_directory(self.root)
+                except OSError:
+                    raise HTTPException(503, "Provider storage requires a private Windows directory.") from None
+                return
             info = self.root.stat()
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
                 raise HTTPException(503, "Provider credential storage must be private to the server user.")
@@ -234,14 +245,18 @@ class ProviderStore:
     def _read(self, name: str, *, max_bytes=MAX_BODY_BYTES) -> dict | None:
         self._directory()
         try:
-            fd = os.open(self.root / name, os.O_RDONLY | os.O_NOFOLLOW)
+            if os.name == "nt":
+                from windows_workspace import open_private
+                fd = open_private(self.root / name)
+            else:
+                fd = os.open(self.root / name, os.O_RDONLY | os.O_NOFOLLOW)
         except FileNotFoundError:
             return None
         except OSError:
             raise HTTPException(503, "Provider credential storage is unavailable.") from None
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > max_bytes:
+            if not stat.S_ISREG(info.st_mode) or (os.name != "nt" and (info.st_uid != os.getuid() or info.st_mode & 0o077)) or info.st_nlink != 1 or info.st_size > max_bytes:
                 raise ValueError("unsafe credential file")
             with os.fdopen(fd, "r", encoding="utf-8", closefd=False) as stream:
                 value = json.load(stream)

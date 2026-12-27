@@ -63,7 +63,14 @@ def stage(temp):
     names = 'fastapi uvicorn websockets cryptography croniter httpx python-dateutil python-multipart tzdata pydantic'.split()
     subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
                     '--python-version=3.12', '--platform=win_amd64', '--target', str(runtime/'packages'),
-                    *[name+'=='+versions[name] for name in names]], check=True)
+                    'pywinpty==2.0.15', *[name+'=='+versions[name] for name in names]], check=True)
+    subprocess.run([str(runtime/'python.exe'), '-B', '-c', 'from winpty import PTY, Backend'], check=True)
+    tools = temp / 'language-tools'
+    shutil.copytree(ROOT/'scripts/windows-language-tools', tools)
+    subprocess.run([shutil.which('pnpm.cmd') or 'pnpm', 'install', '--ignore-workspace',
+                    '--frozen-lockfile', '--ignore-scripts', '--node-linker=hoisted'], cwd=tools, check=True)
+    shutil.copytree(tools/'node_modules', runtime/'language-tools/node_modules',
+                    ignore=shutil.ignore_patterns('.pnpm*', '.bin', '.modules.yaml', '.package-map.json'))
     # Exercise imports from the exact release file list before packaging.
     subprocess.run([str(runtime/'python.exe'), '-X', 'utf8', '-B', str(server/'agent_server.py'), '--help'],
                    env={**os.environ, 'AGENTSDOCK_STATE_DIR': str(temp/'check-state'),

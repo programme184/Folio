@@ -11,6 +11,9 @@ import hashlib
 import hmac
 import json
 import os
+
+if os.name == "nt":
+    import windows_workspace as win
 from pathlib import Path
 import re
 import secrets
@@ -27,8 +30,8 @@ from urllib.parse import urlsplit
 
 try:
     import fcntl
-except ImportError:  # pragma: no cover - Team Hub storage is Unix-only in V1.
-    fcntl = None  # type: ignore[assignment]
+except ImportError:
+    fcntl = win.FileLocks if os.name == "nt" else None
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import serialization
@@ -232,6 +235,8 @@ class HubStore:
     @staticmethod
     def _open_lock_file(path: Path) -> int:
         ensure_private_directory(path.parent)
+        if os.name == "nt":
+            return win.private_file(path)
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(path, flags, 0o600)
@@ -743,7 +748,7 @@ class HubStore:
 
         read_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         read_flags |= getattr(os, "O_NOFOLLOW", 0)
-        source_descriptor = os.open(source, read_flags)
+        source_descriptor = win.open_private(source) if os.name == "nt" else os.open(source, read_flags)
         destination_descriptor = -1
         try:
             before = os.fstat(source_descriptor)
@@ -751,15 +756,14 @@ class HubStore:
                 not stat.S_ISREG(before.st_mode)
                 or before.st_nlink < 1
                 or (not allow_source_hardlinks and before.st_nlink != 1)
-                or before.st_uid != os.getuid()
-                or stat.S_IMODE(before.st_mode) != 0o600
+                or (os.name != "nt" and (before.st_uid != os.getuid() or stat.S_IMODE(before.st_mode) != 0o600))
             ):
                 raise PermissionError(
                     "Team Hub database files must be owner-only regular files"
                 )
             write_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
             write_flags |= getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
-            destination_descriptor = os.open(destination, write_flags, 0o600)
+            destination_descriptor = os.open(destination, write_flags | getattr(os, "O_BINARY", 0), 0o600)
             while True:
                 chunk = os.read(source_descriptor, 1024 * 1024)
                 if not chunk:
@@ -898,7 +902,11 @@ class HubStore:
         wal_path = self.database_path.with_name(self.database_path.name + "-wal")
         for _attempt in range(3):
             with tempfile.TemporaryDirectory(prefix="team-hub-binding-preflight-") as root:
-                copied = Path(root) / self.database_path.name
+                directory = Path(root)
+                if os.name == "nt":
+                    directory /= "private"
+                    win.create_private_directory(directory)
+                copied = directory / self.database_path.name
                 try:
                     database_signature = self._copy_private_regular_file(
                         self.database_path, copied
@@ -1022,15 +1030,14 @@ class HubStore:
     ) -> str:
         flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(path, flags)
+        descriptor = win.open_private(path) if os.name == "nt" else os.open(path, flags)
         try:
             info = os.fstat(descriptor)
             if (
                 not stat.S_ISREG(info.st_mode)
                 or info.st_nlink < 1
                 or (not allow_hardlinks and info.st_nlink != 1)
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
+                or (os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600))
             ):
                 raise PermissionError("Team Hub snapshot file is not owner-only")
             digest = hashlib.sha256()
@@ -1054,14 +1061,13 @@ class HubStore:
 
         flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0)
-        descriptor = os.open(path, flags)
+        descriptor = win.open_private(path) if os.name == "nt" else os.open(path, flags)
         try:
             info = os.fstat(descriptor)
             if (
                 not stat.S_ISREG(info.st_mode)
                 or info.st_nlink != 1
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
+                or (os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600))
                 or not minimum_bytes <= info.st_size <= maximum_bytes
             ):
                 raise PermissionError("Team Hub snapshot file is invalid")
@@ -1091,6 +1097,9 @@ class HubStore:
 
     @staticmethod
     def _validate_private_directory_without_mutation(path: Path) -> None:
+        if os.name == "nt":
+            win.check_private_directory(path)
+            return
         flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_DIRECTORY", 0)
         descriptor = os.open(path, flags)

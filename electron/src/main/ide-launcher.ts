@@ -1,5 +1,5 @@
 import { app, dialog } from 'electron'
-import { spawn } from 'node:child_process'
+import childProcess from 'node:child_process'
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -15,9 +15,14 @@ import {
   unprivilegedNamespacesFromSysctl
 } from './folio-linux-identity'
 
+export function ideWorkspaceUri(path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/^([a-z]):\//i, (_, drive: string) => '/' + drive.toUpperCase() + ':/')
+  return 'folio-remote:' + encodeURI(normalized).replace(/#/g, '%23').replace(/\?/g, '%3F')
+}
+
 /** The IDE process keeps its own profile; it never receives Folio credentials. */
 export function ideLaunchArguments(userData: string, extensions: string, folder: string): string[] {
-  return ['--new-window', '--user-data-dir', userData, '--extensions-dir', extensions, folder]
+  return ['--new-window', '--disable-workspace-trust', '--user-data-dir', userData, '--extensions-dir', extensions, folder]
 }
 
 export function ideLinuxSandboxArgs(args: string[], platform: NodeJS.Platform, helperReady: boolean, namespaces: boolean): string[] {
@@ -68,6 +73,7 @@ export async function prepareIdeProfile(extensionSource: string, extensions: str
   }
   await mkdir(extensions, { recursive: true })
   await cp(themeSource, join(extensions, 'zhuangtongfa.material-theme-3.20.7'), { recursive: true, force: true })
+  await cp(join(extensionSource, 'live-markdown'), join(extensions, 'folio.live-markdown-1.0.0'), { recursive: true, force: true })
   if (withAgent) await cp(extensionSource, join(extensions, 'folio.folio-agent-0.1.0'), { recursive: true, force: true })
   const userSettings = join(userData, 'User', 'settings.json')
   if (!existsSync(userSettings)) {
@@ -128,7 +134,7 @@ NoDisplay=true
     }
   }
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(executable, developmentBuild ? [sourceRoot, ...launchArgs] : launchArgs, {
+    const child = childProcess.spawn(executable, developmentBuild ? [sourceRoot, ...launchArgs] : launchArgs, {
       cwd: developmentBuild ? sourceRoot : undefined,
       env: developmentBuild ? { ...environment, ...extraEnv, NODE_ENV: 'development', VSCODE_DEV: '1', VSCODE_CLI: '1', VSCODE_PORTABLE: root } : { ...environment, ...extraEnv },
       detached: true, stdio: 'ignore'
@@ -255,9 +261,9 @@ async function launchSessionWorkspace(
   const workspace = join(root, 'project.code-workspace')
   if (!reused) {
     await prepareIdeProfile(bundledExtensionSource(), extensions, userData, true)
-    await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: `folio-remote:${encodeURI(path.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F')}` })) }), { mode: 0o600 })
+    await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: ideWorkspaceUri(path) })) }), { mode: 0o600 })
   }
-  const args = [reused ? '--reuse-window' : '--new-window', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
+  const args = [reused ? '--reuse-window' : '--new-window', '--disable-workspace-trust', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
   const testDebugPort = Number(process.env.FOLIO_IDE_TEST_CDP_PORT)
   if (Number.isSafeInteger(testDebugPort) && testDebugPort >= 1024 && testDebugPort <= 65535) {
     args.unshift('--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${testDebugPort}`)

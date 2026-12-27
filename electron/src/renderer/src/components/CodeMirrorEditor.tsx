@@ -1,3 +1,4 @@
+import { liveEditor } from './liveEditor'
 import { useEffect, useRef, useState } from 'react'
 import { getLocale } from '@shared/i18n'
 import { t, useLocale } from '../lib/i18n'
@@ -44,6 +45,7 @@ interface CodeMirrorEditorProps {
   path: string
   value: string
   readOnly: boolean
+  liveMarkdown?: boolean
   ariaLabel: string
   theme?: EditorThemePreference
   fontSize?: number
@@ -87,6 +89,7 @@ export function CodeMirrorEditor({
   path,
   value,
   readOnly,
+  liveMarkdown,
   ariaLabel,
   theme = DEFAULT_EDITOR_APPEARANCE.theme,
   fontSize = DEFAULT_EDITOR_APPEARANCE.fontSize,
@@ -154,6 +157,7 @@ export function CodeMirrorEditor({
       selection: restoredSelection(initialViewState, doc.length),
       extensions: [
         basicSetup,
+        liveMarkdown ? liveEditor : [],
         searchOccurrenceCounter,
         localeCompartment.current.of(EditorState.phrases.of(codeMirrorPhrases())),
         appearanceCompartment.current.of(editorAppearanceExtension(resolvedTheme, resolvedFontSize)),
@@ -298,7 +302,7 @@ export function CodeMirrorEditor({
       viewRef.current = null
       view.destroy()
     }
-  }, [path])
+  }, [path, liveMarkdown])
 
   useEffect(() => {
     const view = viewRef.current

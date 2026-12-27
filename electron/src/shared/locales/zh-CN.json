@@ -533,6 +533,7 @@
   "editor.loadingFolder": "正在加载文件夹",
   "editor.loadingPreview": "正在加载预览",
   "editor.loadingSyntaxHighlighting": "正在加载语法高亮",
+  "editor.live": "原位编辑",
   "editor.markdownViewMode": "Markdown 查看模式",
   "editor.matchApp": "和app一致",
   "editor.namesCannotContainSlashes": "名称不能包含斜杠。",

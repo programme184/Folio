@@ -1835,6 +1835,7 @@ export interface HealthCapabilities {
   provider_connections_v1?: { available?: boolean; per_chat?: boolean; backends?: Backend[] }
   side_questions?: SideQuestionsCapability
   tmux?: ServerCapability
+  windows_terminal?: { available: boolean; backend: string; persistent_until_server_exit: boolean }
   workspace_files?: WorkspaceFilesCapability
   working_directory_completion?: WorkingDirectoryCompletionCapability
   scheduled_jobs?: ScheduledJobsCapability

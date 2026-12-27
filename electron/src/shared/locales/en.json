@@ -533,6 +533,7 @@
   "editor.loadingFolder": "Loading folder",
   "editor.loadingPreview": "Loading preview",
   "editor.loadingSyntaxHighlighting": "Loading syntax highlighting",
+  "editor.live": "Live",
   "editor.markdownViewMode": "Markdown view mode",
   "editor.matchApp": "Match app",
   "editor.namesCannotContainSlashes": "Names cannot contain slashes.",

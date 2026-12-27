@@ -138,7 +138,7 @@ class LoginRevision:
 
 
 def _bounded_file(path: Path) -> bytes:
-    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
     with os.fdopen(fd, "rb") as stream:
         before = os.fstat(stream.fileno())
         if not stat.S_ISREG(before.st_mode) or before.st_size > _MAX_AUTH_BYTES:
@@ -151,7 +151,7 @@ def _bounded_file(path: Path) -> bytes:
 
 
 def _native_login_config(env: dict[str, str], cwd: str) -> tuple[Path, dict]:
-    home = env.get("HOME")
+    home = env.get("HOME") or (env.get("USERPROFILE") if os.name == "nt" else None)
     location = env.get("CODEX_HOME")
     if not location and not home:
         raise ValueError("native home unavailable")
@@ -354,7 +354,7 @@ def _write_private_file(path: Path, payload: bytes) -> None:
         if stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode):
             raise HTTPException(422, "Codex auth.json is not a regular file.")
     temporary = directory / f".auth-{secrets.token_hex(8)}.tmp"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
     descriptor = os.open(temporary, flags, 0o600)
@@ -371,6 +371,9 @@ def _write_private_file(path: Path, payload: bytes) -> None:
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+    # Windows inherits the profile directory ACL and cannot fsync a directory.
+    if os.name == "nt":
+        return
     os.chmod(path, 0o600)
     directory_fd = os.open(directory, os.O_RDONLY)
     try:
@@ -472,6 +475,7 @@ def codex_command_path(env: dict[str, str] | None = None) -> str | None:
     source = os.environ if env is None else env
     home = source.get("HOME") or str(Path.home())
     directories = [
+        *([str(Path(home) / ".local")] if os.name == "nt" else []),
         f"{home}/.local/bin",
         f"{home}/.local/node/bin",
         f"{home}/.npm-global/bin",

@@ -431,10 +431,14 @@ class SecurePeerRuntime:
 
     def _read_config(self) -> dict[str, Any]:
         try:
-            descriptor = os.open(
-                self.config_path,
-                os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
-            )
+            if os.name == "nt":
+                from windows_workspace import open_private
+                descriptor = open_private(self.config_path)
+            else:
+                descriptor = os.open(
+                    self.config_path,
+                    os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
+                )
         except FileNotFoundError:
             return self._default_config()
         try:
@@ -442,8 +446,7 @@ class SecurePeerRuntime:
             if (
                 not stat.S_ISREG(info.st_mode)
                 or info.st_nlink != 1
-                or info.st_uid != os.getuid()
-                or stat.S_IMODE(info.st_mode) != 0o600
+                or (os.name != "nt" and (info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600))
                 or not 2 <= info.st_size <= 4096
             ):
                 raise PermissionError("secure peer host configuration is unsafe")
@@ -481,6 +484,20 @@ class SecurePeerRuntime:
         if set(exact) != _CONFIG_KEYS:
             raise ValueError("secure peer host configuration fields are invalid")
         encoded = canonical_json(exact) + b"\n"
+        if os.name == "nt":
+            import uuid
+            from windows_workspace import private_file
+            temporary = self.data_dir / f".host-config.{uuid.uuid4().hex}.tmp"
+            descriptor = private_file(temporary, exclusive=True)
+            try:
+                with os.fdopen(descriptor, "wb") as stream:
+                    stream.write(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temporary, self.config_path)
+            finally:
+                temporary.unlink(missing_ok=True)
+            return
         directory_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
         directory_flags |= getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
         directory = os.open(self.data_dir, directory_flags)

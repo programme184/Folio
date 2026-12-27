@@ -10,6 +10,12 @@ Slack-specific transport, formatting, and upload constraints.
 
 from __future__ import annotations
 
+import os
+
+if __name__ == "__main__" and os.name == "nt" and os.environ.get("FOLIO_MANAGED_SERVER") == "1":
+    from windows_supervisor import main as supervise_desktop
+    raise SystemExit(supervise_desktop())
+
 import argparse
 import socket
 import asyncio
@@ -32,7 +38,6 @@ import logging
 import logging.handlers
 import math
 import mmap
-import os
 if os.name != "nt":
     import fcntl
     import pwd
@@ -1440,7 +1445,13 @@ MAX_WORKSPACE_SEARCH_SECONDS = max(
     0.1, float(agentsdock_setting("WORKSPACE_SEARCH_MAX_SECONDS", "2.0"))
 )
 MAX_WORKSPACE_GIT_SEARCH_BYTES = int(agentsdock_setting("WORKSPACE_GIT_SEARCH_MAX_BYTES", str(8 * 1024 * 1024)))
-WORKSPACE_SECURE_OPEN_AVAILABLE = all(hasattr(os, flag) for flag in ("O_CLOEXEC", "O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK"))
+if os.name == "nt":
+    import windows_workspace as workspace_io
+    import windows_terminal
+else:
+    workspace_io = os
+
+WORKSPACE_SECURE_OPEN_AVAILABLE = os.name == "nt" or all(hasattr(os, flag) for flag in ("O_CLOEXEC", "O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK"))
 WORKSPACE_WRITE_LOCKS = tuple(threading.Lock() for _ in range(256))
 WORKSPACE_PREVIEW_MEDIA_TYPES = {
     ".avif": "image/avif",
@@ -1469,7 +1480,7 @@ def configure_atomic_workspace_rename() -> tuple[Any | None, int]:
     """Return a descriptor-relative, atomic no-replace rename function and flag."""
     try:
         if os.name == "nt":
-            return None, 0
+            return workspace_io.rename, 0
         libc = ctypes.CDLL(None, use_errno=True)
     except OSError:
         return None, 0
@@ -2731,6 +2742,8 @@ def normalize_workspace_path(value: str | None, *, allow_root: bool = False) -> 
             continue
         if part == "..":
             raise workspace_http_error(400, "invalid_workspace_path", "Workspace paths cannot leave the chat working directory.")
+        if os.name == "nt" and workspace_io.invalid(part):
+            raise workspace_http_error(400, "invalid_workspace_path", "Invalid Windows path.")
         parts.append(part)
     normalized = "/".join(parts)
     if not normalized and not allow_root:
@@ -2739,6 +2752,8 @@ def normalize_workspace_path(value: str | None, *, allow_root: bool = False) -> 
 
 
 def workspace_open_flags(*, directory: bool = False) -> int:
+    if os.name == "nt":
+        return workspace_io.DIRECTORY if directory else os.O_RDONLY
     flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
     if directory:
         flags |= os.O_DIRECTORY
@@ -2761,20 +2776,20 @@ def translate_workspace_os_error(exc: OSError, path: str, *, directory: bool = F
 def open_workspace_directory_fd(root: Path, relative_path: str = "") -> int:
     flags = workspace_open_flags(directory=True)
     try:
-        current = os.open(root, flags)
+        current = workspace_io.open(root, flags)
     except OSError as exc:
         raise translate_workspace_os_error(exc, str(root), directory=True) from exc
     try:
         for part in relative_path.split("/") if relative_path else ():
             try:
-                next_fd = os.open(part, flags, dir_fd=current)
+                next_fd = workspace_io.open(part, flags, dir_fd=current)
             except OSError as exc:
                 raise translate_workspace_os_error(exc, relative_path, directory=True) from exc
-            os.close(current)
+            workspace_io.close(current)
             current = next_fd
         return current
     except Exception:
-        os.close(current)
+        workspace_io.close(current)
         raise
 
 
@@ -2950,9 +2965,9 @@ def list_workspace_entries_sync(
     directory_fd = open_workspace_directory_fd(root, normalized)
     try:
         records: list[dict[str, Any]] = []
-        for name in os.listdir(directory_fd):
+        for name in workspace_io.listdir(directory_fd):
             try:
-                item_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                item_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             except FileNotFoundError:
                 continue
             except OSError as exc:
@@ -2965,7 +2980,7 @@ def list_workspace_entries_sync(
                     record["writable"] = False
                 records.append(record)
     finally:
-        os.close(directory_fd)
+        workspace_io.close(directory_fd)
     records.sort(key=lambda item: (item["kind"] != "directory", str(item["name"]).casefold(), str(item["name"])))
     total = len(records)
     page = records[offset:offset + limit]
@@ -3002,9 +3017,9 @@ def list_absolute_workspace_entries_sync(
         records: list[dict[str, Any]] = []
         separator = "\\" if os.name == "nt" else "/"
         prefix = normalized.rstrip("/\\")
-        for name in os.listdir(directory_fd):
+        for name in workspace_io.listdir(directory_fd):
             try:
-                item_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                item_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
             except FileNotFoundError:
                 continue
             except OSError as exc:
@@ -3018,7 +3033,7 @@ def list_absolute_workspace_entries_sync(
                     record["writable"] = False
                 records.append(record)
     finally:
-        os.close(directory_fd)
+        workspace_io.close(directory_fd)
     records.sort(key=lambda item: (item["kind"] != "directory", str(item["name"]).casefold(), str(item["name"])))
     total = len(records)
     page = records[offset:offset + limit]
@@ -3238,7 +3253,14 @@ def remote_workspace_transport(
     if require_absolute_path:
         # Reuse the absolute-path lexical contract before transmitting it. The
         # remote helper performs the same check before touching its filesystem.
-        _anchor, _relative, normalized = normalize_absolute_file_path(path)
+        if os.name == "nt":
+            # SSH targets run the POSIX helper, even when Folio runs on Windows.
+            normalized = str(path or "")
+            if (not normalized.startswith("/") or len(normalized) > MAX_WORKSPACE_PATH_CHARS
+                    or "\x00" in normalized or any(part in ("", ".", "..") for part in normalized.split("/")[1:])):
+                raise workspace_http_error(400, "invalid_absolute_file_path", "Expected a canonical remote path.")
+        else:
+            _anchor, _relative, normalized = normalize_absolute_file_path(path)
     else:
         normalized = str(path or "").strip()
         if "\x00" in normalized:
@@ -3325,7 +3347,7 @@ def read_workspace_file_sync(session_id: str, relative_path: str) -> dict[str, A
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         item_stat = os.fstat(file_fd)
@@ -3350,8 +3372,8 @@ def read_workspace_file_sync(session_id: str, relative_path: str) -> dict[str, A
         }
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 def normalize_absolute_file_path(value: str | None) -> tuple[Path, str, str]:
@@ -3377,6 +3399,8 @@ def normalize_absolute_file_path(value: str | None) -> tuple[Path, str, str]:
         raw = f"{trimmed_home}{os.sep}{suffix}" if trimmed_home else f"{os.sep}{suffix}"
         if len(raw) > MAX_WORKSPACE_PATH_CHARS:
             raise workspace_http_error(400, "invalid_absolute_file_path", "Absolute file path is too long.")
+    if os.name == "nt":
+        raw = raw.replace("/", "\\")
     if not os.path.isabs(raw):
         raise workspace_http_error(400, "invalid_absolute_file_path", "An absolute file path is required.")
     if os.name != "nt" and raw.startswith("//"):
@@ -3424,6 +3448,9 @@ def normalize_absolute_file_path(value: str | None) -> tuple[Path, str, str]:
         raise workspace_http_error(400, "invalid_absolute_file_path", "Resolved absolute file path is too long.")
     absolute = Path(canonical)
     parts = absolute.parts
+    if os.name == "nt" and (not re.fullmatch("[A-Za-z]:", absolute.drive)
+                            or any(workspace_io.invalid(part) for part in parts[1:])):
+        raise workspace_http_error(400, "invalid_absolute_file_path", "Expected a local Windows drive path.")
     if not parts or not absolute.anchor or len(parts) < 2:
         raise workspace_http_error(400, "invalid_absolute_file_path", "An absolute file path is required.")
     relative = "/".join(parts[1:])
@@ -3448,7 +3475,7 @@ def read_absolute_file_sync(session_id: str, absolute_path: str) -> dict[str, An
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         item_stat = os.fstat(file_fd)
@@ -3479,8 +3506,8 @@ def read_absolute_file_sync(session_id: str, absolute_path: str) -> dict[str, An
         }
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 def workspace_preview_media_type(relative_path: str) -> str:
@@ -3505,7 +3532,7 @@ def open_workspace_preview_sync(session_id: str, relative_path: str) -> dict[str
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         item_stat = os.fstat(file_fd)
@@ -3539,8 +3566,8 @@ def open_workspace_preview_sync(session_id: str, relative_path: str) -> dict[str
         return result
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 def open_absolute_workspace_preview_sync(
@@ -3562,7 +3589,7 @@ def open_absolute_workspace_preview_sync(
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         item_stat = os.fstat(file_fd)
@@ -3596,8 +3623,8 @@ def open_absolute_workspace_preview_sync(
         return result
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 def workspace_preview_fd_path(file_fd: int) -> str:
@@ -3676,7 +3703,7 @@ def compatible_workspace_video_preview_sync(preview: dict[str, Any]) -> dict[str
         return preview
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or os.name != "posix":
-        os.close(source_fd)
+        workspace_io.close(source_fd)
         raise workspace_http_error(
             415,
             "workspace_video_transcode_unavailable",
@@ -3697,7 +3724,7 @@ def compatible_workspace_video_preview_sync(preview: dict[str, Any]) -> dict[str
                     suffix=".mp4",
                     dir=WORKSPACE_VIDEO_PREVIEW_CACHE,
                 )
-                os.close(temporary_fd)
+                workspace_io.close(temporary_fd)
                 source = workspace_preview_fd_path(source_fd)
                 try:
                     completed = subprocess.run(
@@ -3756,11 +3783,11 @@ def compatible_workspace_video_preview_sync(preview: dict[str, Any]) -> dict[str
                     with suppress(OSError):
                         os.lseek(source_fd, 0, os.SEEK_SET)
                 cleanup_workspace_video_preview_cache()
-            cache_fd = os.open(cache_path, workspace_open_flags())
+            cache_fd = workspace_io.open(cache_path, workspace_open_flags())
             converted = os.fstat(cache_fd)
             if not stat.S_ISREG(converted.st_mode) or converted.st_nlink != 1:
                 raise workspace_http_error(500, "workspace_video_cache_invalid", "Compatible video cache entry is invalid.")
-        os.close(source_fd)
+        workspace_io.close(source_fd)
         result = dict(preview)
         result.update({
             "file_fd": cache_fd,
@@ -3773,11 +3800,11 @@ def compatible_workspace_video_preview_sync(preview: dict[str, Any]) -> dict[str
         return result
     except Exception:
         with suppress(OSError):
-            os.close(source_fd)
+            workspace_io.close(source_fd)
         raise
     finally:
         if cache_fd >= 0:
-            os.close(cache_fd)
+            workspace_io.close(cache_fd)
 
 
 def open_workspace_download_sync(session_id: str, relative_path: str) -> dict[str, Any]:
@@ -3788,7 +3815,7 @@ def open_workspace_download_sync(session_id: str, relative_path: str) -> dict[st
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         item_stat = os.fstat(file_fd)
@@ -3811,8 +3838,8 @@ def open_workspace_download_sync(session_id: str, relative_path: str) -> dict[st
         return result
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 def workspace_preview_range_error(size: int) -> HTTPException:
@@ -3870,7 +3897,7 @@ def stream_workspace_preview(file_fd: int, start: int, length: int):
             remaining -= len(chunk)
             yield chunk
     finally:
-        os.close(file_fd)
+        workspace_io.close(file_fd)
 
 
 def write_all(file_fd: int, data: bytes) -> None:
@@ -3908,6 +3935,8 @@ def workspace_write_locks(root: Path, *relative_paths: str):
 
 
 def preserve_workspace_metadata(source_fd: int, destination_fd: int, source_stat: os.stat_result) -> None:
+    if os.name == "nt":
+        return  # ReplaceFileW preserves the destination metadata.
     os.fchmod(destination_fd, stat.S_IMODE(source_stat.st_mode))
     with suppress(PermissionError):
         os.fchown(destination_fd, source_stat.st_uid, source_stat.st_gid)
@@ -3990,7 +4019,7 @@ def write_workspace_file_locked(
     temp_name = f".{name}.agentsdock-{uuid.uuid4().hex}.tmp"
     try:
         try:
-            current_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            current_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
         current_stat = os.fstat(current_fd)
@@ -4025,7 +4054,7 @@ def write_workspace_file_locked(
                 f"{normalized} changed on disk. Reload it before saving your edits.",
             )
         try:
-            temp_fd = os.open(
+            temp_fd = workspace_io.open(
                 temp_name,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
                 stat.S_IMODE(current_stat.st_mode),
@@ -4033,12 +4062,12 @@ def write_workspace_file_locked(
             )
             write_all(temp_fd, data)
             preserve_workspace_metadata(current_fd, temp_fd, current_stat)
-            os.fsync(temp_fd)
-            os.close(temp_fd)
+            workspace_io.fsync(temp_fd)
+            workspace_io.close(temp_fd)
             temp_fd = -1
             latest_fd = -1
             try:
-                latest_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+                latest_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
                 latest_stat = os.fstat(latest_fd)
                 if not stat.S_ISREG(latest_stat.st_mode):
                     raise workspace_http_error(409, "workspace_file_conflict", f"{normalized} changed while it was being saved.")
@@ -4052,7 +4081,7 @@ def write_workspace_file_locked(
                     ) from None
             finally:
                 if latest_fd >= 0:
-                    os.close(latest_fd)
+                    workspace_io.close(latest_fd)
             if (
                 latest_stat.st_dev != current_stat.st_dev
                 or latest_stat.st_ino != current_stat.st_ino
@@ -4067,16 +4096,16 @@ def write_workspace_file_locked(
                     "workspace_file_conflict",
                     f"{normalized} changed while it was being saved. Reload it and try again.",
                 )
-            os.replace(temp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            workspace_io.replace(temp_name, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
             try:
-                os.fsync(parent_fd)
+                workspace_io.fsync(parent_fd)
             except OSError as exc:
                 logger.warning("workspace directory fsync failed after saving %s: %s", normalized, exc)
         except HTTPException:
             raise
         except OSError as exc:
             raise translate_workspace_os_error(exc, normalized) from exc
-        updated_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+        updated_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         return {
             "root": str(root),
             "path": normalized,
@@ -4089,12 +4118,12 @@ def write_workspace_file_locked(
         }
     finally:
         if current_fd >= 0:
-            os.close(current_fd)
+            workspace_io.close(current_fd)
         if temp_fd >= 0:
-            os.close(temp_fd)
+            workspace_io.close(temp_fd)
         with suppress(OSError):
-            os.unlink(temp_name, dir_fd=parent_fd)
-        os.close(parent_fd)
+            workspace_io.unlink(temp_name, dir_fd=parent_fd)
+        workspace_io.close(parent_fd)
 
 
 def normalize_workspace_entry_name(value: str, source_path: str) -> str:
@@ -4112,7 +4141,7 @@ def normalize_workspace_entry_name(value: str, source_path: str) -> str:
 
 def fsync_workspace_directory(directory_fd: int, path: str) -> None:
     try:
-        os.fsync(directory_fd)
+        workspace_io.fsync(directory_fd)
     except OSError as exc:
         logger.warning("workspace directory fsync failed after mutating %s: %s", path, exc)
 
@@ -4186,7 +4215,7 @@ def create_workspace_entry_sync(
         try:
             try:
                 if kind == "file":
-                    created_fd = os.open(
+                    created_fd = workspace_io.open(
                         name,
                         (
                             os.O_WRONLY
@@ -4206,18 +4235,18 @@ def create_workspace_entry_sync(
                             "workspace_entry_conflict",
                             f"{normalized} changed while it was being created.",
                         )
-                    os.fsync(created_fd)
+                    workspace_io.fsync(created_fd)
                 else:
-                    os.mkdir(name, 0o777, dir_fd=parent_fd)
+                    workspace_io.mkdir(name, 0o777, dir_fd=parent_fd)
                     created = True
-                    created_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                    created_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
                     if not stat.S_ISDIR(created_stat.st_mode):
                         raise workspace_http_error(
                             409,
                             "workspace_entry_conflict",
                             f"{normalized} changed while it was being created.",
                         )
-                    created_fd = os.open(name, workspace_open_flags(directory=True), dir_fd=parent_fd)
+                    created_fd = workspace_io.open(name, workspace_open_flags(directory=True), dir_fd=parent_fd)
                     opened_stat = os.fstat(created_fd)
                     if (
                         opened_stat.st_dev != created_stat.st_dev
@@ -4236,7 +4265,7 @@ def create_workspace_entry_sync(
                 raise translate_workspace_create_error(exc, normalized, kind) from exc
 
             try:
-                visible_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                visible_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
             except OSError as exc:
                 raise translate_workspace_create_error(exc, normalized, kind) from exc
             if (
@@ -4285,8 +4314,8 @@ def create_workspace_entry_sync(
             raise
         finally:
             if created_fd >= 0:
-                os.close(created_fd)
-            os.close(parent_fd)
+                workspace_io.close(created_fd)
+            workspace_io.close(parent_fd)
 
 
 def atomic_rename_workspace_entry(
@@ -4445,13 +4474,13 @@ def rename_workspace_entry_at_root(
         raise workspace_http_error(400, "invalid_workspace_path", "An entry cannot be moved into itself.")
     with workspace_write_locks(root, normalized, destination_path), ExitStack() as descriptors:
         parent_fd = open_workspace_directory_fd(root, parent_path)
-        descriptors.callback(os.close, parent_fd)
+        descriptors.callback(workspace_io.close, parent_fd)
         destination_fd = parent_fd
         if target_parent != parent_path:
             destination_fd = open_workspace_directory_fd(root, target_parent)
-            descriptors.callback(os.close, destination_fd)
+            descriptors.callback(workspace_io.close, destination_fd)
         try:
-            source_stat = os.stat(old_name, dir_fd=parent_fd, follow_symlinks=False)
+            source_stat = workspace_io.stat(old_name, dir_fd=parent_fd, follow_symlinks=False)
         except OSError as exc:
             if exc.errno == errno.ENOENT:
                 raise workspace_http_error(
@@ -4467,7 +4496,7 @@ def rename_workspace_entry_at_root(
         else:
             atomic_rename_workspace_entry(parent_fd, old_name, clean_name, normalized, destination_fd)
         try:
-            updated_stat = os.stat(clean_name, dir_fd=destination_fd, follow_symlinks=False)
+            updated_stat = workspace_io.stat(clean_name, dir_fd=destination_fd, follow_symlinks=False)
         except OSError as exc:
             raise translate_workspace_os_error(exc, destination_path) from exc
         if workspace_rename_identity(updated_stat) != workspace_rename_identity(source_stat):
@@ -4517,7 +4546,7 @@ def open_workspace_delete_directory(
     root_device: int,
 ) -> tuple[int, os.stat_result]:
     try:
-        directory_fd = os.open(name, workspace_open_flags(directory=True), dir_fd=parent_fd)
+        directory_fd = workspace_io.open(name, workspace_open_flags(directory=True), dir_fd=parent_fd)
     except OSError as exc:
         raise translate_workspace_os_error(exc, path, directory=True) from exc
     try:
@@ -4531,19 +4560,19 @@ def open_workspace_delete_directory(
         ensure_workspace_device(directory_stat, root_device, path)
         return directory_fd, directory_stat
     except Exception:
-        os.close(directory_fd)
+        workspace_io.close(directory_fd)
         raise
 
 
 def validate_workspace_delete_tree(directory_fd: int, relative_path: str, root_device: int) -> None:
     try:
-        names = os.listdir(directory_fd)
+        names = workspace_io.listdir(directory_fd)
     except OSError as exc:
         raise translate_workspace_os_error(exc, relative_path, directory=True) from exc
     for name in names:
         path = f"{relative_path}/{name}"
         try:
-            item_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            item_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
         except FileNotFoundError:
             continue
         except OSError as exc:
@@ -4561,18 +4590,18 @@ def validate_workspace_delete_tree(directory_fd: int, relative_path: str, root_d
                 )
             validate_workspace_delete_tree(child_fd, path, root_device)
         finally:
-            os.close(child_fd)
+            workspace_io.close(child_fd)
 
 
 def remove_workspace_tree_contents(directory_fd: int, relative_path: str, root_device: int) -> None:
     try:
-        names = os.listdir(directory_fd)
+        names = workspace_io.listdir(directory_fd)
     except OSError as exc:
         raise translate_workspace_os_error(exc, relative_path, directory=True) from exc
     for name in names:
         path = f"{relative_path}/{name}"
         try:
-            item_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+            item_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
         except FileNotFoundError:
             continue
         except OSError as exc:
@@ -4589,7 +4618,7 @@ def remove_workspace_tree_contents(directory_fd: int, relative_path: str, root_d
                     )
                 remove_workspace_tree_contents(child_fd, path, root_device)
                 try:
-                    latest_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    latest_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
                 except OSError as exc:
                     raise translate_workspace_os_error(exc, path, directory=True) from exc
                 if latest_stat.st_ino != child_stat.st_ino or latest_stat.st_dev != child_stat.st_dev:
@@ -4599,14 +4628,16 @@ def remove_workspace_tree_contents(directory_fd: int, relative_path: str, root_d
                         f"{path} changed while it was being deleted.",
                     )
                 try:
-                    os.rmdir(name, dir_fd=directory_fd)
+                    if os.name == "nt":
+                        workspace_io.close(child_fd)
+                    workspace_io.rmdir(name, dir_fd=directory_fd)
                 except OSError as exc:
                     raise translate_workspace_delete_error(exc, path, directory=True) from exc
             finally:
-                os.close(child_fd)
+                workspace_io.close(child_fd)
         else:
             try:
-                os.unlink(name, dir_fd=directory_fd)
+                workspace_io.unlink(name, dir_fd=directory_fd)
             except OSError as exc:
                 raise translate_workspace_delete_error(exc, path) from exc
 
@@ -4672,7 +4703,7 @@ def remove_workspace_entry_at_root(
         parent_fd, name = open_workspace_parent_fd(root, normalized)
         try:
             try:
-                item_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                item_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
             except OSError as exc:
                 if exc.errno == errno.ENOENT:
                     raise workspace_http_error(
@@ -4687,7 +4718,7 @@ def remove_workspace_entry_at_root(
             try:
                 root_device = os.fstat(root_fd).st_dev
             finally:
-                os.close(root_fd)
+                workspace_io.close(root_fd)
             ensure_workspace_device(item_stat, root_device, normalized)
             if kind == "directory":
                 if recursive:
@@ -4706,7 +4737,7 @@ def remove_workspace_entry_at_root(
                             )
                         validate_workspace_delete_tree(directory_fd, normalized, root_device)
                         remove_workspace_tree_contents(directory_fd, normalized, root_device)
-                        latest_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                        latest_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
                         if latest_stat.st_ino != directory_stat.st_ino or latest_stat.st_dev != directory_stat.st_dev:
                             raise workspace_http_error(
                                 409,
@@ -4714,19 +4745,21 @@ def remove_workspace_entry_at_root(
                                 f"{normalized} changed while it was being deleted.",
                             )
                         try:
-                            os.rmdir(name, dir_fd=parent_fd)
+                            if os.name == "nt":
+                                workspace_io.close(directory_fd)
+                            workspace_io.rmdir(name, dir_fd=parent_fd)
                         except OSError as exc:
                             raise translate_workspace_delete_error(exc, normalized, directory=True) from exc
                     finally:
-                        os.close(directory_fd)
+                        workspace_io.close(directory_fd)
                 else:
                     try:
-                        os.rmdir(name, dir_fd=parent_fd)
+                        workspace_io.rmdir(name, dir_fd=parent_fd)
                     except OSError as exc:
                         raise translate_workspace_delete_error(exc, normalized, directory=True) from exc
             else:
                 try:
-                    os.unlink(name, dir_fd=parent_fd)
+                    workspace_io.unlink(name, dir_fd=parent_fd)
                 except OSError as exc:
                     raise translate_workspace_delete_error(exc, normalized) from exc
             fsync_workspace_directory(parent_fd, normalized)
@@ -4737,7 +4770,7 @@ def remove_workspace_entry_at_root(
                 "removed": True,
             }
         finally:
-            os.close(parent_fd)
+            workspace_io.close(parent_fd)
 
 
 def workspace_search_rank(path: str, query: str) -> tuple[int, int, str]:
@@ -4849,12 +4882,12 @@ def search_git_workspace_files(
         parent_fd = -1
         try:
             parent_fd, name = open_workspace_parent_fd(root, path)
-            item_stat = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            item_stat = workspace_io.stat(name, dir_fd=parent_fd, follow_symlinks=False)
         except (HTTPException, OSError):
             continue
         finally:
             if parent_fd >= 0:
-                os.close(parent_fd)
+                workspace_io.close(parent_fd)
         if not stat.S_ISREG(item_stat.st_mode):
             continue
         record = workspace_entry(path.rsplit("/", 1)[0] if "/" in path else "", name, item_stat)
@@ -4907,13 +4940,13 @@ def search_workspace_files_sync(session_id: str, query: str, limit: int) -> dict
                 raise
             continue
         try:
-            names = sorted(os.listdir(directory_fd), key=lambda value: (value.casefold(), value))
+            names = sorted(workspace_io.listdir(directory_fd), key=lambda value: (value.casefold(), value))
             for name in names:
                 path = f"{directory}/{name}" if directory else name
                 if path.casefold() in private_roots:
                     continue
                 try:
-                    item_stat = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
+                    item_stat = workspace_io.stat(name, dir_fd=directory_fd, follow_symlinks=False)
                 except OSError:
                     continue
                 scanned += 1
@@ -4948,7 +4981,7 @@ def search_workspace_files_sync(session_id: str, query: str, limit: int) -> dict
                     queue.clear()
                     break
         finally:
-            os.close(directory_fd)
+            workspace_io.close(directory_fd)
     results.sort(key=lambda item: workspace_search_rank(str(item["path"]), clean_query))
     return {
         "root": str(root),
@@ -5334,7 +5367,8 @@ def _open_private_exclusive(path: Path, mode: str) -> Any:
     flags |= os.O_WRONLY
     descriptor = os.open(path, flags, 0o600)
     try:
-        os.fchmod(descriptor, 0o600)
+        if os.name != "nt":
+            os.fchmod(descriptor, 0o600)
         if "b" in mode:
             return os.fdopen(descriptor, mode)
         return os.fdopen(descriptor, mode, encoding="utf-8")
@@ -5994,7 +6028,7 @@ def _snapshot_workspace_text(cwd: str, deadline: float) -> dict[str, Any] | None
             directory = pending.pop()
             fd = open_workspace_directory_fd(root, directory)
             try:
-                with os.scandir(fd) as entries:
+                with workspace_io.scandir(fd) as entries:
                     for entry in entries:
                         scanned += 1
                         if scanned > CODE_DIFF_SNAPSHOT_MAX_PATHS or time.monotonic() >= deadline:
@@ -6011,7 +6045,7 @@ def _snapshot_workspace_text(cwd: str, deadline: float) -> dict[str, Any] | None
                             files[path] = None
                             if not entry.is_file(follow_symlinks=False):
                                 continue
-                            with os.fdopen(os.open(name, workspace_open_flags(), dir_fd=fd), "rb") as stream:
+                            with os.fdopen(workspace_io.open(name, workspace_open_flags(), dir_fd=fd), "rb") as stream:
                                 info = os.fstat(stream.fileno())
                                 if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
                                     continue
@@ -6026,7 +6060,7 @@ def _snapshot_workspace_text(cwd: str, deadline: float) -> dict[str, Any] | None
                             if total > 16 * 1024 * 1024:
                                 return None
             finally:
-                os.close(fd)
+                workspace_io.close(fd)
         return {"workspace_root": (str(root), identity.st_dev, identity.st_ino), "workspace_files": files}
     except (OSError, RuntimeError, HTTPException):
         return None
@@ -30259,6 +30293,9 @@ def set_pty_dimensions(fd: int, columns: int, rows: int) -> None:
 
 def resize_terminal_window(session_id: str, columns: int, rows: int) -> tuple[int, int]:
     cols, lines = terminal_dimensions(columns, rows)
+    if os.name == "nt":
+        windows_terminal.sessions[session_id].current.resize(cols, lines)
+        return cols, lines
     name = terminal_session_name(session_id)
     # PTY TIOCSWINSZ alone is not enough when a persistent tmux session has
     # previously been attached from a differently sized Mac or iPad.
@@ -30281,6 +30318,15 @@ def _ensure_terminal_session_locked(
     if bool(sess.get("archived")):
         raise HTTPException(status_code=409, detail="unarchive this chat before opening its terminal")
     name = terminal_session_name(session_id)
+    if os.name == "nt":
+        cols, lines = terminal_dimensions(columns, rows)
+        env = {k: v for k, v in os.environ.items() if k.upper() not in PROVIDER_SECRET_ENV_NAMES}
+        env["TERM"] = "xterm-256color"
+        created = windows_terminal.ensure(
+            session_id, str(Path(existing_cwd(cwd or sess.get("cwd") or DEFAULT_CWD)).absolute()),
+            clean_terminal_remote_host(remote_host), cols, lines, env,
+        )
+        return terminal_snapshot(session_id, created=created)
     shell = resolve_terminal_login_shell()
     path = terminal_session_path()
     remote_host = clean_terminal_remote_host(remote_host)
@@ -30388,6 +30434,13 @@ def spawn_terminal_client(
         remote_host=remote_host,
     )
     name = str(snapshot["name"])
+    if os.name == "nt":
+        with terminal_session_lock(session_id):
+            session = windows_terminal.lookup(session_id)
+            if not session:
+                raise HTTPException(409, "Terminal exited before attachment.")
+            client = windows_terminal.Client(session)
+            return client, client, name
     workdir = existing_cwd(snapshot.get("cwd") or cwd or STORE.sessions[session_id].get("cwd") or DEFAULT_CWD)
     master_fd, slave_fd = pty.openpty()
     env = os.environ.copy()
@@ -30433,6 +30486,11 @@ async def write_terminal_input(fd: int, data: bytes) -> None:
         raise ValueError(
             f"terminal input frame exceeds {TERMINAL_INPUT_MAX_BYTES} bytes"
         )
+    if os.name == "nt" and isinstance(fd, windows_terminal.Client):
+        text = fd.decoder.decode(data)
+        if text:
+            await asyncio.to_thread(fd.session.current.pty.write, text)
+        return
     loop = asyncio.get_running_loop()
     view = memoryview(data)
     while view:
@@ -30486,6 +30544,8 @@ class TerminalOutputCredit:
 
 
 async def read_terminal_output(fd: int) -> bytes:
+    if os.name == "nt" and isinstance(fd, windows_terminal.Client):
+        return await fd.read()
     loop = asyncio.get_running_loop()
     ready: asyncio.Future[bytes] = loop.create_future()
 
@@ -30507,6 +30567,9 @@ async def read_terminal_output(fd: int) -> bytes:
 
 
 def stop_terminal_client(process: subprocess.Popen[bytes], master_fd: int) -> None:
+    if os.name == "nt" and isinstance(master_fd, windows_terminal.Client):
+        master_fd.close()
+        return
     with suppress(OSError):
         os.close(master_fd)
     if process.poll() is not None:
@@ -30885,6 +30948,8 @@ def terminal_snapshot(session_id: str, *, lines: int = 240, created: bool = Fals
     if session_id not in STORE.sessions:
         raise HTTPException(status_code=404, detail="session not found")
     name = terminal_session_name(session_id)
+    if os.name == "nt":
+        return windows_terminal.snapshot(session_id, name, created, max(20, min(int(lines or 240), TMUX_CAPTURE_MAX_LINES)), now_iso())
     exists = tmux_session_exists(name)
     line_count = max(20, min(int(lines or 240), TMUX_CAPTURE_MAX_LINES))
     capture = ""
@@ -30939,7 +31004,8 @@ def require_existing_terminal_session(session_id: str) -> str:
     if bool(session.get("archived")):
         raise HTTPException(status_code=409, detail="archived chats do not have an active terminal")
     name = terminal_session_name(session_id)
-    if not tmux_session_exists(name):
+    exists = windows_terminal.lookup(session_id) if os.name == "nt" else tmux_session_exists(name)
+    if not exists:
         raise HTTPException(status_code=409, detail="terminal session ended; reopen it to continue")
     return name
 
@@ -30947,6 +31013,17 @@ def require_existing_terminal_session(session_id: str) -> str:
 def send_terminal_input(session_id: str, text: str | None = None, *, enter: bool = True, key: str | None = None) -> dict[str, Any]:
     with terminal_session_lock(session_id):
         name = require_existing_terminal_session(session_id)
+        if os.name == "nt":
+            keys = {"Enter": "\r", "Escape": "\x1b", "Tab": "\t", "BSpace": "\x7f",
+                    "Up": "\x1b[A", "Down": "\x1b[B", "Right": "\x1b[C", "Left": "\x1b[D"}
+            if key and re.fullmatch(r"C-[a-zA-Z]", key):
+                keys[key] = chr(ord(key[-1].upper()) - 64)
+            if key and key not in keys:
+                raise HTTPException(400, "Unsupported Windows key.")
+            data = keys.get(key, "") + (text or "") + ("\r" if enter else "")
+            if data:
+                windows_terminal.sessions[session_id].current.pty.write(data)
+            return terminal_snapshot(session_id)
         if key:
             run_tmux(["send-keys", "-t", name, key])
         if text:
@@ -31014,7 +31091,12 @@ def _kill_terminal_session_locked(session_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail="session not found")
     name = terminal_session_name(session_id)
     existed = False
-    if shutil.which("tmux") is not None:
+    if os.name == "nt":
+        session = windows_terminal.sessions.pop(session_id, None)
+        if session:
+            session.close()
+            existed = True
+    elif shutil.which("tmux") is not None:
         existed = tmux_session_exists(name)
         if existed:
             run_tmux(["kill-session", "-t", name], check=False)
@@ -31037,6 +31119,8 @@ def terminal_windows_snapshot(session_id: str) -> dict[str, Any]:
     if session_id not in STORE.sessions:
         raise HTTPException(status_code=404, detail="session not found")
     name = terminal_session_name(session_id)
+    if os.name == "nt":
+        return windows_terminal.windows(session_id, name)
     if not tmux_session_exists(name):
         return {
             "session_id": session_id,
@@ -31108,6 +31192,9 @@ def terminal_windows_snapshot(session_id: str) -> dict[str, Any]:
 def _terminal_action_locked(session_id: str, action: str, target: str | None = None) -> dict[str, Any]:
     name = require_existing_terminal_session(session_id)
     clean_action = str(action or "").strip().lower()
+    if os.name == "nt":
+        windows_terminal.sessions[session_id].action(clean_action, target)
+        return terminal_windows_snapshot(session_id)
     active_cwd = run_tmux(
         ["display-message", "-p", "-t", name, "#{pane_current_path}"],
         check=False,
@@ -54287,7 +54374,10 @@ def runner_env() -> dict[str, str]:
     nvm_root = Path(home) / ".nvm" / "versions" / "node"
     if nvm_root.exists():
         extra.extend(str(path / "bin") for path in sorted(nvm_root.glob("*"), reverse=True))
-    env["PATH"] = ":".join(extra + [env.get("PATH", "/usr/bin:/bin")])
+    if os.name == "nt":
+        # npm installs Windows command shims directly under the global prefix.
+        extra.insert(0, str(Path(home) / ".local"))
+    env["PATH"] = os.pathsep.join(extra + [env.get("PATH", os.defpath)])
     return env
 
 
@@ -71786,7 +71876,8 @@ def write_opencode_turn_instruction_file(content: str) -> Path:
     )
     path = Path(raw_path)
     try:
-        os.fchmod(descriptor, 0o600)
+        if os.name != "nt":
+            os.fchmod(descriptor, 0o600)
         with os.fdopen(descriptor, "wb") as stream:
             descriptor = -1
             stream.write(encoded)
@@ -86127,6 +86218,8 @@ async def health() -> dict[str, Any]:
                 "activation_recovery": True,
             },
             "tmux": tmux,
+            "windows_terminal": {"available": os.name == "nt" and windows_terminal.PTY is not None,
+                                 "backend": "ConPTY", "persistent_until_server_exit": True},
             "workspace_files": {
                 "available": WORKSPACE_SECURE_OPEN_AVAILABLE,
                 "required": False,
@@ -101702,13 +101795,16 @@ async def session_terminal(
                         # turning it into a fatal WebSocket error.
                         with suppress(TypeError, ValueError):
                             next_cols, next_rows = terminal_dimensions(control.get("columns"), control.get("rows"))
+                            if os.name == "nt" and isinstance(master_fd, windows_terminal.Client):
+                                await asyncio.to_thread(master_fd.session.current.resize, next_cols, next_rows)
+                                continue
                             set_pty_dimensions(master_fd, next_cols, next_rows)
                             # The attachment inherits the slave fd in a new session
                             # without a controlling tty. The kernel will not deliver
                             # SIGWINCH to it when the master changes size.
                             process.send_signal(signal.SIGWINCH)
                             await asyncio.to_thread(resize_terminal_window, session_id, next_cols, next_rows)
-                    elif control.get("type") == "scroll":
+                    elif control.get("type") == "scroll" and os.name != "nt":
                         with suppress(TypeError, ValueError):
                             auto_scroll_mode = await asyncio.to_thread(
                                 scroll_terminal_history,
@@ -102948,7 +103044,7 @@ def open_session_file_preview_sync(
     file_fd = -1
     try:
         try:
-            file_fd = os.open(name, workspace_open_flags(), dir_fd=parent_fd)
+            file_fd = workspace_io.open(name, workspace_open_flags(), dir_fd=parent_fd)
         except OSError as exc:
             raise HTTPException(status_code=404, detail="file not found in session") from exc
         item_stat = os.fstat(file_fd)
@@ -102978,8 +103074,8 @@ def open_session_file_preview_sync(
         return result
     finally:
         if file_fd >= 0:
-            os.close(file_fd)
-        os.close(parent_fd)
+            workspace_io.close(file_fd)
+        workspace_io.close(parent_fd)
 
 
 @app.get("/api/sessions/{session_id}/files")
@@ -103404,12 +103500,16 @@ def main() -> int:
         timeout_graceful_shutdown=uvicorn_graceful_shutdown_seconds(),
     )
     server = uvicorn.Server(config)
-    if os.name == "nt" and os.environ.pop("FOLIO_MANAGED_SERVER", "") == "1":
+    if os.name == "nt" and os.environ.pop("FOLIO_MANAGED_SERVER", "") == "worker":
         def watch_desktop():
             sys.stdin.buffer.read(1)
             server.should_exit = True
         threading.Thread(target=watch_desktop, daemon=True).start()
-    server.run()
+    try:
+        server.run()
+    finally:
+        if os.name == "nt":
+            windows_terminal.shutdown()
     return 0
 
 

@@ -135,6 +135,7 @@
     },
     "win": {
       "extraResources": [
+        { "from": "build/leaf", "to": "leaf" },
         { "from": "build/folio-server", "to": "folio-server" },
         { "from": "build/Folio-IDE-Code-OSS", "to": "Folio-IDE-Code-OSS", "filter": ["**/*"] }
       ],
@@ -147,7 +148,7 @@
           "releaseType": "draft"
         }
       ],
-      "icon": "build/AgentsDock.png",
+      "icon": "build/leaf/folio-leaf.ico",
       "artifactName": "${productName}-${version}-win-${arch}.${ext}",
       "target": [
         {

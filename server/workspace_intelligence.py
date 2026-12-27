@@ -36,6 +36,19 @@ def language_command(root: Path, language: str, environment: dict[str, str]) -> 
     specification = LANGUAGES.get(language)
     if specification is None:
         raise HTTPException(404, "Unsupported intelligence language.")
+    if os.name == "nt":
+        # npm .bin launchers are shell scripts. Start the JS entry directly.
+        modules = Path(__file__).resolve().parents[1] / "runtime/language-tools/node_modules"
+        node = modules / "node-win-x64/bin/node.exe"
+        executable = str(node) if node.is_file() else shutil.which("node.exe", path=environment.get("PATH"))
+        entry = "pyright/langserver.index.js" if language == "python" else "typescript-language-server/lib/cli.mjs"
+        if executable:
+            for directory in (root / "node_modules", modules):
+                if (directory / entry).is_file():
+                    return (executable, str(directory / entry), "--stdio")
+        candidate = root / ".venv/Scripts" / (specification["binary"] + ".exe")
+        installed = str(candidate) if candidate.is_file() else shutil.which(candidate.name, path=environment.get("PATH"))
+        return (installed, "--stdio") if installed else None
     for relative in specification["local"]:
         candidate = root / relative
         if candidate.is_file() and os.access(candidate, os.X_OK):
@@ -105,6 +118,15 @@ async def stop_process(process: asyncio.subprocess.Process) -> None:
     drains = [asyncio.create_task(discard(stream)) for stream in (process.stdout, process.stderr)]
     if process.stdin is not None:
         process.stdin.close()
+    if os.name == "nt":
+        try:
+            await asyncio.wait_for(process.wait(), timeout=2)
+        except asyncio.TimeoutError:
+            with suppress(ProcessLookupError):
+                process.kill()
+            await process.wait()
+        await asyncio.gather(*drains, return_exceptions=True)
+        return
     with suppress(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
     try:
@@ -199,7 +221,7 @@ class WorkspaceIntelligence:
             spawn = asyncio.create_task(asyncio.create_subprocess_exec(
                 *command, cwd=selected[0], env=environment,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE, start_new_session=True,
+                stderr=asyncio.subprocess.PIPE, start_new_session=os.name != "nt",
             ))
             process = await asyncio.shield(spawn)
             await asyncio.to_thread(self.checked_root, session_id, selected)

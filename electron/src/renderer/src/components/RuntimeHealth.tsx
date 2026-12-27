@@ -108,6 +108,13 @@ function runtimeCatalogAfterExplicitRecheck(catalog: RuntimeCatalog): RuntimeCat
 function TmuxStatus() {
   useLocale()
   const capability = useAppStore(state => state.health?.capabilities?.tmux)
+  const windowsTerminal = useAppStore(state => state.health?.capabilities?.windows_terminal?.available)
+  if (windowsTerminal) return <div className="runtime-health-row ready" role="status">
+    <CheckCircle2 size={17} />
+    <div><strong>Windows ConPTY <span>Ready</span></strong>
+      <small className="runtime-detail">Terminal windows stay open until the local server stops.</small>
+    </div>
+  </div>
   const tone = capability ? capability.available ? 'ready' : 'warning' : 'unknown'
   const Icon = tone === 'ready' ? CheckCircle2 : tone === 'warning' ? AlertTriangle : CircleHelp
   const label = capability ? capability.available ? 'Ready' : 'Missing' : 'Not reported'

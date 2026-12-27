@@ -263,7 +263,8 @@ class CodexAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(REFRESH, response.text)
         self.assertNotIn(ACCOUNT, response.text)
         path = self.codex_home / "auth.json"
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.refresh_login.assert_awaited_once()
         remote = TestClient(self.app, client=("192.0.2.10", 9))
         self.addCleanup(remote.close)
@@ -529,6 +530,14 @@ class CodexAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(REFRESH, response.text)
         self.assertNotIn("npm exited", response.text)
 
+    @unittest.skipUnless(os.name == "nt", "Windows profile lookup and file flags")
+    def test_windows_native_profile_import_and_recheck(self):
+        env = {"USERPROFILE": self.home.name}
+        for _ in range(2):
+            codex_auth.install_chatgpt_auth(env, self.home.name, synthetic_auth())
+            self.assertEqual(codex_auth.saved_file_status(env)["auth_mode"], "chatgpt")
+        self.assertTrue((Path(self.home.name) / ".codex/auth.json").is_file())
+
     def test_chatgpt_file_import_writes_private_auth_and_requests_handoff(self):
         response = self.client.post("/api/admin/codex/auth/import", headers=NATIVE, json=synthetic_auth())
         self.assertEqual(response.status_code, 200, response.text)
@@ -536,7 +545,8 @@ class CodexAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(REFRESH, response.text)
         self.assertNotIn(ACCOUNT, response.text)
         path = self.codex_home / "auth.json"
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         saved = json.loads(path.read_text())
         self.assertEqual(saved["auth_mode"], "chatgpt")
         self.assertIsNone(saved["OPENAI_API_KEY"])

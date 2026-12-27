@@ -64,11 +64,14 @@ class FolioBridge extends EventEmitter {
 const reviewDocuments = new Map()
 
 const fileType = kind => kind === 'directory' ? vscode.FileType.Directory : vscode.FileType.File
+// VS Code uses a leading slash for drive paths in hierarchical URIs.
+const uriPath = value => value.replace(/\\/g, '/').replace(/^\/?([a-z]):\//i, (_, drive) => '/' + drive.toUpperCase() + ':/')
 let workspaceDirectories = []
 let chatDirectory = ''
 const workspacePath = uri => {
-  const path = uri.path
+  const path = uriPath(uri.path)
   if (workspaceDirectories.some(root => path === root || path.startsWith(root.replace(/\/$/, '') + '/'))) return path
+  if (/^\/[A-Z]:\//.test(path)) throw vscode.FileSystemError.NoPermissions(uri)
   return chatDirectory.replace(/\/$/, '') + path
 }
 
@@ -111,8 +114,15 @@ class FolioFileSystem {
     if (!path || vscode.workspace.workspaceFolders?.some(folder => folder.uri.path === path)) return { kind: 'directory', size: 0, mtime_ns: 0 }
     const parts = path.split('/')
     const name = parts.pop()
-    const parent = parts.join('/')
-    const entry = (await this.entries(parent)).find(item => item.name === name)
+    const parent = parts.join('/').replace(/^\/[A-Z]:$/, '$&/')
+    let entries
+    try { entries = await this.entries(parent || '/') }
+    catch (error) {
+      if (/not found|does not exist|404|enoent/i.test(String(error))) throw vscode.FileSystemError.FileNotFound(uri)
+      throw error
+    }
+    const entry = entries.find(item => item.name === name) ||
+      (/^\/[A-Z]:\//.test(path) && entries.find(item => item.name.toLowerCase() === name.toLowerCase()))
     if (!entry) throw vscode.FileSystemError.FileNotFound(uri)
     return entry
   }
@@ -553,23 +563,28 @@ class FolioTerminal {
 async function activate(extensionContext) {
   const address = process.env.FOLIO_IDE_BRIDGE_ADDRESS
   const secret = process.env.FOLIO_IDE_BRIDGE_SECRET
-  if (!address || !secret) return
+  if (!address || !secret) {
+    if (vscode.workspace.workspaceFolders?.some(folder => folder.uri.scheme === 'folio-remote')) {
+      vscode.window.showErrorMessage('This project is disconnected. Open the IDE from its chat in Folio to restore files, chat and terminal.')
+    }
+    return
+  }
   const bridge = new FolioBridge(address, secret)
   try { await bridge.connect() }
   catch (error) { vscode.window.showErrorMessage(`Folio IDE bridge: ${error}`); return }
   const context = await bridge.request('context')
   const directories = context.directories || [context.session.cwd]
-  chatDirectory = context.session.cwd.replace(/\\/g, '/')
-  workspaceDirectories = directories.map(path => path.replace(/\\/g, '/'))
+  chatDirectory = uriPath(context.session.cwd)
+  workspaceDirectories = directories.map(uriPath)
   const files = new FolioFileSystem(bridge)
   // Register before any workspace update can cause filesystem resolution or a
   // host restart. Chat restoration must not delay registration of the provider.
   extensionContext.subscriptions.push(
     { dispose: () => bridge.dispose() },
-    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: true }),
+    vscode.workspace.registerFileSystemProvider('folio-remote', files, { isCaseSensitive: !/^\/[A-Z]:\//.test(chatDirectory) }),
     registerWorkspaceVideo(vscode, bridge, workspacePath)
   )
-  const roots = directories.map(path => ({ uri: vscode.Uri.from({ scheme: 'folio-remote', path: path.replace(/\\/g, '/') }), name: path.split(/[\\/]/).filter(Boolean).pop() || path }))
+  const roots = directories.map(path => ({ uri: vscode.Uri.from({ scheme: 'folio-remote', path: uriPath(path) }), name: path.split(/[\\/]/).filter(Boolean).pop() || path }))
   if (vscode.workspace.workspaceFolders?.map(folder => folder.uri.path).join('\n') !== roots.map(folder => folder.uri.path).join('\n')) {
     vscode.workspace.updateWorkspaceFolders(0, vscode.workspace.workspaceFolders?.length || 0, ...roots)
   }
@@ -579,7 +594,10 @@ async function activate(extensionContext) {
   let projectPty
   const openProjectTerminal = () => {
     projectPty = new FolioTerminal(bridge)
-    projectTerminal = vscode.window.createTerminal({ name: 'Folio Project Terminal', pty: projectPty })
+    // The workbench wheel hook targets tmux only. ConPTY keeps local xterm scrollback.
+    const name = context.renderer?.health?.capabilities?.windows_terminal?.available
+      ? 'Folio Windows Terminal' : 'Folio Project Terminal'
+    projectTerminal = vscode.window.createTerminal({ name, pty: projectPty })
     projectTerminal.show()
   }
   await vscode.commands.executeCommand('setContext', 'folio.connected', true)

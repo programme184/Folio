@@ -1,5 +1,9 @@
 # Public development log
 
+## Unreleased
+
+Folio and Folio IDE use separate Windows taskbar icons. System light mode uses white surfaces while Eye care retains its warm palette. The Windows local server supports Codex file login import and status checks in the user profile.
+
 ## Folio for Windows · 1.0.12-beta.11
 
 The active Windows server reports drive roots in both working directory pickers. Windows setup includes the unmodified VSCodium build of Code OSS so the IDE can open without locating an executable or downloading one on first launch.
@@ -17493,3 +17497,29 @@ build. The application launcher now points to the updated local package.
 
 - Removed the redundant window icon assignment, the obsolete default icon name, and the old Folio and Code OSS launcher migration code. Replaced the running legacy local installation at its original path and removed its generated menu entry.
 - Opened another window through the packaged app’s Linux second-instance flow. Both windows advertised the same leaf icon and the GNOME Dock displayed a single Folio icon. After removing the migration code, TypeScript, 21 focused tests, the production build and the isolated native IDE launcher check passed.
+
+### Windows server workspace and provider files
+
+Windows now uses pinned directory handles, rejects reparse points, validates drive paths and uses ReplaceFileW on save. SSH requests retain POSIX paths. Uploads and OpenCode instruction files avoid Unix-only fchmod on Windows. New Codex provider directories use a protected Windows ACL. The packaged Python runtime was tested with isolated loopback sessions including reads, edits, downloads, search and junction denial. Windows-specific regression coverage lives in server/tests/test_windows_workspace.py. Full POSIX parity remains open for tmux, Team Hub and service management.
+
+Windows Git worktree reads and conflict resolution now use the same directory handles. The isolated Windows workspace, Git and provider store suites passed 32 tests, including private ACL checks in place of Unix permission bits.
+
+### Windows terminal, desktop server supervision and Team Hub
+
+Packaged Windows sessions now run ConPTY with per-chat PowerShell or SSH windows and bounded reconnect history. Terminal processes live until session or server shutdown. The desktop pipe supervisor retries abnormal exits three times with backoff. Windows uses the Folio app update channel for the bundled server. Team Hub uses protected ACLs, binary SQLite snapshots and byte-range leases. Windows runtime, workspace, peer delivery, Hub foundation, service, security and concurrency suites passed 66 tests with two POSIX-only skips. Loopback WebSockets retained shell variables after reconnect. Pane splitting, Hub maintenance/attachment parity and upgrade installation remain unverified.
+
+### Windows leaf icon
+
+Generate the Windows executable, taskbar and IDE tile icons from one vector path in scripts/windows_leaf.ps1. The app uses a decoded PNG for its native window and a multi-resolution ICO for Windows shell links.
+
+Restored the original transparent IDE tree from d8d1d377. The IDE executable and Windows tiles use the dedicated ide-tree output. Folio retains the desktop leaf.
+
+### Windows IDE sessions and code navigation
+
+Apply the shared workbench drag and terminal hooks when staging VSCodium. Keep native ConPTY scrolling separate from tmux. Normalize Windows drive URIs across the desktop bridge and IDE extension. Stage pinned Node, Pyright and TypeScript tooling with the Windows server, launch JS entry points without a shell and close the pipes on disconnect. The build uses committed server sources. Run runtime/python.exe -B scripts/test_windows_ide_languages.py <folio-server directory> to verify both definition providers. The desktop IDE tests exercise Windows named pipes. A session launched from Folio showed Ubuntu project files and the active chat. The extension checks Workspace Trust before starting a terminal or language server.
+
+### Live Markdown and Folio IDE project trust
+
+Markdown opens in a single editable surface. The current line exposes syntax and inactive lines show headings, emphasis, inline code, links and tasks. Existing source, split and rendered views are available from the desktop. Folio IDE uses native text decorations and retains native undo, save and diff. Folio launches its isolated profiles with workspace trust prompts disabled for all local and remote projects. Only open projects you trust, as tasks and extensions may run project code.
+
+Windows validation used an isolated VSCodium project for trust, formatting, undo, task state, save and native diff. An isolated local server exercised UTF-8 edits, CRLF patch reversal, stale write rejection and byte-for-byte round trips of Markdown and PNG attachments. Component tests covered the desktop editor and mode switching. No live messages were sent. Provider-generated change reviews and manual drag-and-drop were not exercised end to end.

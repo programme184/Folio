@@ -1,5 +1,6 @@
+import childProcess from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter, once } from 'node:events'
@@ -7,7 +8,7 @@ import { connect } from 'node:net'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import { AppService } from './service'
-import { ideLaunchArguments, ideLinuxSandboxArgs, openSessionIde, prepareIdeProfile } from './ide-launcher'
+import { ideWorkspaceUri, ideLaunchArguments, ideLinuxSandboxArgs, openSessionIde, prepareIdeProfile } from './ide-launcher'
 
 vi.mock('electron', async () => {
   const { EventEmitter } = await import('node:events')
@@ -16,9 +17,13 @@ vi.mock('electron', async () => {
 vi.mock('./service', () => ({ AppService: vi.fn() }))
 
 describe('Code OSS launcher', () => {
+  it('creates hierarchical workspace URIs for server drives and POSIX roots', () => {
+    expect(ideWorkspaceUri('D:\\My Project\\a#b')).toBe('folio-remote:/D:/My%20Project/a%23b')
+    expect(ideWorkspaceUri('/home/user/project')).toBe('folio-remote:/home/user/project')
+  })
   it('passes project and profile paths as separate arguments', () => {
     expect(ideLaunchArguments('/profile data', '/extension data', '/project with spaces')).toEqual([
-      '--new-window', '--user-data-dir', '/profile data', '--extensions-dir', '/extension data', '/project with spaces'
+      '--new-window', '--disable-workspace-trust', '--user-data-dir', '/profile data', '--extensions-dir', '/extension data', '/project with spaces'
     ])
   })
 
@@ -43,22 +48,14 @@ describe('Code OSS launcher', () => {
   })
 })
 
-it.skipIf(process.platform === 'win32')('reopens a chat with the same authenticated socket, and invalidates it on credential changes', async () => {
+it('reopens a chat with the same authenticated socket, and invalidates it on credential changes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'folio-reopen-'))
-  const executable = join(directory, 'test-code-oss')
-  const launchLog = join(directory, 'launches.jsonl')
-  const launches = async () => (await readFile(launchLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line))
-  await writeFile(executable, `#!/bin/sh
-exec "${process.execPath}" -e '
-  require("node:fs").appendFileSync(process.env.FOLIO_TEST_LAUNCH_LOG, JSON.stringify({
-    args: process.argv.slice(1),
-    address: process.env.FOLIO_IDE_BRIDGE_ADDRESS,
-    proof: process.env.FOLIO_IDE_BRIDGE_SECRET
-  }) + "\\n")
-' -- "$@"
-`, { mode: 0o700 })
-  vi.stubEnv('FOLIO_TEST_LAUNCH_LOG', launchLog)
-  vi.stubEnv('FOLIO_IDE_EXECUTABLE', executable)
+  const realSpawn = childProcess.spawn
+  const spawn = vi.spyOn(childProcess, 'spawn').mockImplementation(() => realSpawn(process.execPath, ['-e', 'process.exit(0)']))
+  const launches = async () => spawn.mock.calls.map(([, args, options]) => ({
+    args: args as string[], address: options?.env?.FOLIO_IDE_BRIDGE_ADDRESS, proof: options?.env?.FOLIO_IDE_BRIDGE_SECRET
+  }))
+  vi.stubEnv('FOLIO_IDE_EXECUTABLE', process.execPath)
   const resourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath')
   Object.defineProperty(process, 'resourcesPath', { configurable: true, value: directory })
   vi.mocked(app.getPath).mockReturnValue(directory)
@@ -121,6 +118,7 @@ exec "${process.execPath}" -e '
   } finally {
     socket?.destroy()
     app.emit('before-quit')
+    spawn.mockRestore()
     vi.unstubAllEnvs()
     if (resourcesPath) Object.defineProperty(process, 'resourcesPath', resourcesPath)
     else Reflect.deleteProperty(process, 'resourcesPath')

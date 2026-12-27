@@ -832,7 +832,7 @@ describe('WorkspaceEditor', () => {
       available: true, capabilityVersion: 6, tabbedPane: true, chatContent: <p>Chat timeline</p> }
     const first = render(<WorkspaceEditor {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open README.md' }))
-    await screen.findByRole('heading', { name: 'Project' })
+    await screen.findByRole('textbox', { name: 'Contents of README.md' })
     fireEvent.click(screen.getByRole('button', { name: 'src' }))
     fireEvent.contextMenu(await screen.findByRole('button', { name: 'Open src/App.tsx' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Open to the Side' }))
@@ -840,7 +840,7 @@ describe('WorkspaceEditor', () => {
     const editor = await within(secondary).findByRole('textbox', { name: 'Contents of src/App.tsx' })
     fireEvent.change(editor, { target: { value: 'unsaved secondary draft' } })
     expect(screen.getByText('Chat timeline')).toBeVisible()
-    expect(within(screen.getByRole('region', { name: 'Primary file editor' })).getByRole('heading', { name: 'Project' })).toBeVisible()
+    expect(within(screen.getByRole('region', { name: 'Primary file editor' })).getByRole('textbox', { name: 'Contents of README.md' })).toBeVisible()
     await act(async () => window.dispatchEvent(new Event('agentsdock:flush-draft')))
     await waitFor(() => expect(window.agentsDock.preferences.setScoped).toHaveBeenCalledWith(props.profileScope,
       'workspace-editor:chat-a', expect.objectContaining({ activePath: 'README.md', secondaryPath: 'src/App.tsx',
@@ -3231,6 +3231,8 @@ describe('WorkspaceEditor', () => {
     renderEditor()
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Split' }))
 
     expect(await screen.findByRole('textbox', { name: 'Contents of README.md' })).toBeVisible()
     expect(screen.getByLabelText('Preview of README.md')).toHaveTextContent('Project')
@@ -3254,6 +3256,8 @@ describe('WorkspaceEditor', () => {
     renderEditor()
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Preview' }))
 
     const image = await screen.findByRole('img', { name: 'DEMO ATLAS Header' })
     expect(image).toHaveAttribute(
@@ -3270,6 +3274,8 @@ describe('WorkspaceEditor', () => {
     const first = renderEditor()
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Split' }))
 
     const divider = screen.getByRole('separator', { name: 'Resize Markdown source and preview' })
     const markdown = first.container.querySelector<HTMLElement>('.workspace-editor-markdown')
@@ -3303,6 +3309,8 @@ describe('WorkspaceEditor', () => {
     const restored = renderEditor('server-a:chat-markdown-split-restored')
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Split' }))
     expect(screen.getByRole('separator', { name: 'Resize Markdown source and preview' })).toHaveAttribute('aria-valuenow', '62')
     expect(restored.container.querySelector<HTMLElement>('.workspace-editor-markdown')?.style.getPropertyValue('--workspace-markdown-source-percent')).toBe('62%')
   })
@@ -3312,6 +3320,8 @@ describe('WorkspaceEditor', () => {
     renderEditor()
     fireEvent.keyDown(window, { key: 'o', metaKey: true })
     await user.click(await screen.findByRole('option', { name: /README\.md/i }))
+    expect(screen.getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Split' }))
 
     const source = screen.getByRole('textbox', { name: 'Contents of README.md' })
     const preview = screen.getByLabelText('Preview of README.md')

@@ -33,6 +33,13 @@ class StoreTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.store = provider.ProviderStore(Path(temporary.name) / "private")
 
+    def assert_private_record(self, path):
+        if os.name == "nt":
+            from windows_workspace import open_private
+            os.close(open_private(path))
+        else:
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_private_atomic_bound_credential_roundtrip_reset(self):
         self.assertFalse(self.store.status()["configured"])
         self.store.save(SELECTION)
@@ -42,7 +49,7 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn(KEY, json.dumps(self.store.status()))
         self.assertNotIn(KEY, (self.store.root / "settings.json").read_text())
         for path in self.store.root.iterdir():
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assert_private_record(path)
         old = self.store.revision()
         self.store.save({**SELECTION, "api_key": "replacement-synthetic"})
         self.assertTrue((self.store.root / ("credential-" + old + ".json")).exists())
@@ -149,7 +156,7 @@ class StoreTests(unittest.TestCase):
                 "reasoning_efforts": ["low", "high"], "compatibility": "verified",
                 "reasoning_summary_supported": True}}})
         record = self.store.root / ("model-catalog-" + selected["credential_id"] + ".json")
-        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        self.assert_private_record(record)
         self.assertNotIn(KEY, record.read_text())
         self.store.save(SELECTION)
         replacement = self.store.registration(include_key=True)
@@ -170,7 +177,7 @@ class StoreTests(unittest.TestCase):
         selected = self.store.registration(include_key=True)
         self.store.cache_model_capability(selected, {"compatibility": "verified", "reasoning_summary_supported": True})
         record = self.store.root / ("summary-capabilities-" + selected["credential_id"] + ".json")
-        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        self.assert_private_record(record)
         self.assertNotIn(KEY, record.read_text())
         reloaded = provider.ProviderStore(self.store.root)
         catalog = reloaded.cached_catalog()
@@ -300,7 +307,12 @@ class StoreTests(unittest.TestCase):
         with self.assertRaises(HTTPException):
             self.store.selection(include_key=True)
         metadata_path.unlink()
-        metadata_path.symlink_to(self.store.root / "missing")
+        if os.name == "nt":
+            import subprocess
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "settings.json", ".."],
+                           cwd=self.store.root, check=True)
+        else:
+            metadata_path.symlink_to(self.store.root / "missing")
         with self.assertRaises(HTTPException):
             self.store.save(SELECTION)
 

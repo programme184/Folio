@@ -6,6 +6,9 @@ from dataclasses import dataclass
 import hashlib
 from importlib import resources
 import os
+
+if os.name == "nt":
+    import windows_workspace as win
 from pathlib import Path
 import re
 import sqlite3
@@ -123,9 +126,7 @@ def _open_secure_database_file(target: Path) -> int:
     """Open a regular owner-only file before SQLite can create or mutate it."""
 
     if os.name == "nt":
-        raise MigrationError(
-            "Team Hub database ACL hardening is not implemented for Windows hosts"
-        )
+        return win.private_file(target.absolute())
     parent = target.parent.lstat()
     if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != os.getuid():
         raise PermissionError(

@@ -12,8 +12,6 @@ $Output = if ($env:AGENTSDOCK_WINDOWS_OUTPUT) {
   Join-Path $Root 'dist\windows'
 }
 $ExpectedOutputRoot = [System.IO.Path]::GetFullPath((Join-Path $Root 'dist'))
-$IconSource = Join-Path $Root 'electron\src\renderer\src\assets\folio-icon.png'
-$IconOutput = Join-Path $Project 'build\AgentsDock.png'
 $Architecture = if ($env:AGENTSDOCK_WINDOWS_ARCH) { $env:AGENTSDOCK_WINDOWS_ARCH } else { 'x64' }
 $CoordinatedStage = $null
 $CoordinatedConfigArguments = @()
@@ -24,9 +22,7 @@ if ($Architecture -ne 'x64') {
 if (-not ($Output.StartsWith($ExpectedOutputRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase))) {
   throw "Refusing to replace Windows output outside $ExpectedOutputRoot"
 }
-if (-not (Test-Path -LiteralPath $IconSource -PathType Leaf)) {
-  throw "Missing Windows icon source: $IconSource"
-}
+& (Join-Path $Root 'scripts\windows_leaf.ps1')
 
 function Invoke-Checked {
   param(
@@ -39,8 +35,6 @@ function Invoke-Checked {
   }
 }
 
-New-Item -ItemType Directory -Force -Path (Split-Path $IconOutput -Parent) | Out-Null
-Copy-Item -LiteralPath $IconSource -Destination $IconOutput -Force
 
 Invoke-Checked python (Join-Path $Root 'scripts\stage_windows_server.py')
 Invoke-Checked python (Join-Path $Root 'scripts\stage_windows_ide.py')

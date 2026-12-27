@@ -371,7 +371,11 @@ class DatabaseTests(unittest.TestCase):
             database_path = Path(directory) / "hub.sqlite3"
             connection = open_database(database_path)
             connection.close()
-            self.assertEqual(stat.S_IMODE(os.stat(database_path).st_mode), 0o600)
+            if os.name == "nt":
+                from windows_workspace import open_private
+                os.close(open_private(database_path))
+            else:
+                self.assertEqual(stat.S_IMODE(os.stat(database_path).st_mode), 0o600)
 
     def test_database_permissions_override_hostile_umask_and_fail_closed(self) -> None:
         test_root = Path(__file__).resolve().parents[1] / ".tmp"
@@ -384,11 +388,15 @@ class DatabaseTests(unittest.TestCase):
                 connection.close()
             finally:
                 os.umask(prior_umask)
-            self.assertEqual(stat.S_IMODE(os.stat(database_path).st_mode), 0o600)
+            if os.name == "nt":
+                from windows_workspace import open_private
+                os.close(open_private(database_path))
+            else:
+                self.assertEqual(stat.S_IMODE(os.stat(database_path).st_mode), 0o600)
 
             denied_path = Path(directory) / "denied.sqlite3"
             with mock.patch(
-                "agentsdock_team_hub.database.os.fchmod",
+                "windows_workspace.require_private" if os.name == "nt" else "agentsdock_team_hub.database.os.fchmod",
                 side_effect=PermissionError("denied"),
             ):
                 with self.assertRaises(PermissionError):
