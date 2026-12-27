@@ -1760,7 +1760,7 @@ class VendoredTeamHubParityTests(unittest.TestCase):
             "__init__.py": "154fbe20574096cff3a5012d8720d51e024c5f077cc1044c3ea6cd5ad6f96861",
             "auth.py": "d939fd30bdd93cf53183de5b5ff21be43d2a7a2cc9d2ce6dc00a49c888db41db",
             "cli.py": "c5827f30d90420d2e362389530154255ca6039c1c524edec29a5d219b96328d3",
-            "database.py": "b4e37974d0ca3ea9a471a4aa46b9d726734cf8dbf0483e757ca4a291b125ccd5",
+            "database.py": "36318d2d01d7930322c546e6049de863b18f251d17a7875e6081f48303a26a50",
             "mail_hint_streams.py": "35cd603540187f6ae241118c2699463501d464bb91e0b7367d82b349dd137d16",
             "mail_hints.py": "e3749610b85a8729335b9e80bfea99080be7ab45e46b1e505cb24f784daa07a4",
             "migrations/0001_identity_auth.sql": "f55a62bf6dec527e1f71df91975deaf371e2af8b6e457b9d5577437e914dc186",
@@ -1790,9 +1790,9 @@ class VendoredTeamHubParityTests(unittest.TestCase):
             "notification_hints.py": "794f76b4240f8c534bdb3c5928c702d02dfc8e022d44224cb8fe8b4b9d9d96d2",
             "secure_peer.py": "64e8046be90a1c3a20eaf572c33ce578fd3cfcf81ca52f58aa19a321a19eed2b",
             "secure_peer_hub.py": "1f3f8c23b9de7180889fe04f9532af7e9000941526687a558bf6250cf647fa26",
-            "security.py": "0c1895c7443e7be07a2f53c7e4c4228e3ee04c65d6cd36f039b7bbba1813e4fa",
+            "security.py": "299ba2e8c1aa79653399e25a8affc216fbbfd7d3535ef2603728abe320bdb287",
             "service.py": "449462013919687089c8a227fa5b83e65fc2c6fc601cd09952a51300ab81255f",
-            "store.py": "c519e4d9c8a6a02dd630aa2035842df33f2574e44f7ae5a709d4bba92a42a3f4",
+            "store.py": "e70246384baf4cfccccf11eba2f30dfa67993e054a5860bc91c5be664c4fa8f7",
         }
         entries = list(vendored.rglob("*"))
         for path in entries:

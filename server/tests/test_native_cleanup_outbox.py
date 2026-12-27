@@ -82,7 +82,9 @@ class NativeCleanupOutboxTests(unittest.TestCase):
         _,port=self.start();token=[('X-AgentsDock-Token','synthetic-cleanup-secret')]
         self.assertFalse(self.marker.exists());self.assertFalse((self.state/'files/owned').exists());self.assertFalse((self.state/'sessions/retired').exists());self.assertFalse((self.state/'code_diffs/retired').exists());self.assertTrue((self.state/'files/peer/body').exists())
         status,body=self.request(port,'/internal/native/v1/session-registry',headers=token);self.assertEqual(status,200);self.assertEqual(json.loads(body)['pending_cleanup'],0);self.assertNotIn(b'not for diagnostics',body)
-        self.assertEqual(self.request(port,'/api/health',headers=token)[0],404)
+        status, body = self.request(port, '/api/health', headers=token)
+        self.assertEqual(status, 503)
+        self.assertIs(json.loads(body)['client_api_ready'], False)
 
     def test_failure_is_visible_and_retry_requires_exact_native_authority(self):
         self.seed_pending();retained=self.state/'retained-files';(self.state/'files').rename(retained)
