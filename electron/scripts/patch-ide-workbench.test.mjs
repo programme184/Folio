@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { patchFolioTerminalScroll, patchFolioWorkspaceDrop } from './patch-ide-workbench.mjs'
+import { patchFolioIcons, patchFolioTerminalScroll, patchFolioWorkspaceDrop } from './patch-ide-workbench.mjs'
 
 test('forwards real host drop data only for Folio Chat and disposes listeners', () => {
   const original = '_startBlockingIframeDragEvents(){this.element&&(this.element.style.pointerEvents="none")}'
@@ -61,4 +61,19 @@ test('sends wheel lines to the Folio PTY and preserves application mouse input',
   assert.equal(wheel(event), true)
   assert.deepEqual(commands, [['folio.scrollProjectTerminal', -1], ['folio.scrollProjectTerminal', 80]])
   assert.throws(() => patchFolioTerminalScroll('unknown upstream'), /Unsupported Code OSS/)
+})
+
+test('title and empty editor share one tree across color themes', () => {
+  const css = '.window-appicon{background-image:url("../../media/code-icon.svg")}' +
+    '.letterpress{width:100%;background-image:url("../../media/letterpress-light.svg")}' +
+    ['vs-dark', 'hc-light', 'hc-black'].map((theme, i) =>
+      `.monaco-workbench.${theme} .letterpress{background-image:url("../../media/letterpress-${['dark','hcLight','hcDark'][i]}.svg")}`).join('') +
+    '.other{color:blue}'
+  const patched = patchFolioIcons(css)
+  assert.equal(patchFolioIcons(patched), patched)
+  assert.equal(patched.split('folio-tree.png').length - 1, 2)
+  assert.doesNotMatch(patched, /letterpress-|code-icon/)
+  assert.match(patched, /width:100%/)
+  assert.ok(patched.endsWith('.other{color:blue}'))
+  assert.throws(() => patchFolioIcons('.other{}'), /Unsupported IDE icon/)
 })

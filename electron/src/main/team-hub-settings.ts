@@ -88,8 +88,6 @@ export interface TeamHubSettingsStoreOptions {
   keychain?: TeamHubKeychain
   secureStorage?: TeamHubSafeStorage
   isMacAppStoreBuild?: () => boolean
-  /** Retained as a source-compatible no-op for pre-embedded test harnesses. */
-  createProfileId?: () => string
 }
 
 export interface TeamHubServerProfileCleanup {

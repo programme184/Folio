@@ -1,6 +1,6 @@
 import { readFile, writeFile, copyFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createHash } from 'node:crypto'
 
 // Keep Code OSS's iframe drag shield. Forward workspace drops caught by that
@@ -36,21 +36,46 @@ export function patchFolioTerminalScroll(source) {
   return source.replace(before, after)
 }
 
+// Use the same tree as the native IDE icon. Remove the theme-specific
+// watermark overrides so changing the color theme cannot restore old artwork.
+export function patchFolioIcons(css) {
+  const tree = '../../media/folio-tree.png'
+  const result = css
+    .replace(/\.monaco-workbench\.(?:vs-dark|hc-light|hc-black)[^{}]*\.letterpress\{background-image:url\(["']?\.\.\/\.\.\/media\/letterpress-(?:dark|hcLight|hcDark)\.svg["']?\);?\}/g, '')
+    .replace(/\.\.\/\.\.\/media\/(?:code-icon|letterpress-light)\.svg/g, tree)
+  for (const selector of ['window-appicon', 'letterpress']) {
+    const rules = result.match(new RegExp('\\.' + selector + '[^{}]*\\{[^{}]*\\}', 'g')) || []
+    if (!rules.some(rule => rule.includes(tree)) || rules.some(rule => rule.includes('.svg')))
+      throw new Error('Unsupported IDE icon rule: ' + selector)
+  }
+  return result
+}
+
 export async function patchWorkbench(appDirectory) {
-  const file = join(appDirectory, 'out/vs/workbench/workbench.desktop.main.js')
-  const source = await readFile(file, 'utf8')
-  const patched = patchFolioTerminalScroll(patchFolioWorkspaceDrop(source))
-  if (source === patched) return
-  await copyFile(file, `${file}.folio-before-workspace-drop`, 1).catch(error => { if (error.code !== 'EEXIST') throw error })
-  await writeFile(file, patched)
   const productPath = join(appDirectory, 'product.json')
   const product = JSON.parse(await readFile(productPath, 'utf8'))
-  product.checksums['vs/workbench/workbench.desktop.main.js'] = createHash('sha256').update(patched).digest('base64').replace(/=+$/, '')
+  const base = 'vs/workbench/workbench.desktop.main'
+  const scripts = [
+    ['js', source => patchFolioTerminalScroll(patchFolioWorkspaceDrop(source))],
+    ['css', patchFolioIcons]
+  ]
+  const changes = await Promise.all(scripts.map(async ([extension, patch]) => {
+    const key = base + '.' + extension
+    const file = join(appDirectory, 'out', key)
+    const source = await readFile(file, 'utf8')
+    return { key, file, source, patched: patch(source) }
+  }))
+  const icon = fileURLToPath(new URL('../ide-extension/folio-ide-icon.png', import.meta.url))
+  await copyFile(icon, join(appDirectory, 'out/media/folio-tree.png'))
+  for (const { key, file, source, patched } of changes) {
+    if (source !== patched) await writeFile(file, patched)
+    product.checksums[key] = createHash('sha256').update(patched).digest('base64').replace(/=+$/, '')
+  }
   await writeFile(productPath, JSON.stringify(product, null, '\t'))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (!process.argv[2]) throw new Error('Usage: node patch-ide-workbench.mjs <Code OSS resources/app>')
   await patchWorkbench(resolve(process.argv[2]))
-  console.log('Folio workspace drop and terminal history support verified.')
+  console.log('Folio IDE icons, workspace drop and terminal history verified.')
 }

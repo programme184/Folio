@@ -9,11 +9,12 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  padding: .25em 0;
+  padding: .45em 0;
   color: inherit;
 }
 .folio-block > :first-child { margin-top: 0 }
 .folio-block > :last-child { margin-bottom: 0 }
+.folio-block:has(> :is(h1, h2, h3)):not(:first-child) { padding-top: .75em }
 .folio-block h1, .folio-block h2, .folio-block h3 { line-height: 1.35; font-weight: 700 }
 .folio-block h1 { font-size: 2em }
 .folio-block h2 { font-size: 1.58em }
@@ -49,3 +50,5 @@
 .folio-block .hljs-string { color: var(--vscode-debugTokenExpression-string, #548e61) }
 .folio-block .hljs-comment { opacity: .72; font-style: italic }
 .folio-block .hljs-number { color: var(--vscode-debugTokenExpression-number, #b47949) }
+
+.folio-block li + li { margin-top: .3em }

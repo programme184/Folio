@@ -35,6 +35,26 @@ describe('Code OSS launcher', () => {
     expect(ideLinuxSandboxArgs(args, 'darwin', false, false)).toEqual(args)
   })
 
+  it('seeds independent chat profiles from the last saved IDE theme', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'folio-theme-'))
+    const preference = join(root, 'color-theme')
+    await import('node:fs/promises').then(fs => fs.writeFile(preference, 'Light Modern'))
+    const { ideStartupColors } = await import('./ide-launcher')
+    const source = join(process.cwd(), 'ide-extension')
+    for (const theme of JSON.parse(await readFile(join(source, 'live-markdown/package.json'), 'utf8')).contributes.themes) {
+      const startup = await ideStartupColors(source, theme.label)
+      expect(startup.theme).toBe(theme.uiTheme)
+      expect(startup.themeBackground).toMatch(/^#[a-f0-9]{6,8}$/i)
+    }
+    for (const id of ['first', 'second']) {
+      const profile = join(root, id)
+      await prepareIdeProfile(join(process.cwd(), 'ide-extension'), join(profile, 'extensions'), profile, true, preference)
+      expect(JSON.parse(await readFile(join(profile, 'User', 'globalStorage', 'storage.json'), 'utf8')))
+        .toEqual({ theme: 'vs', themeBackground: '#ffffff' })
+      expect(JSON.parse(await readFile(join(profile, 'User', 'settings.json'), 'utf8'))['workbench.colorTheme']).toBe('Light Modern')
+    }
+  })
+
   it('installs One Dark Pro and settings for a local-folder IDE without adding a disconnected Folio chat view', async () => {
     const root = await mkdtemp(join(tmpdir(), 'folio-local-theme-'))
     const extensions = join(root, 'extensions')

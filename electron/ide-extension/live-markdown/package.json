@@ -8,7 +8,8 @@
   },
   "main": "./extension.cjs",
   "activationEvents": [
-    "onCustomEditor:folio.markdown"
+    "onCustomEditor:folio.markdown",
+    "onStartupFinished"
   ],
   "contributes": {
     "themes": [

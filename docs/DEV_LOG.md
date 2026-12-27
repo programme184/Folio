@@ -17535,3 +17535,13 @@ The former preview passed a Chinese GFM reference test before removal. Windows v
 ### Compact live Markdown spacing
 
 Use inclusive CodeMirror block boundaries and fold whitespace between rendered blocks without editing the Markdown source. Leave the selected separator editable. The shared renderer tests cover consecutive blanks and editing transitions. In an isolated Windows IDE the heading and paragraph gaps at 20px went from 112px to 10px. The test also switched to an editable paragraph and saved a neighboring table cell with CRLF intact.
+
+### Shared IDE color preference and Markdown rhythm
+
+Folio seeds isolated IDE profiles with the last selected user color theme. The IDE extension persists confirmed workbench changes, and chat follows the live webview theme and palette. The shared Markdown renderer adds 0.9em between ordinary blocks and 1.2em before section headings.
+
+Windows validation used two disposable VSCodium profiles. The second restored the light theme selected in the first. A test webview loading the chat bundle with sample message, code and composer elements switched palettes live. The Markdown fixture measured 18px and 24px at a 20px font and saved the table edit. No messages were sent or live conversation data used.
+
+### IDE startup and identity
+
+Use the tree asset for the workbench and empty editor. Seed Code OSS startup colors before opening a fresh profile and preserve the selected theme across projects. The desktop tests passed (275), as did the three workbench patch tests. Verified the installed tree visually on Windows. First-frame timing has not been measured.

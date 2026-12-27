@@ -2,6 +2,7 @@ const vscode = require('vscode')
 const crypto = require('node:crypto')
 
 exports.activate = context => {
+  const ready = require('./theme.cjs').syncTheme(context)
   context.subscriptions.push(vscode.commands.registerCommand('folioMarkdown.theme', () =>
     vscode.commands.executeCommand('workbench.action.selectTheme')))
   context.subscriptions.push(vscode.window.registerCustomEditorProvider('folio.markdown', {
@@ -58,4 +59,5 @@ exports.activate = context => {
         <body><script nonce="${nonce}" src="${url('document.js')}"></script></body></html>`
     }
   }, { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false }))
+  return ready
 }

@@ -21,6 +21,15 @@ import '@/styles.css'
 import 'highlight.js/styles/github-dark.css'
 import 'katex/dist/katex.min.css'
 
+// VS Code updates the webview body on both initial display and live theme changes.
+function syncWorkbenchTheme() {
+  const light = document.body.classList.contains('vscode-light') ||
+    document.body.classList.contains('vscode-high-contrast-light')
+  document.documentElement.dataset.theme = light ? 'light' : 'dark'
+}
+syncWorkbenchTheme()
+new MutationObserver(syncWorkbenchTheme).observe(document.body, { attributes: true, attributeFilter: ['class'] })
+
 const vscode = acquireVsCodeApi()
 const bridge = createIdeRendererBridge(vscode)
 window.agentsDock = bridge.api

@@ -66,7 +66,23 @@ function bundledExtensionSource(): string {
   return source
 }
 
-export async function prepareIdeProfile(extensionSource: string, extensions: string, userData: string, withAgent: boolean): Promise<void> {
+// The native window is painted before the workbench reads settings.json.
+// Seed just its color keys. Never share workspace history or window layout.
+export async function ideStartupColors(extensionSource: string, name: string) {
+  const folder = join(extensionSource, 'live-markdown')
+  const manifest = JSON.parse(await readFile(join(folder, 'package.json'), 'utf8'))
+  const theme = manifest.contributes.themes.find((item: { label: string }) => item.label === name)
+  if (theme) {
+    const data = JSON.parse(await readFile(join(folder, theme.path), 'utf8'))
+    return { theme: theme.uiTheme, themeBackground: data.colors['editor.background'] }
+  }
+  if (name === 'High Contrast') return { theme: 'hc-black', themeBackground: '#000000' }
+  if (name === 'Light High Contrast') return { theme: 'hc-light', themeBackground: '#ffffff' }
+  if (/light/i.test(name)) return { theme: 'vs', themeBackground: '#ffffff' }
+  return { theme: 'vs-dark', themeBackground: name === 'One Dark Pro' ? '#282c34' : '#1f1f1f' }
+}
+
+export async function prepareIdeProfile(extensionSource: string, extensions: string, userData: string, withAgent: boolean, preference = join(dirname(userData), 'color-theme')): Promise<void> {
   const themeSource = join(extensionSource, 'vendor', 'one-dark-pro')
   if (!existsSync(join(themeSource, 'package.json')) || !existsSync(join(themeSource, 'LICENSE.txt'))) {
     throw new Error('The One Dark Pro theme is missing from this desktop build.')
@@ -77,11 +93,18 @@ export async function prepareIdeProfile(extensionSource: string, extensions: str
   if (withAgent) await cp(extensionSource, join(extensions, 'folio.folio-agent-0.1.0'), { recursive: true, force: true })
   const userSettings = join(userData, 'User', 'settings.json')
   if (!existsSync(userSettings)) {
-    await mkdir(join(userData, 'User'), { recursive: true })
+    const theme = (await readFile(preference, 'utf8').catch(() => '')).trim()
+    const name = theme && theme.length <= 256 ? theme : 'One Dark Pro'
+    const storage = join(userData, 'User', 'globalStorage')
+    await mkdir(storage, { recursive: true })
+    const colors = await ideStartupColors(extensionSource, name)
+    await writeFile(join(storage, 'storage.json'), JSON.stringify(colors), { flag: 'wx', mode: 0o600 })
+      .catch(error => { if (error.code !== 'EEXIST') throw error })
     await writeFile(userSettings, JSON.stringify({
       'chat.disableAIFeatures': true,
       'workbench.startupEditor': 'none',
-      'workbench.colorTheme': 'One Dark Pro',
+      'workbench.colorTheme': name,
+      'window.systemColorTheme': 'auto',
       'workbench.secondarySideBar.defaultVisibility': withAgent ? 'visible' : 'hidden'
     }, null, 2), { flag: 'wx', mode: 0o600 }).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error })
   }
@@ -91,7 +114,7 @@ async function launchIde(executable: string, args: string[], root: string, extra
   const sourceRoot = dirname(dirname(dirname(executable)))
   const developmentBuild = dirname(executable).endsWith(join('.build', 'electron'))
     && existsSync(join(sourceRoot, 'package.json'))
-  const environment = { ...process.env }
+  const environment: NodeJS.ProcessEnv = { ...process.env, FOLIO_IDE_THEME_FILE: join(app.getPath('userData'), 'code-oss', 'color-theme') }
   const launchArgs = ideLinuxSandboxArgs(
     args,
     process.platform,
@@ -260,7 +283,7 @@ async function launchSessionWorkspace(
   const userData = join(root, 'user-data')
   const workspace = join(root, 'project.code-workspace')
   if (!reused) {
-    await prepareIdeProfile(bundledExtensionSource(), extensions, userData, true)
+    await prepareIdeProfile(bundledExtensionSource(), extensions, userData, true, join(app.getPath('userData'), 'code-oss', 'color-theme'))
     await writeFile(workspace, JSON.stringify({ folders: bridge.directories.map(path => ({ uri: ideWorkspaceUri(path) })) }), { mode: 0o600 })
   }
   const args = [reused ? '--reuse-window' : '--new-window', '--disable-workspace-trust', '--skip-welcome', '--user-data-dir', userData, '--extensions-dir', extensions, workspace]
