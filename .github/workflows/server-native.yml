@@ -42,6 +42,13 @@ jobs:
           cargo clippy --manifest-path server/rust/Cargo.toml --locked --all-targets --all-features -- -D warnings
           cmp LICENSE server/rust/LICENSE
           cmp NOTICE server/rust/NOTICE
+      - name: Exercise workspace HTTP contracts on Linux
+        if: runner.os == 'Linux'
+        run: |
+          umask 077
+          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server --bin agentsd
+          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-providers --features fixture-tools --bin native-codex-fixture
+          AGENTSDOCK_NATIVE_SERVER_BINARY="$CARGO_TARGET_DIR/debug/agentsd" AGENTSDOCK_NATIVE_CODEX_BINARY="$CARGO_TARGET_DIR/debug/native-codex-fixture" python3 server/tests/test_native_workspace_http.py -v
       - name: Install server dependencies
         run: uv sync --project server --locked
       - name: Verify supervised native Codex transport

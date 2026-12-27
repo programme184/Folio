@@ -64,6 +64,25 @@ class NativeWorkspaceHttpTests(unittest.TestCase):
                     self.assertTrue(entries["has_more"])
                     search = call(files + "/search?q=notes")
                     self.assertEqual([e["path"] for e in search["entries"]], ["folder/notes.txt"])
+                    media = workspace / "图.png"
+                    media.write_bytes(b"0123456789")
+                    headers = {"X-AgentsDock-Token": "isolated-workspace"}
+                    preview = origin + files + "/preview?" + urlencode({"path": media.name})
+                    download = origin + files + "/download?" + urlencode({"path": media.name})
+                    partial = Request(preview, headers={**headers, "Range": "bytes=2-5"})
+                    with urlopen(partial, timeout=5) as response:
+                        self.assertEqual(response.status, 206)
+                        self.assertEqual(response.headers["Content-Range"], "bytes 2-5/10")
+                        self.assertEqual(response.read(), b"2345")
+                    with urlopen(Request(download, headers=headers), timeout=5) as response:
+                        self.assertEqual(response.read(), media.read_bytes())
+                        self.assertIn("%E5%9B%BE.png", response.headers["Content-Disposition"])
+                    with urlopen(Request(preview, method="HEAD", headers=headers), timeout=5) as response:
+                        self.assertEqual(response.read(), b"")
+                        self.assertEqual(response.headers["Content-Length"], "10")
+                    rejected(400, files + "/download?path=../outside.txt")
+                    rejected(403, files + "/download?path=file-link")
+                    rejected(415, files + "/preview?path=folder/notes.txt")
                     path = files + "/file?" + urlencode({"path": "folder/notes.txt"})
                     current = call(path)
                     self.assertEqual(current["content"], "draft\n")
@@ -83,3 +102,7 @@ class NativeWorkspaceHttpTests(unittest.TestCase):
                     process.terminate()
                     _, stderr = process.communicate(timeout=15)
                     self.assertEqual(process.returncode, 0, stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
