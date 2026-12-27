@@ -16,7 +16,7 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 
 ## Baseline
 
-110 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 22 of 267 unique method/path pairs from the exported API contract (version 28). 245 were undetected. The narrower primary-module check detected 22 of 199. Registration alone does not verify behavior, WebSocket handshakes, media transcoding or production readiness. The Linux workflow checks the exported contract against the live Python registrations.
+110 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 22 of 268 unique method/path pairs from the exported API contract (version 28). 246 were undetected. The narrower primary-module check detected 22 of 199. Registration alone does not verify behavior, WebSocket handshakes, media transcoding or production readiness. The Linux workflow checks the exported contract against the live Python registrations.
 
 ## Undetected methods by feature
 
@@ -31,11 +31,12 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 - scheduling (15)
 - chat (21)
 - diagnostics (2)
-- workspace (30)
+- workspace (31)
 - execution (7)
 
 ## Undetected methods in this snapshot
 
+- `GET /api/sessions/{session_id}/diffs/{run_id}/observed-file`
 - `GET /api/admin/chat-shares/{session_id}`
 - `POST /api/admin/chat-shares/{session_id}`
 - `POST /api/admin/chat-shares/{session_id}/preview`

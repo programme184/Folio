@@ -103,6 +103,10 @@ def main() -> int:
             'CLAUDE_PROJECTS_ROOT':str(root/'claude'), 'CODEX_SESSIONS_ROOT':str(root/'codex'),
             'AGENTSDOCK_TEAM_HUB_MODE':'disabled','AGENTSDOCK_AGENT_TOKEN':'contract-fixture',
             'AGENTSDOCK_DEFAULT_CWD':str(root/'workspace')})
+        if os.name == 'nt':
+            environment['USERPROFILE'] = str(root / 'home')
+            environment['LOCALAPPDATA'] = str(root / 'local')
+            environment['TEMP'] = environment['TMP'] = str(root)
         (root/'home').mkdir(mode=0o700)
         result=subprocess.run([sys.executable,str(Path(__file__).resolve()),'--worker'],env=environment,capture_output=True,text=True,check=True,timeout=60)
         contract=json.loads(result.stdout)

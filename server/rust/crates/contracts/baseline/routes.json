@@ -1508,6 +1508,17 @@
       "transport": "http"
     },
     {
+      "feature": "workspace",
+      "handler": "get_observed_turn_file",
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/sessions/{session_id}/diffs/{run_id}/observed-file",
+      "source_module": "agent_server",
+      "status_code": null,
+      "transport": "http"
+    },
+    {
       "feature": "chat",
       "handler": "create_handoff_digest",
       "methods": [
