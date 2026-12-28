@@ -179,7 +179,9 @@ class CoalescedSessionSaveTests(unittest.IsolatedAsyncioTestCase):
         # Native file/directory barriers are verified by test_rust_storage.
         with patch.dict(os.environ, {"AGENTSDOCK_RUST_STORAGE": "0"}), patch.object(agent_server.os, "fsync", side_effect=traced_fsync):
             await store.save(durable=True)
-        self.assertEqual(len(fsyncs), 2)  # file, then directory
+        # Windows flushes the temporary file and atomically replaces the target.
+        # POSIX also opens the parent directory to persist the rename.
+        self.assertEqual(len(fsyncs), 1 if os.name == "nt" else 2)
         self.assertEqual(json.loads(self.sessions_file.read_text()), store.sessions)
 
         def failing_write(path: Path, text: str, *, durable: bool) -> None:
@@ -220,7 +222,7 @@ class CoalescedSessionSaveTests(unittest.IsolatedAsyncioTestCase):
     async def test_event_metadata_update_does_not_block_on_disk(self) -> None:
         store = self.make_store()
         store.sessions = {"chat": {"id": "chat", "backend": "claude"}}
-        blocked = asyncio.Event()
+        blocked = threading.Event()
 
         def slow_write(path: Path, text: str, *, durable: bool) -> None:
             blocked.set()

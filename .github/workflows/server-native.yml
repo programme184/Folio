@@ -120,7 +120,7 @@ jobs:
         run: |
           umask 077
           uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
-          server/.venv/bin/python -m unittest server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated server.tests.test_rust_lifecycle server.tests.test_server_instances server.tests.test_rust_ledger
+          server/.venv/bin/python -c 'import faulthandler, unittest; faulthandler.dump_traceback_later(90, repeat=True); unittest.main(module=None, verbosity=2)' server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated server.tests.test_rust_lifecycle server.tests.test_server_instances server.tests.test_rust_ledger
       - name: Verify native cross-chat ledger
         env:
           AGENTSDOCK_RUST_CROSS_CHAT: '1'
