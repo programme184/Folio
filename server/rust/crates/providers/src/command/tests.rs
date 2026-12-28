@@ -51,13 +51,21 @@ async fn dropping_an_observed_live_command_terminates_its_exact_leader_and_desce
         "owned leader must be reaped"
     );
     #[cfg(target_os = "linux")]
-    if let Ok(stat) = std::fs::read_to_string(format!("/proc/{}/stat", pids[1])) {
-        // A killed orphan may await the container init's reap; it cannot run.
-        assert!(
-            stat.rsplit_once(") ").unwrap().1.starts_with('Z'),
-            "owned descendant survived cleanup"
-        );
-    }
+    // Reaping the leader does not synchronize signal delivery to its child.
+    // Require the child to disappear or reach zombie state within the deadline.
+    tokio::time::timeout(Duration::from_secs(2), async {
+        let path = format!("/proc/{}/stat", pids[1]);
+        loop {
+            match std::fs::read_to_string(&path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => panic!("cannot verify descendant termination: {e}"),
+                Ok(stat) if stat.rsplit_once(") ").unwrap().1.starts_with('Z') => break,
+                Ok(_) => tokio::time::sleep(Duration::from_millis(5)).await,
+            }
+        }
+    })
+    .await
+    .expect("owned descendant survived cleanup");
 }
 fn spec(script: &str) -> Spec {
     Spec {

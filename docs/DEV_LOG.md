@@ -17561,3 +17561,7 @@ Added exclusive relative file and directory creation and returned entry revision
 ### Refresh registered contract
 
 The isolated API export now sets a Windows home and temp directory. Confirmed one added route for observed turn files and no removals. The refreshed contract contains 268 unique methods including WebSockets. Ubuntu verified workspace creation through the native HTTP listener.
+
+### Windows session bridge
+
+Advertise the existing Windows cleanup operations when explicitly opting in to the Rust session bridge. Verified the isolated Python host with and without the bridge (10 coalesced-save tests each) and the Windows Rust workspace (111 tests). No production switch or desktop acceptance. CI now identifies stalled Python tests and checks that Linux command descendants terminate within a bounded interval.

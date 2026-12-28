@@ -105,13 +105,21 @@ pub fn session_model_operations() -> Vec<&'static str> {
     ];
     // Never admit the complete host switch on an unsupported cleanup platform:
     // otherwise an error could occur only after a deletion committed.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     let operations = operations
         .into_iter()
         .chain(["cleanup_session_files", "cleanup_session_roots"])
         .collect();
     operations
 }
+#[cfg(any(unix, windows))]
+#[test]
+fn session_switch_includes_both_cleanup_operations() {
+    let operations = session_model_operations();
+    assert!(operations.contains(&"cleanup_session_files"));
+    assert!(operations.contains(&"cleanup_session_roots"));
+}
+
 #[pyfunction]
 pub fn session_public<'py>(
     py: Python<'py>,
