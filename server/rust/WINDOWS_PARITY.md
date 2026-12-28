@@ -16,7 +16,7 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 
 ## Baseline
 
-110 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 22 of 268 unique method/path pairs from the exported API contract (version 28). 246 were undetected. The narrower primary-module check detected 22 of 199. Registration alone does not verify behavior, WebSocket handshakes, media transcoding or production readiness. The Linux workflow checks the exported contract against the live Python registrations.
+112 Windows tests passed, including bridge tests. The native process returned HTTP 503 for health. OPTIONS detected 24 of 268 unique method/path pairs from the exported API contract (version 28). 244 were undetected. The narrower primary-module check detected 24 of 199. Registration alone does not verify behavior, WebSocket handshakes, media transcoding or production readiness. The Linux workflow checks the exported contract against the live Python registrations.
 
 ## Undetected methods by feature
 
@@ -31,7 +31,7 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 - scheduling (15)
 - chat (21)
 - diagnostics (2)
-- workspace (31)
+- workspace (29)
 - execution (7)
 
 ## Undetected methods in this snapshot
@@ -238,8 +238,6 @@ If CARGO_TARGET_DIR is set, use its debug executable instead. The probe launches
 - `PUT /api/sessions/{session_id}/workspace/absolute-file`
 - `GET /api/sessions/{session_id}/workspace/absolute-preview`
 - `HEAD /api/sessions/{session_id}/workspace/absolute-preview`
-- `DELETE /api/sessions/{session_id}/workspace/entry`
-- `PATCH /api/sessions/{session_id}/workspace/entry`
 - `GET /api/sessions/{session_id}/workspace/git`
 - `POST /api/sessions/{session_id}/workspace/git/action`
 - `GET /api/sessions/{session_id}/workspace/git/conflict`

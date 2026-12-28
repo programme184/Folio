@@ -215,6 +215,50 @@ fn windows_session_lifecycle() {
     create("bad:stream", "file", 400);
     create("skip.txt", "file", 409);
     assert_eq!(fs::read_to_string(cwd.join("skip.txt")).unwrap(), "ignored");
+    let rename = |name: &str, revision: &Value, status| {
+        server.request(
+            "PATCH",
+            &format!("{ws}/entry"),
+            json!({"path":"drafts/文档.md","new_name":name,"expected_revision":revision}),
+            status,
+        )
+    };
+    let rev = &added["entry"]["revision"];
+    rename("../outside", rev, 400);
+    rename("new.md", &json!("0".repeat(64)), 409);
+    create("drafts/existing", "file", 200);
+    rename("existing", rev, 409);
+    let moved = rename("new.md", rev, 200);
+    assert_eq!(moved["entry"]["path"], "drafts/new.md");
+    let delete = |path: &str, rev: &str, recursive: bool, status| {
+        server.request(
+            "DELETE",
+            &format!("{ws}/entry?path={path}&expected_revision={rev}&recursive={recursive}"),
+            Value::Null,
+            status,
+        )
+    };
+    delete("drafts/new.md", &"0".repeat(64), false, 409);
+    delete(
+        "drafts/new.md",
+        moved["entry"]["revision"].as_str().unwrap(),
+        false,
+        200,
+    );
+    create("drafts/nested", "directory", 200);
+    create("drafts/nested/file", "file", 200);
+    let listing = get("/entries", 200);
+    let dir = listing["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == "drafts")
+        .unwrap();
+    let revision = dir["revision"].as_str().unwrap();
+    delete("drafts", revision, false, 409);
+    assert!(cwd.join("drafts/nested/file").exists());
+    delete("drafts", revision, true, 200);
+    assert!(!cwd.join("drafts").exists());
     drop(server);
     let restarted = Server::start(&state);
     let detail = restarted.request("GET", &path, Value::Null, 200);

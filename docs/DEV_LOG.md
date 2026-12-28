@@ -17573,3 +17573,7 @@ Guard duplicate-history replacement against same-size writes with restored times
 ### Native lease verification on Windows
 
 Tested the actual isolated service and both Python and Rust lease implementations on Windows. Verified mutual exclusion, retained lock-file identity, child handle isolation and reacquisition after shutdown. The combined bridge run passed 181 of 183 cases. Only POSIX mode and Linux strace checks were skipped.
+
+### Native relative workspace changes
+
+Added revision-checked rename and deletion with exclusive destination handling and a bounded recursive preflight. Exercised real requests against an isolated Windows listener, including Unicode names, stale revisions, duplicate destinations and recursive directory removal. The Rust workspace passed 112 tests. Registration probe detected 24 of 268 method/path pairs. The production Python host remains active. No live project or desktop state was used.

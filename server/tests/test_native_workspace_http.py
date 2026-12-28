@@ -71,6 +71,26 @@ class NativeWorkspaceHttpTests(unittest.TestCase):
                     self.assertEqual(created["file"]["content"], "")
                     rejected(409, files + "/entry", body=item)
                     rejected(400, files + "/entry", body={**item, "path": "../outside.txt"})
+                    rename = {"path": item["path"], "new_name": "new.md",
+                              "expected_revision": created["entry"]["revision"]}
+                    rejected(400, files + "/entry", body={**rename, "new_name": "../outside.txt"}, method="PATCH")
+                    rejected(409, files + "/entry", body={**rename, "expected_revision": "0"*64}, method="PATCH")
+                    call(files + "/entry", {"path": "drafts/existing", "kind": "file"})
+                    rejected(409, files + "/entry", body={**rename, "new_name": "existing"}, method="PATCH")
+                    moved = call(files + "/entry", rename, method="PATCH")
+                    self.assertEqual(moved["entry"]["path"], "drafts/new.md")
+                    def delete_path(entry, recursive=False):
+                        return files + "/entry?" + urlencode({"path": entry["path"],
+                            "expected_revision": entry["revision"], "recursive": str(recursive).lower()})
+                    rejected(409, delete_path({**moved["entry"], "revision": "0"*64}), method="DELETE")
+                    self.assertTrue(call(delete_path(moved["entry"]), method="DELETE")["removed"])
+                    (workspace / "drafts" / "nested").mkdir()
+                    (workspace / "drafts" / "nested" / "outside").symlink_to(root / "outside.txt")
+                    drafts = next(e for e in call(files + "/entries")["entries"] if e["name"] == "drafts")
+                    rejected(409, delete_path(drafts), method="DELETE")
+                    self.assertTrue(call(delete_path(drafts, True), method="DELETE")["removed"])
+                    self.assertFalse((workspace / "drafts").exists())
+                    self.assertEqual((root / "outside.txt").read_text(), "outside\n")
                     media = workspace / "图.png"
                     media.write_bytes(b"0123456789")
                     headers = {"X-AgentsDock-Token": "isolated-workspace"}
@@ -103,6 +123,8 @@ class NativeWorkspaceHttpTests(unittest.TestCase):
                         rejected(status, files + "/file?" + urlencode({"path": escaping}))
                     self.assertEqual((root / "outside.txt").read_text(), "outside\n")
                     call(base, {"archived": True}, method="PATCH")
+                    rejected(409, files + "/entry", body=rename, method="PATCH")
+                    rejected(409, delete_path(drafts), method="DELETE")
                     self.assertFalse(call(path)["writable"])
                     rejected(409, files + "/file", body={**body, "expected_revision": written["revision"]}, method="PUT")
                 finally:

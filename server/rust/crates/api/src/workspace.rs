@@ -2,6 +2,7 @@
 use super::ServiceState;
 mod entry;
 mod media;
+mod mutation;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, RawQuery, State},
@@ -55,7 +56,9 @@ pub fn routes() -> Router<Arc<ServiceState>> {
         .route("/api/sessions/{id}/workspace", get(info))
         .route(
             "/api/sessions/{id}/workspace/entry",
-            axum::routing::post(entry::create),
+            axum::routing::post(entry::create)
+                .patch(mutation::rename)
+                .delete(mutation::delete),
         )
         .route(
             "/api/sessions/{id}/workspace/preview",

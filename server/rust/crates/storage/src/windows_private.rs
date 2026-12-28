@@ -113,6 +113,9 @@ impl Directory {
     pub fn read_entries(&self) -> io::Result<fs::ReadDir> {
         fs::read_dir(&self.path)
     }
+    pub fn file_identity(&self) -> io::Result<(u64, u64)> {
+        identity(&self._pins.0)
+    }
     pub fn open_regular(&self, name: &str) -> io::Result<File> {
         let f = options().open(self.path.join(checked(name)?))?;
         identity(&f)?;
@@ -288,29 +291,67 @@ impl Directory {
     ) -> io::Result<bool> {
         self.retire(name, 0, Some(&owns))
     }
+    /// Pin the entry itself for an operation that must not follow a link or
+    /// act on a replacement after checking the revision.
+    pub fn mutation_handle(&self, name: &str) -> io::Result<File> {
+        let file = options()
+            .access_mode(0x80010000) // GENERIC_READ | DELETE
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(self.path.join(checked(name)?))?;
+        identity(&file)?;
+        Ok(file)
+    }
+    pub fn rename_handle(&self, file: &File, name: &str) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_RENAME_INFO, FileRenameInfo, SetFileInformationByHandle,
+        };
+        let dest = self.path.join(checked(name)?);
+        let wide: Vec<u16> = dest.as_os_str().encode_wide().collect();
+        if wide.len() > 32767 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        // Allocate aligned space for the variable-length filename. All flags
+        // stay zero, including ReplaceIfExists.
+        let bytes = std::mem::size_of::<FILE_RENAME_INFO>() + wide.len() * 2;
+        let mut data = vec![0usize; bytes.div_ceil(std::mem::size_of::<usize>())];
+        let info = data.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        // SAFETY: info is aligned and its allocation includes the full UTF-16
+        // tail. Both the allocation and the borrowed handle outlive the call.
+        let ok = unsafe {
+            (*info).FileNameLength = (wide.len() * 2) as u32;
+            std::ptr::copy_nonoverlapping(
+                wide.as_ptr(),
+                std::ptr::addr_of_mut!((*info).FileName).cast(),
+                wide.len(),
+            );
+            SetFileInformationByHandle(
+                file.as_raw_handle(),
+                FileRenameInfo,
+                info.cast(),
+                bytes as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
     fn retire(
         &self,
         name: &str,
         depth: usize,
         owns: Option<&dyn Fn(&Self) -> io::Result<bool>>,
     ) -> io::Result<bool> {
-        use windows_sys::Win32::Storage::FileSystem::{
-            FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
-        };
         if depth > 128 {
             return Err(io::Error::other("excessive nesting"));
         }
         let path = self.path.join(checked(name)?);
-        let mut open = options();
-        // GENERIC_READ | DELETE. Avoid following junctions or file symlinks.
-        open.access_mode(0x80010000)
-            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-        let file = match open.open(&path) {
+        let file = match self.mutation_handle(name) {
             Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e),
         };
-        identity(&file)?;
         let directory = file.metadata()?.is_dir();
         if !directory && owns.is_some() {
             return Ok(false);
@@ -329,11 +370,18 @@ impl Directory {
                 entry.retire(&child, depth + 1, None)?;
             }
         }
+        Self::delete_handle(&entry._pins.0)?;
+        Ok(true)
+    }
+    pub fn delete_handle(file: &File) -> io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+        };
         let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
         // SAFETY: the handle and structure live through this synchronous call.
         if unsafe {
             SetFileInformationByHandle(
-                entry._pins.0.as_raw_handle(),
+                file.as_raw_handle(),
                 FileDispositionInfo,
                 (&disposition as *const FILE_DISPOSITION_INFO).cast(),
                 std::mem::size_of_val(&disposition) as u32,
@@ -342,7 +390,7 @@ impl Directory {
         {
             return Err(io::Error::last_os_error());
         }
-        Ok(true)
+        Ok(())
     }
 }
 
