@@ -370,31 +370,134 @@ async fn search(
     with_workspace(state, id, |ws| {
         let q = query(raw);
         let query = q.get("q").map_or("", String::as_str);
-        if query.len() > 500 { return Err(invalid_path()); }
-        let needle = query.to_lowercase();
+        if query.len() > 500 {
+            return Err(invalid_path());
+        }
         let limit = number(&q, "limit", 100, 1, 200)?;
-        let mut paths = vec![String::new()];
-        let mut scanned = 0;
-        let mut matches = Vec::new();
-        while let Some(path) = paths.pop() {
-            let fd = ws.directory(&parts(&path)?)?;
-            for entry in directory_entries(&fd, &path, ws.archived)? {
-                scanned += 1;
-                let path = entry["path"].as_str().expect("workspace entry path");
-                if entry["kind"] == "directory" && !matches!(entry["name"].as_str(),Some(".git"|".hg"|".svn"|".cache"|".next"|".turbo"|".venv"|"__pycache__"|"DerivedData"|"build"|"dist"|"node_modules"|"target"|"venv")) {
-                    paths.push(path.to_owned());
+        search_files(&ws, query, limit)
+    })
+    .await
+}
+
+fn search_files(ws: &Workspace, query: &str, limit: usize) -> Result<Value> {
+    use agentsdock_sessions::scalar::casefold;
+    use std::time::{Duration, Instant};
+    let needle = casefold(query.trim());
+    let segment = format!("/{needle}");
+    let mut paths = std::collections::VecDeque::from([String::new()]);
+    let mut scanned = 0usize;
+    let mut hits = Vec::new();
+    let mut truncated = false;
+    let start = Instant::now();
+    let seconds = std::env::var("AGENTSDOCK_WORKSPACE_SEARCH_MAX_SECONDS")
+        .ok()
+        .and_then(|s| s.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(2.0);
+    let timeout = Duration::try_from_secs_f64(seconds.max(0.1)).unwrap_or(Duration::MAX);
+    #[cfg(target_os = "macos")]
+    let private = std::env::var_os("HOME")
+        .and_then(|p| PathBuf::from(p).canonicalize().ok())
+        .map(|home| {
+            [
+                "Library",
+                "Music",
+                "Pictures",
+                "Movies",
+                "Desktop",
+                "Documents",
+                "Downloads",
+                ".Trash",
+            ]
+            .map(|p| casefold(&home.join(p).to_string_lossy()))
+        });
+    'scan: while let Some(directory) = paths.pop_front() {
+        if start.elapsed() >= timeout {
+            truncated = true;
+            break;
+        }
+        let listing = parts(&directory)
+            .and_then(|p| ws.directory(&p))
+            .and_then(|fd| directory_entries(&fd, &directory, ws.archived));
+        let mut entries = match listing {
+            Ok(list) => list,
+            Err(e) if directory.is_empty() => return Err(e),
+            Err(_) => {
+                truncated = true;
+                continue;
+            }
+        };
+        entries.sort_by_cached_key(|e| casefold(e["name"].as_str().unwrap()));
+        for entry in entries {
+            if scanned == MAX_ENTRIES || (scanned.is_multiple_of(128) && start.elapsed() >= timeout)
+            {
+                truncated = true;
+                break 'scan;
+            }
+            let path = entry["path"].as_str().unwrap();
+            #[cfg(target_os = "macos")]
+            if private
+                .as_ref()
+                .is_some_and(|dirs| dirs.contains(&casefold(&ws.root.join(path).to_string_lossy())))
+            {
+                continue;
+            }
+            scanned += 1;
+            if entry["kind"] == "directory" {
+                if !matches!(
+                    entry["name"].as_str(),
+                    Some(
+                        ".git"
+                            | ".hg"
+                            | ".svn"
+                            | ".cache"
+                            | ".next"
+                            | ".turbo"
+                            | ".venv"
+                            | "__pycache__"
+                            | "DerivedData"
+                            | "build"
+                            | "dist"
+                            | "node_modules"
+                            | "target"
+                            | "venv"
+                    )
+                ) {
+                    paths.push_back(path.to_owned());
                 }
-                if path.to_lowercase().contains(&needle) {
-                    matches.push(entry);
-                }
-                if matches.len() > limit || scanned >= MAX_ENTRIES {
-                    matches.truncate(limit);
-                    return Ok(json!({"root":ws.root,"query":query,"entries":matches,"scanned":scanned,"limit":limit,"truncated":true}));
-                }
+                continue;
+            }
+            if entry["kind"] != "file" {
+                continue;
+            }
+            let lower = casefold(path);
+            if !lower.contains(&needle) {
+                continue;
+            }
+            let name = lower.rsplit('/').next().unwrap();
+            let rank = if needle.is_empty() || name == needle {
+                0
+            } else if name.starts_with(&needle) {
+                1
+            } else if lower.contains(&segment) {
+                2
+            } else if name.contains(&needle) {
+                3
+            } else {
+                4
+            };
+            hits.push(((rank, path.chars().count(), lower), entry));
+            if needle.is_empty() && hits.len() > limit {
+                break 'scan;
             }
         }
-        Ok(json!({"root":ws.root,"query":query,"entries":matches,"scanned":scanned,"limit":limit,"truncated":false}))
-    }).await
+    }
+    hits.sort_by(|a, b| a.0.cmp(&b.0));
+    truncated |= hits.len() > limit;
+    let entries: Vec<_> = hits.into_iter().take(limit).map(|(_, item)| item).collect();
+    Ok(
+        json!({"root":ws.root,"query":query,"entries":entries,"scanned":scanned,"limit":limit,"truncated":truncated}),
+    )
 }
 
 struct TextFile {

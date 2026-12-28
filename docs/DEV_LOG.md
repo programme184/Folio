@@ -17577,3 +17577,7 @@ Tested the actual isolated service and both Python and Rust lease implementation
 ### Native relative workspace changes
 
 Added revision-checked rename and deletion with exclusive destination handling and a bounded recursive preflight. Exercised real requests against an isolated Windows listener, including Unicode names, stale revisions, duplicate destinations and recursive directory removal. The Rust workspace passed 112 tests. Registration probe detected 24 of 268 method/path pairs. The production Python host remains active. No live project or desktop state was used.
+
+### Workspace search ordering
+
+Rank guarded filesystem results before limiting, return files only, ignore dependency directories, and bound scans by elapsed time. Verified exact nested matches, case folding and truncation against the Windows HTTP listener. Git-index acceleration is not implemented in the native search.

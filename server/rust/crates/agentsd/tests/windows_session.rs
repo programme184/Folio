@@ -259,6 +259,22 @@ fn windows_session_lifecycle() {
     assert!(cwd.join("drafts/nested/file").exists());
     delete("drafts", revision, true, 200);
     assert!(!cwd.join("drafts").exists());
+    fs::write(cwd.join("a-notes.md"), "partial").unwrap();
+    fs::write(cwd.join("项目/notes.md"), "exact").unwrap();
+    fs::create_dir(cwd.join("node_modules")).unwrap();
+    fs::write(cwd.join("node_modules/notes.md"), "ignored").unwrap();
+    let ranked = get("/search?q=%20NOTES.md%20&limit=1", 200);
+    assert_eq!(ranked["entries"][0]["path"], "项目/notes.md");
+    assert_eq!(ranked["truncated"], true);
+    let files = get("/search?q=notes.md", 200);
+    assert_eq!(files["entries"].as_array().unwrap().len(), 2);
+    assert!(
+        get("/search", 200)["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["kind"] == "file")
+    );
     drop(server);
     let restarted = Server::start(&state);
     let detail = restarted.request("GET", &path, Value::Null, 200);
