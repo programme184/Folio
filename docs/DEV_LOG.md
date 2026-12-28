@@ -17569,3 +17569,7 @@ Advertise the existing Windows cleanup operations when explicitly opting in to t
 ### Windows persistence and native contract checks
 
 Guard duplicate-history replacement against same-size writes with restored timestamps on Windows. Use a private Windows lock for update status, close SQLite readers before teardown, and communicate with the Rust mailbox driver in UTF-8. Windows bridge tests passed 177 cases across storage, sessions, and hardening. Six POSIX-only checks were skipped. No live update was started.
+
+### Native lease verification on Windows
+
+Tested the actual isolated service and both Python and Rust lease implementations on Windows. Verified mutual exclusion, retained lock-file identity, child handle isolation and reacquisition after shutdown. The combined bridge run passed 181 of 183 cases. Only POSIX mode and Linux strace checks were skipped.
