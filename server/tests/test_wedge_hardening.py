@@ -674,6 +674,9 @@ class ManagedServiceProofTests(unittest.TestCase):
             self.assertIsNone(agent_server.detect_managed_server_service_kind())
 
     def test_launchctl_timeout_reports_unknown(self):
+        uid = patch.object(agent_server.os, "getuid", return_value=501, create=True)
+        uid.start()
+        self.addCleanup(uid.stop)
         with patch.object(agent_server.sys, "platform", "darwin"), \
              patch.object(agent_server.Path, "is_file", return_value=True), \
              patch.object(
@@ -690,7 +693,7 @@ class ManagedServiceProofTests(unittest.TestCase):
             + agent_server.SERVER_SHUTDOWN_PHASE_COUNT
             * agent_server.SERVER_SHUTDOWN_PHASE_TIMEOUT_SECONDS,
         )
-        source = Path(agent_server.__file__).read_text()
+        source = Path(agent_server.__file__).read_text(encoding="utf-8")
         self.assertEqual(
             source.count("await bounded_shutdown_phase("),
             agent_server.SERVER_SHUTDOWN_PHASE_COUNT,
@@ -1259,7 +1262,8 @@ class PruneImportedHistoryTests(unittest.TestCase):
                         result = real_stat(target, *args, **kwargs)
                         self.assertEqual(result.st_size, initial.st_size)
                         self.assertEqual(result.st_mtime_ns, initial.st_mtime_ns)
-                        self.assertNotEqual(result.st_ctime_ns, initial.st_ctime_ns)
+                        if os.name != "nt":
+                            self.assertNotEqual(result.st_ctime_ns, initial.st_ctime_ns)
                 return result
 
             with patch.object(

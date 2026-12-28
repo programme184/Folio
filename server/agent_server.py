@@ -28811,6 +28811,9 @@ def prune_duplicate_imported_history_sync(
     if not path.exists():
         return summary
     source_stat = path.stat()
+    # Windows st_ctime is creation time. A same-length rewrite can restore
+    # mtime, so compare the bytes scanned with the file before publication.
+    source_digest = hashlib.sha256() if os.name == "nt" and not dry_run else None
     summary["bytes_before"] = source_stat.st_size
     token = f"{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}"
     bookkeeping_path = path.with_name(f".{path.name}.prune-{token}.sqlite3")
@@ -28828,6 +28831,8 @@ def prune_duplicate_imported_history_sync(
                 raw_line = source.readline()
                 if not raw_line:
                     break
+                if source_digest is not None:
+                    source_digest.update(raw_line)
                 if not raw_line.strip():
                     continue
                 try:
@@ -29028,6 +29033,13 @@ def prune_duplicate_imported_history_sync(
             raise
 
         current_stat = path.stat()
+        if source_digest is not None:
+            current_digest = hashlib.sha256()
+            with path.open("rb") as current:
+                for chunk in iter(lambda: current.read(1024 * 1024), b""):
+                    current_digest.update(chunk)
+            if current_digest.digest() != source_digest.digest():
+                raise RuntimeError("event log changed while duplicate history was pruned")
         if (
             current_stat.st_dev != source_stat.st_dev
             or current_stat.st_ino != source_stat.st_ino

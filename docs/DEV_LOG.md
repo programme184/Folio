@@ -17565,3 +17565,7 @@ The isolated API export now sets a Windows home and temp directory. Confirmed on
 ### Windows session bridge
 
 Advertise the existing Windows cleanup operations when explicitly opting in to the Rust session bridge. Verified the isolated Python host with and without the bridge (10 coalesced-save tests each) and the Windows Rust workspace (111 tests). No production switch or desktop acceptance. CI now identifies stalled Python tests and checks that Linux command descendants terminate within a bounded interval.
+
+### Windows persistence and native contract checks
+
+Guard duplicate-history replacement against same-size writes with restored timestamps on Windows. Use a private Windows lock for update status, close SQLite readers before teardown, and communicate with the Rust mailbox driver in UTF-8. Windows bridge tests passed 177 cases across storage, sessions, and hardening. Six POSIX-only checks were skipped. No live update was started.

@@ -56,7 +56,7 @@ class NativeCursor:
 class NativeConnection:
     def __init__(self, path):
         self.process = subprocess.Popen([DRIVER, str(path)], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
         self.row_factory = None
 
     def call(self, operation, arguments):

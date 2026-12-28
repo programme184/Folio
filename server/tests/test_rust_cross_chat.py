@@ -103,10 +103,11 @@ class NativeCrossChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.exchange_legs('expired-exchange'), [])
 
     async def test_native_schema_and_receipts_reopen_without_translation_in_legacy(self):
+        from contextlib import closing
         legacy = agent_server.CrossChatStore(self.root / 'legacy.sqlite3')
         await agent_server.CrossChatStore.initialize.__wrapped__(legacy)
         def schema(path):
-            with sqlite3.connect(path) as connection:
+            with closing(sqlite3.connect(path)) as connection:
                 return [(kind, name, ' '.join(sql.split())) for kind, name, sql in connection.execute(
                     "SELECT type,name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type,name")]
         self.assertEqual(schema(self.store.path), schema(legacy.path))
@@ -115,7 +116,7 @@ class NativeCrossChatTests(unittest.IsolatedAsyncioTestCase):
                                               reader_run_id='native-reader', request_id='durable-read',
                                               allowed_pair_ids=[PAIR], now='2099-01-01T00:00:00Z')
         import chat_mailbox
-        with sqlite3.connect(self.store.path) as connection:
+        with closing(sqlite3.connect(self.store.path)) as connection, connection:
             connection.row_factory = sqlite3.Row
             connection.execute('BEGIN IMMEDIATE')
             replay = chat_mailbox.read_sender(connection, target_session_id='recipient', source_session_id='sender',
