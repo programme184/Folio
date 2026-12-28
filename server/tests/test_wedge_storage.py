@@ -669,7 +669,12 @@ class StableServerIdentityTests(unittest.TestCase):
                  ) as legacy:
                 self.assertEqual(agent_server.server_identity(), first)
                 legacy.assert_not_called()
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            if os.name == "nt":
+                import windows_workspace
+                with path.open("rb") as identity:
+                    windows_workspace.require_private(identity.fileno())
+            else:
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_corrupt_persisted_identity_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -688,7 +693,17 @@ class StableServerIdentityTests(unittest.TestCase):
             target = root / "elsewhere"
             target.write_text("a" * 24 + "\n", encoding="ascii")
             path = root / "server-identity"
-            path.symlink_to(target)
+            try:
+                path.symlink_to(target)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 1314:
+                    raise
+                # Non-developer Windows installations can still create a
+                # directory junction and exercise real reparse-point rejection.
+                import subprocess
+                (root / "directory").mkdir()
+                subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "server-identity", "directory"],
+                               cwd=root, capture_output=True, check=True)
             with patch.object(agent_server, "SERVER_IDENTITY_FILE", path), \
                  patch.object(agent_server, "SERVER_IDENTITY_CACHE", {}):
                 with self.assertRaisesRegex(RuntimeError, "not a regular file"):
