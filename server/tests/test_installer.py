@@ -6775,6 +6775,12 @@ if [ -f "$fixture_mutate_config_path_file" ] && [ ! -e "$fixture_mutate_config_s
   : > "$fixture_mutate_config_sentinel"
 fi
 mkdir -p "$project/.venv/bin"
+cat > "$project/.venv/bin/pyright" <<'PYRIGHT'
+#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 2
+echo 'pyright 1.1.414'
+PYRIGHT
+chmod 755 "$project/.venv/bin/pyright"
 cat > "$project/.venv/bin/python" <<'PYTHON'
 #!/bin/sh
 if [ "${1:-}" = "-" ]; then
