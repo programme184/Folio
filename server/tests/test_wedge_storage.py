@@ -987,20 +987,17 @@ class ConfigureServerLoggingTests(unittest.TestCase):
         self.assertEqual(backups, 0)
 
     def test_main_routes_uvicorn_logging_through_root_handlers(self) -> None:
-        captured: dict[str, object] = {}
-
-        def fake_run(app: object, **kwargs: object) -> None:
-            captured.update(kwargs)
-
         with (
             patch.object(agent_server, "configure_server_logging") as configure,
-            patch.object(agent_server.uvicorn, "run", fake_run),
+            patch.object(agent_server.uvicorn, "Server") as server,
+            patch.object(agent_server, "SERVER_BIND_ADDRESS"),
+            patch.object(agent_server, "SERVER_PORT"),
             patch.object(agent_server.sys, "argv", ["agent_server.py"]),
         ):
             self.assertEqual(agent_server.main(), 0)
         configure.assert_called_once_with(agent_server.STATE_DIR)
-        self.assertIn("log_config", captured)
-        self.assertIsNone(captured["log_config"])
+        server.return_value.run.assert_called_once_with()
+        self.assertIsNone(server.call_args.args[0].log_config)
 
 
 class EventCacheInvalidationTests(unittest.IsolatedAsyncioTestCase):
