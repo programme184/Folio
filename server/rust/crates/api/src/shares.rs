@@ -387,7 +387,52 @@ fn project(s: &ServiceState, id: &str, limit: Option<u64>, interactive: bool) ->
     )
 }
 
-fn publish(s: &ServiceState, id: &str, base: &str, body: &Value) -> Result<Value> {
+struct ShareOptions<'a> {
+    base: String,
+    title: &'a str,
+    created: f64,
+    expires: Option<f64>,
+}
+
+impl<'a> ShareOptions<'a> {
+    fn parse(listener: impl std::fmt::Display, body: &'a Value) -> Result<Self> {
+        let base = match body.get("base_url") {
+            Some(value) => origin(value.as_str().ok_or_else(bad)?)?,
+            None => origin(&format!("http://{listener}"))?,
+        };
+        let title = match &body["title"] {
+            Value::Null => "Shared conversation",
+            value => value.as_str().ok_or_else(bad)?,
+        };
+        let created = now();
+        let expires = match &body["expires_at"] {
+            Value::Null => None,
+            value => Some(
+                value.as_f64()
+                    .filter(|t| *t > created && *t <= 253402300799.0)
+                    .ok_or_else(bad)?,
+            ),
+        };
+        Ok(Self { base, title, created, expires })
+    }
+
+    // Snapshot titles historically normalize whitespace. Invitations preserve it.
+    fn title(&self, trim: bool) -> Result<&str> {
+        let title = if trim { self.title.trim() } else { self.title };
+        if title.trim().is_empty() || title.chars().count() > 256 {
+            return Err(bad());
+        }
+        Ok(title)
+    }
+}
+
+fn access_token() -> Result<String> {
+    let mut secret = [0; 32];
+    getrandom::fill(&mut secret).map_err(failed)?;
+    Ok(B64.encode(secret))
+}
+
+fn publish(s: &ServiceState, id: &str, options: ShareOptions<'_>, body: &Value) -> Result<Value> {
     if !body.as_object().is_some_and(|m| {
         m.keys().all(|k| {
             matches!(
@@ -404,26 +449,10 @@ fn publish(s: &ServiceState, id: &str, base: &str, body: &Value) -> Result<Value
     {
         return Err(bad());
     }
-    let at = now();
-    let expires = if body["expires_at"].is_null() {
-        None
-    } else {
-        Some(
-            body["expires_at"]
-                .as_f64()
-                .filter(|t| *t > at && *t <= 253402300799.0)
-                .ok_or_else(bad)?,
-        )
-    };
-    let title = if body["title"].is_null() {
-        "Shared conversation"
-    } else {
-        body["title"]
-            .as_str()
-            .map(str::trim)
-            .filter(|t| !t.is_empty() && t.chars().count() <= 256)
-            .ok_or_else(bad)?
-    };
+    let title = options.title(true)?;
+    let base = &options.base;
+    let at = options.created;
+    let expires = options.expires;
     let reviewed = body.get("through_bytes").is_some() || body.get("digest").is_some();
     if reviewed && (!body["through_bytes"].is_u64() || !body["digest"].is_string()) {
         return Err(bad());
@@ -434,9 +463,7 @@ fn publish(s: &ServiceState, id: &str, base: &str, body: &Value) -> Result<Value
     }
     let messages = snap["messages"].as_array().ok_or_else(changed)?;
     let share = format!("share_{}", uuid::Uuid::new_v4().simple());
-    let mut secret = [0; 32];
-    getrandom::fill(&mut secret).map_err(failed)?;
-    let token = B64.encode(secret);
+    let token = access_token()?;
     let hash = Sha256::digest(token.as_bytes());
     let mut db = database(s, true, true)?;
     let tx = db.transaction().map_err(failed)?;
@@ -527,12 +554,7 @@ async fn capture(s: Arc<ServiceState>, id: String, body: Value, preview: bool) -
             }
             return transcript(&s, &id, None);
         }
-        let base = if let Some(v) = body.get("base_url") {
-            origin(v.as_str().ok_or_else(bad)?)?
-        } else {
-            origin(&format!("http://{}", s.listener))?
-        };
-        publish(&s, &id, &base, &body)
+        publish(&s, &id, ShareOptions::parse(&s.listener, &body)?, &body)
     })
     .await
 }

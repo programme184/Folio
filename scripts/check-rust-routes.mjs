@@ -10,6 +10,7 @@ import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { fileURLToPath } from 'node:url'
 import { exerciseSessions } from './exercise-rust-sessions.mjs'
+import { exerciseShares } from './exercise-rust-shares.mjs'
 
 const server = fileURLToPath(new URL('../server/', import.meta.url))
 const contract = JSON.parse(await readFile(join(server, 'rust/crates/contracts/baseline/routes.json'), 'utf8'))
@@ -20,14 +21,21 @@ for (const { methods, path, transport, feature } of contract.routes) {
 }
 const routes = [...catalog.values()]
 if (!process.argv[2] || !routes.length) throw Error('Expected a path to a built agentsd and a nonempty route baseline')
+const shares = process.argv.includes('--exercise-shares')
+if (shares && !process.env.FOLIO_TEST_CODEX) throw Error('Set FOLIO_TEST_CODEX to a Codex executable')
 const root = await mkdtemp(join(tmpdir(), 'folio-native-audit-'))
+const extra = []
+if (shares) {
+  await mkdir(join(root, '.codex'))
+  extra.push('--codex-bin', resolve(process.env.FOLIO_TEST_CODEX), '--codex-home', join(root, '.codex'))
+}
 const token = randomUUID()
-const proc = spawn(resolve(process.argv[2]), ['serve','--state-dir',root,'--bind','127.0.0.1','--port','0'], {
+const proc = spawn(resolve(process.argv[2]), ['serve','--state-dir',root,'--bind','127.0.0.1','--port','0',...extra], {
   windowsHide: true, stdio: ['ignore','pipe','inherit'],
   env: { ...process.env, AGENTSDOCK_AGENT_TOKEN: token, AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '0',
     USERPROFILE:root, HOME:root, CODEX_HOME:join(root,'.codex'),CODEX_SESSIONS_ROOT:join(root,'.codex','sessions'),
     CLAUDE_PROJECTS_ROOT:join(root,'.claude','projects'),GEMINI_CLI_HOME:root,CURSOR_CONFIG_DIR:join(root,'.cursor'),CURSOR_DATA_DIR:join(root,'.cursor'),
-    AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '0', AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '0' }
+    AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: shares ? '1' : '0', AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '0' }
 })
 const stopped = once(proc, 'exit')
 const lines = createInterface({ input: proc.stdout })
@@ -75,15 +83,17 @@ try {
     byFeature[feature] = (byFeature[feature] || 0) + 1
   }
   const exercise = process.argv.includes('--exercise')
-  if (exercise) {
+  if (exercise || shares) {
     const cwd = join(root, 'fixture-project')
     await mkdir(cwd)
-    await exerciseSessions(address, token, cwd)
+    if (exercise) await exerciseSessions(address, token, cwd)
+    if (shares) await exerciseShares(address, token, cwd, root)
   }
   console.log(JSON.stringify({
     contractVersion: contract.api_contract_version,
     baseline: routes.length, missingCount: missing.length,
-    health: health.status, ready, byFeature, missing, registered, statuses, methodMismatches, exercisedSessions: exercise
+    health: health.status, ready, byFeature, missing, registered, statuses, methodMismatches,
+    exercisedSessions: exercise, exercisedShares: shares
   }, null, 2))
   if (!ready || missing.length) process.exitCode = 1
 } finally {

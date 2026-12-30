@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 
-export async function exerciseSessions(address, token, cwd) {
+export function nativeClient(address, token) {
   const base = 'http://' + address + '/api/'
-  const call = (path, method = 'GET', body, status = 200, extra = {}) => new Promise((resolve, reject) => {
+  return (path, method = 'GET', body, status = 200, extra = {}) => new Promise((resolve, reject) => {
     const req = request(base + path, {
       method, signal: AbortSignal.timeout(5000),
       headers: { 'X-AgentsDock-Token': token, 'Content-Type': 'application/json', ...extra }
@@ -15,7 +15,7 @@ export async function exerciseSessions(address, token, cwd) {
       res.on('error', reject)
       res.on('end', () => {
         try {
-          assert.equal(res.statusCode, status, method + ' ' + path + ' ' + data.slice(0, 180))
+          assert.equal(res.statusCode, status, method + ' ' + path)
           resolve(JSON.parse(data))
         } catch (error) { reject(error) }
       })
@@ -23,6 +23,10 @@ export async function exerciseSessions(address, token, cwd) {
     req.on('error', reject)
     req.end(JSON.stringify(body))
   })
+}
+
+export async function exerciseSessions(address, token, cwd) {
+  const call = nativeClient(address, token)
   const goals = 'admin/codex/goals'
   await call(goals, 'GET', undefined, 403, { 'Sec-Fetch-Mode': 'cors' })
   await call(goals, 'GET', undefined, 401, { 'X-AgentsDock-Token': 'wrong' })

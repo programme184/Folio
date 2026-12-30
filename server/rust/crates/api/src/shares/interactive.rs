@@ -88,19 +88,34 @@ async fn create(s: Arc<ServiceState>, id: String, b: Value) -> Result<Value> {
             "Trusted interactive collaboration must be explicitly confirmed",
         ));
     }
-    worker(move||{
-        let base=match b.get("base_url"){Some(v)=>origin(v.as_str().ok_or_else(bad)?)?,None=>origin(&format!("http://{}",s.listener))?};
-        let title=if b["title"].is_null(){"Shared conversation"}else{b["title"].as_str().filter(|t|!t.trim().is_empty()&&t.chars().count()<=256).ok_or_else(bad)?};
-        let ts=now();
-        let expiry=if b["expires_at"].is_null(){None}else{Some(b["expires_at"].as_f64().filter(|v|*v>ts&&*v<=253402300799.).ok_or_else(bad)?)};
-        let mut bytes=[0;32];getrandom::fill(&mut bytes).map_err(failed)?;
-        let secret=B64.encode(bytes);
+    worker(move || {
+        let options = ShareOptions::parse(&s.listener, &b)?;
+        let title = options.title(false)?;
+        let base = &options.base;
+        let secret = access_token()?;
+        let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(failed)?;
-        let key=format!("interactive_{:032x}",u128::from_be_bytes(bytes[..16].try_into().unwrap()));
-        db(&s,true,true)?.execute("INSERT INTO interactive_shares(id,session_id,title,created_at,expires_at,invite_hash,public_origin) VALUES(?,?,?,?,?,?,?)",params![key,id,title,ts,expiry,Sha256::digest(secret.as_bytes()).to_vec(),base]).map_err(failed)?;
-        let path=format!("/interactive-chat/{key}");
-        Ok(json!({"id":key,"title":title,"created_at":ts,"expires_at":expiry,"revoked_at":null,"redeemed_at":null,"access_token":secret,"path":path,"url":format!("{base}{path}"),"warning":WARN}))
-    }).await
+        let key = format!("interactive_{:032x}", u128::from_be_bytes(bytes));
+        db(&s, true, true)?
+            .execute(
+                "INSERT INTO interactive_shares
+                 (id,session_id,title,created_at,expires_at,invite_hash,public_origin)
+                 VALUES(?,?,?,?,?,?,?)",
+                params![
+                    key, id, title, options.created, options.expires,
+                    Sha256::digest(secret.as_bytes()).to_vec(), base
+                ],
+            )
+            .map_err(failed)?;
+        let path = format!("/interactive-chat/{key}");
+        Ok(json!({
+            "id": key, "title": title, "created_at": options.created,
+            "expires_at": options.expires, "revoked_at": null, "redeemed_at": null,
+            "access_token": secret, "path": path, "url": format!("{base}{path}"),
+            "warning": WARN
+        }))
+    })
+    .await
 }
 pub(super) fn admin() -> Router<Arc<ServiceState>> {
     Router::new().route("/api/admin/interactive-chat-shares/{session_id}",get(|State(s):S,Path(id):P|async move{admin_result(worker(move||list(&s,&id)).await,false)})

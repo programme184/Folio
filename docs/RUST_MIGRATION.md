@@ -28,6 +28,21 @@ The standalone service needs a live implementation of the host runtime
 with a managed lease and verified ingress. Registering an inert host would
 give misleading probe results.
 
+## Share checks
+
+Set `FOLIO_TEST_CODEX` to the absolute path of the Codex executable and run
+`node scripts/check-rust-routes.mjs <path-to-agentsd> --exercise --exercise-shares`
+with the optional modules enabled. This uses a temporary Codex home and a
+synthetic event journal. It does not send prompts. Check the two exercised
+flags separately from the overall exit status, which also reflects missing
+routes and service readiness.
+
+The Windows probe checks preview consistency, hidden message filtering,
+input validation, read-only rendering, interactive redemption and revocation.
+A separate isolated Electron guest run checked that the open conversation
+clears after revocation. Guest submission, uploads and live provider
+parity still need independent validation.
+
 ## Windows staging
 
 `FOLIO_NATIVE_WINDOWS=1` selects the native local payload in the Windows
@@ -43,7 +58,8 @@ takeover have not been validated.
 - [x] Compile the default and optional Windows binaries and exercise sessions.
 - [x] Open a multi-page workspace PDF through isolated Electron and Rust.
 - [ ] Exercise live Team host operations with paired disposable clients.
-- [ ] Verify read-only and interactive share behavior and revocation.
+- [x] Verify read-only access, interactive redemption and revocation on loopback.
+- [ ] Exercise guest submissions, attachments and provider controls.
 - [ ] Compare each provider's live and restored timelines with its native client,
       including interruption, queue handling and exposed thinking.
 - [ ] Exercise history, credential and settings migration against disposable
