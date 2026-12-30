@@ -4,6 +4,11 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 
+[features]
+public-shares = ["agentsdock-api/public-shares"]
+interactive-shares = ["public-shares", "agentsdock-api/interactive-shares"]
+team-member = ["agentsdock-api/team-member"]
+
 [[bin]]
 name = "agentsd"
 path = "src/main.rs"

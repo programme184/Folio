@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { delimiter, isAbsolute, join } from 'node:path'
 import { createConnection } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { SettingsStore } from './settings'
@@ -36,9 +36,17 @@ export async function startWindowsServer(settings: SettingsStore): Promise<void>
   if (!token) throw new Error('Local server credentials unavailable')
   mkdirSync(dir, { recursive: true })
   const stateDir = join(dir, native ? 'rust-preview' : 'state')
-  const args = native
-    ? ['serve', '--state-dir', stateDir, '--codex-home', join(app.getPath('home'), '.codex'),
-        '--codex-bin', JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8')).codexBin]
+  const configuredBin: unknown = native
+    ? JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8')).codexBin
+    : undefined
+  const codexBin = native ? configuredBin ?? (process.env.PATH ?? '').split(delimiter)
+    .filter(folder => isAbsolute(folder))
+    .map(folder => join(folder, 'codex.exe')).find(path => existsSync(path)) : null
+  if (native && (typeof codexBin !== 'string' || !isAbsolute(codexBin) || !existsSync(codexBin))) {
+    throw new Error('Native server preview requires codex.exe on PATH or a configured absolute codexBin')
+  }
+  const args = native && typeof codexBin === 'string'
+    ? ['serve', '--state-dir', stateDir, '--codex-home', join(app.getPath('home'), '.codex'), '--codex-bin', codexBin]
     : ['-X', 'utf8', '-B', join(root, 'server', 'agent_server.py')]
   const child = spawn(executable, [...args, '--bind', '127.0.0.1', '--port', '7850'], {
     cwd: dir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],

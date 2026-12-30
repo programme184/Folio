@@ -20,7 +20,7 @@ impl Options {
         match args.next().as_deref() {
             Some("--help" | "-h") | None => {
                 println!(
-                    "agentsd serve --state-dir PATH [--bind IP] [--port PORT] [--codex-bin PATH --codex-home PATH]\nExperimental native transport; legacy client API migration is incomplete.\nRequires AGENTSDOCK_AGENT_TOKEN. No release or installation changes."
+                    "agentsd serve --state-dir PATH [--bind IP] [--port PORT] [--codex-bin PATH --codex-home PATH]\nNative preview. Requires AGENTSDOCK_AGENT_TOKEN.\nThe desktop preview requires a loopback listener and both Codex options."
                 );
                 return Ok(None);
             }

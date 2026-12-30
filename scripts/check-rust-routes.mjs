@@ -12,9 +12,6 @@ import { fileURLToPath } from 'node:url'
 import { exerciseSessions } from './exercise-rust-sessions.mjs'
 
 const server = fileURLToPath(new URL('../server/', import.meta.url))
-const python = await readFile(join(server, 'agent_server.py'), 'utf8')
-const literal = [...python.matchAll(/^@app\.(get|post|put|patch|delete|head|websocket)\(\s*["'](\/api\/[^"']+)["']/gm)]
-  .map(([, verb, path]) => ({ method: verb.toUpperCase(), path }))
 const contract = JSON.parse(await readFile(join(server, 'rust/crates/contracts/baseline/routes.json'), 'utf8'))
 const catalog = new Map()
 for (const { methods, path, transport, feature } of contract.routes) {
@@ -28,8 +25,6 @@ const token = randomUUID()
 const proc = spawn(resolve(process.argv[2]), ['serve','--state-dir',root,'--bind','127.0.0.1','--port','0'], {
   windowsHide: true, stdio: ['ignore','pipe','inherit'],
   env: { ...process.env, AGENTSDOCK_AGENT_TOKEN: token, AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '0',
-    USERPROFILE:root, HOME:root, CODEX_HOME:join(root,'.codex'),CODEX_SESSIONS_ROOT:join(root,'.codex','sessions'),
-    CLAUDE_PROJECTS_ROOT:join(root,'.claude','projects'),GEMINI_CLI_HOME:root,CURSOR_CONFIG_DIR:join(root,'.cursor'),CURSOR_DATA_DIR:join(root,'.cursor'),
     USERPROFILE:root, HOME:root, CODEX_HOME:join(root,'.codex'),CODEX_SESSIONS_ROOT:join(root,'.codex','sessions'),
     CLAUDE_PROJECTS_ROOT:join(root,'.claude','projects'),GEMINI_CLI_HOME:root,CURSOR_CONFIG_DIR:join(root,'.cursor'),CURSOR_DATA_DIR:join(root,'.cursor'),
     AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '0', AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '0' }
@@ -74,10 +69,6 @@ try {
     statuses[status] = (statuses[status] || 0) + 1
   }
   const absent = new Set(missing)
-  const literalMissing = literal.filter(({method,path}) => {
-    const key = method + ' ' + path
-    return !catalog.has(key) || absent.has(key)
-  }).length
   const byFeature = {}
   for (const key of missing) {
     const { feature } = catalog.get(key)
@@ -92,7 +83,6 @@ try {
   console.log(JSON.stringify({
     contractVersion: contract.api_contract_version,
     baseline: routes.length, missingCount: missing.length,
-    literalCount: literal.length, literalMissing,
     health: health.status, ready, byFeature, missing, registered, statuses, methodMismatches, exercisedSessions: exercise
   }, null, 2))
   if (!ready || missing.length) process.exitCode = 1

@@ -1,5 +1,11 @@
 # Rust server migration workspace
 
+Build just the standalone binary with
+`cargo build --locked -p agentsdock-server`. Add
+`--features interactive-shares,team-member` to include the optional sharing
+and Team member routes. These features do not create a managed Team host.
+The standalone build does not require the workspace Python extension.
+
 The native desktop preview includes the synchronized Codex Side chat routes
 for sessions with a parent thread. They require native control authorization.
 Side conversations use a separate SQLite database and read-only Codex forks.

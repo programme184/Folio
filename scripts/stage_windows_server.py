@@ -1,4 +1,4 @@
-"""Stage native Windows Python and a matching, LF-only SSH payload."""
+"""Stage the Windows service and a matching, LF-only SSH payload."""
 import hashlib
 import json
 import os
@@ -31,7 +31,8 @@ def stage(temp):
     target = temp/'payload'
     runtime = target/'runtime'
     runtime.mkdir(parents=True)
-    server = target/'server'
+    native = os.getenv('FOLIO_NATIVE_WINDOWS') == '1'
+    server = temp/'ssh-source' if native else target/'server'
     server.mkdir()
     package = runpy.run_path(str(source/'scripts/package_release.py'))
     package['validate_release_files'](source)
@@ -49,37 +50,47 @@ def stage(temp):
     with tarfile.open(target/'agents-server.tar.gz', 'w:gz') as archive:
         archive.add(server, arcname='agents-server-'+version, filter=mode)
 
-    archive = os.getenv('FOLIO_EMBED_ZIP')
-    if not archive:
-        archive = temp/'python.zip'
-        urllib.request.urlretrieve(PYTHON, archive)
-    if hashlib.sha256(Path(archive).read_bytes()).hexdigest() != SHA256:
-        raise ValueError('Python archive hash mismatch')
-    with zipfile.ZipFile(archive) as zip_file:
-        zip_file.extractall(runtime)
-    subprocess.run(['rustc', '--edition=2024', '-O', str(source/'rust/windows_codex.rs'),
-                    '-o', str(runtime/'folio-codex-path.exe')], check=True)
-    subprocess.run(['cargo', 'build', '--locked', '--release', '--bin', 'folio-side-chat',
-                    '--target-dir', str(temp/'cargo-target')], cwd=source/'rust', check=True)
-    shutil.copy2(temp/'cargo-target/release/folio-side-chat.exe', runtime)
-    (runtime/'python312._pth').write_text('python312.zip\n.\npackages\n../server\n')
-    packages = tomllib.loads((source/'uv.lock').read_text('utf8'))['package']
-    versions = {p['name']: p['version'] for p in packages}
-    names = 'fastapi uvicorn websockets cryptography croniter httpx python-dateutil python-multipart tzdata pydantic'.split()
-    subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
-                    '--python-version=3.12', '--platform=win_amd64', '--target', str(runtime/'packages'),
-                    'pywinpty==2.0.15', *[name+'=='+versions[name] for name in names]], check=True)
-    subprocess.run([str(runtime/'python.exe'), '-B', '-c', 'from winpty import PTY, Backend'], check=True)
+    if native:
+        # Keep the SSH installer archive above for existing remote hosts.
+        # Local development uses the same Rust binary as the route audit.
+        subprocess.run(['cargo', 'build', '--locked', '--release', '-p', 'agentsdock-server', '--bin', 'agentsd',
+                        '--features', 'interactive-shares,team-member',
+                        '--target-dir', str(temp/'cargo-target')], cwd=source/'rust', check=True)
+        shutil.copy2(temp/'cargo-target/release/agentsd.exe', target)
+        subprocess.run([str(target/'agentsd.exe'), '--help'], check=True)
+        (target/'rust-preview.json').write_text('{}', encoding='utf8')
+    else:
+        archive = os.getenv('FOLIO_EMBED_ZIP')
+        if not archive:
+            archive = temp/'python.zip'
+            urllib.request.urlretrieve(PYTHON, archive)
+        if hashlib.sha256(Path(archive).read_bytes()).hexdigest() != SHA256:
+            raise ValueError('Python archive hash mismatch')
+        with zipfile.ZipFile(archive) as zip_file:
+            zip_file.extractall(runtime)
+        subprocess.run(['rustc', '--edition=2024', '-O', str(source/'rust/windows_codex.rs'),
+                        '-o', str(runtime/'folio-codex-path.exe')], check=True)
+        subprocess.run(['cargo', 'build', '--locked', '--release', '--bin', 'folio-side-chat',
+                        '--target-dir', str(temp/'cargo-target')], cwd=source/'rust', check=True)
+        shutil.copy2(temp/'cargo-target/release/folio-side-chat.exe', runtime)
+        (runtime/'python312._pth').write_text('python312.zip\n.\npackages\n../server\n')
+        packages = tomllib.loads((source/'uv.lock').read_text('utf8'))['package']
+        versions = {p['name']: p['version'] for p in packages}
+        names = 'fastapi uvicorn websockets cryptography croniter httpx python-dateutil python-multipart tzdata pydantic'.split()
+        subprocess.run([sys.executable, '-m', 'pip', 'install', '--only-binary=:all:', '--no-compile',
+                        '--python-version=3.12', '--platform=win_amd64', '--target', str(runtime/'packages'),
+                        'pywinpty==2.0.15', *[name+'=='+versions[name] for name in names]], check=True)
+        subprocess.run([str(runtime/'python.exe'), '-B', '-c', 'from winpty import PTY, Backend'], check=True)
+        # Exercise imports from the exact release file list before packaging.
+        subprocess.run([str(runtime/'python.exe'), '-X', 'utf8', '-B', str(server/'agent_server.py'), '--help'],
+                       env={**os.environ, 'AGENTSDOCK_STATE_DIR': str(temp/'check-state'),
+                            'AGENTS_SERVER_CONFIG_DIR': str(temp/'check-config')}, check=True)
     tools = temp / 'language-tools'
     shutil.copytree(ROOT/'scripts/windows-language-tools', tools)
     subprocess.run([shutil.which('pnpm.cmd') or 'pnpm', 'install', '--ignore-workspace',
                     '--frozen-lockfile', '--ignore-scripts', '--node-linker=hoisted'], cwd=tools, check=True)
     shutil.copytree(tools/'node_modules', runtime/'language-tools/node_modules',
                     ignore=shutil.ignore_patterns('.pnpm*', '.bin', '.modules.yaml', '.package-map.json'))
-    # Exercise imports from the exact release file list before packaging.
-    subprocess.run([str(runtime/'python.exe'), '-X', 'utf8', '-B', str(server/'agent_server.py'), '--help'],
-                   env={**os.environ, 'AGENTSDOCK_STATE_DIR': str(temp/'check-state'),
-                        'AGENTS_SERVER_CONFIG_DIR': str(temp/'check-config')}, check=True)
     if DEST.exists():
         if DEST.is_symlink() or DEST.resolve() != DEST:
             raise ValueError('Unexpected staging path')
