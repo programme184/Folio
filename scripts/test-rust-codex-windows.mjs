@@ -137,6 +137,11 @@ const endpoint = createServer(async (req, res) => {
   if(process.env.QA_REVIEW_ONLY&&held===4){
     item.content[0].text=JSON.stringify({findings:[],overall_correctness:'patch is correct',overall_explanation:'QA_REVIEW_OK',overall_confidence_score:0.99})
   }
+  if(process.env.QA_MAIL_REPLY && payload.includes('A paired chat requested an answer') && !mcpStep){
+    mcpStep=1
+    const reply={helper:'chats',arguments:['reply'],stdin:'RESPONSE_FIXTURE'}
+    scopedTools=[sendArgs,{helper:'chats',arguments:['request']},reply,reply]
+  }
   if(mcpStep===1||mcpStep===-1){
     const data=JSON.parse(payload)
     const tools=data.tools.concat(data.input.flatMap(i=>i.tools||[]))
@@ -210,6 +215,7 @@ async function startServer() {
     '--codex-home', home, '--codex-bin', resolve(cli)], {
     cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, AGENTSDOCK_AGENT_TOKEN: token, AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1',
+      AGENTSDOCK_NATIVE_INBOX_REPLIES:process.env.QA_MAIL_REPLY?'1':'0',
       AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW:'1',AGENTSDOCK_HISTORY_IMPORT_LIMIT:process.env.QA_HISTORY_ONLY?'3':'400',
       USERPROFILE:root,HOME:root,CLAUDE_PROJECTS_ROOT:join(home,'projects'),
       // Discovery uses synthetic transcripts. On restart inspect the CLI's actual isolated rollouts.
@@ -548,6 +554,46 @@ try {
   const until = async predicate => {
     for(let i=0;i<180;i++){if(await predicate())return;await sleep(200)}
     throw Error('Timed out waiting for '+predicate+' requests='+held)
+  }
+  if(process.env.QA_MAIL_REPLY){
+    held=2
+    const other=await call('sessions','POST',{backend:'codex',cwd,model:'gpt-5.5',codex_provider:'custom',
+      codex_approval_policy:'never',codex_sandbox_mode:'workspace-write',provider_jobs_access:'blocked'})
+    const to='sessions/'+other.session.id
+    await call(to+'/turns','POST',{prompt:'seed context',client_request_id:'seed_request'})
+    await until(async()=> (await call(to)).events.some(e=>e.type==='turn_finished'))
+    await stopServer()
+    const file=join(root,'state','sessions.json')
+    const rows=JSON.parse(await readFile(file,'utf8'))
+    const grant=(peer,a,b)=>[{target_session_id:peer,pair_id:'pair_'+'a'.repeat(32),
+      route_id:'route_'+a.repeat(32),paired_route_id:'route_'+b.repeat(32),alias:'peer',
+      revision:'rev_'+'b'.repeat(32),actions:['instruction','request_reply']}]
+    rows[session.session.id].provider_cross_chat_routes=grant(other.session.id,'1','2')
+    rows[other.session.id].provider_cross_chat_routes=grant(session.session.id,'2','1')
+    await writeFile(file,JSON.stringify(rows))
+    address=await startServer()
+    const ask={helper:'chats',arguments:['send','--route','route_'+'1'.repeat(32),
+      '--idempotency-key','reply_request','--request-reply','--message-stdin'],stdin:'QUESTION_FIXTURE'}
+    scopedTools=[sendArgs,ask]
+    mcpStep=1
+    await call(path+'/turns','POST',{prompt:'send question',client_request_id:'ask_request'})
+    await until(async()=> (await call(to)).events.filter(e=>e.type==='turn_finished').length===2)
+    await until(async()=> (await call(path)).events.some(e=>e.type==='turn_finished'))
+    const incoming=(await call(path+'/inbox')).messages
+    assert.equal(incoming.length,1)
+    assert.equal(incoming[0].body,'RESPONSE_FIXTURE')
+    const received=(await call(to+'/inbox')).messages
+    assert.equal(received.length,2)
+    const question=received.find(m=>m.body==='QUESTION_FIXTURE')
+    assert.ok(question.read_at)
+    assert.equal(incoming[0].reply_to_message_id,question.message_id)
+    assert.match(scopedOutputs[2],/Missing or stale turn authority/)
+    assert.match(scopedOutputs.at(-1),/accepted.*true/)
+    assert.ok(!received.find(m=>m.body===sendArgs.stdin).read_at)
+    await sleep(800)
+    assert.equal((await call(path)).events.filter(e=>e.type==='turn_started').length,1)
+    console.log('PASS scoped automatic reply, receipt, ordinary mail left unread and no reply loop')
+    return
   }
   assert.equal((await call('health')).capabilities.windows_terminal.available,process.platform==='win32')
   const term=path+'/terminal'

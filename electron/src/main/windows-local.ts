@@ -36,10 +36,10 @@ export async function startWindowsServer(settings: SettingsStore): Promise<void>
   if (!token) throw new Error('Local server credentials unavailable')
   mkdirSync(dir, { recursive: true })
   const stateDir = join(dir, native ? 'rust-preview' : 'state')
-  const configuredBin: unknown = native
-    ? JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8')).codexBin
+  const preview = native
+    ? JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8'))
     : undefined
-  const codexBin = native ? configuredBin ?? (process.env.PATH ?? '').split(delimiter)
+  const codexBin = native ? preview?.codexBin ?? (process.env.PATH ?? '').split(delimiter)
     .filter(folder => isAbsolute(folder))
     .map(folder => join(folder, 'codex.exe')).find(path => existsSync(path)) : null
   if (native && (typeof codexBin !== 'string' || !isAbsolute(codexBin) || !existsSync(codexBin))) {
@@ -52,6 +52,7 @@ export async function startWindowsServer(settings: SettingsStore): Promise<void>
     cwd: dir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
     env: { ...process.env, AGENTSDOCK_STATE_DIR: stateDir, AGENTS_SERVER_CONFIG_DIR: join(dir, 'config'),
       ...(native ? { AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1', AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '1',
+        AGENTSDOCK_NATIVE_INBOX_REPLIES: preview?.autoReply === true ? '1' : '0',
         AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '1' } : {}),
       AGENTSDOCK_AGENT_TOKEN: token, FOLIO_MANAGED_SERVER: '1' }
   })

@@ -15,6 +15,10 @@ pub struct ReadRequest<'a> {
 }
 impl Mailbox<'_> {
     pub fn read_sender(&self, request: ReadRequest<'_>) -> Result<Value> {
+        self.read_scoped(request, None)
+    }
+
+    pub fn read_scoped(&self, request: ReadRequest<'_>, message: Option<&str>) -> Result<Value> {
         let ReadRequest {
             target,
             source,
@@ -31,7 +35,11 @@ impl Mailbox<'_> {
         }
         model::cursor(after)?;
         model::limit(limit)?;
-        let (clause, args) = sql::scope(target, Some(source), pairs)?;
+        let (mut clause, mut args) = sql::scope(target, Some(source), pairs)?;
+        if let Some(id) = message {
+            clause.push_str(" AND m.message_id=?");
+            args.push(SqlValue::Text(id.into()));
+        }
         let batches = sql::query(
             self.connection,
             "SELECT * FROM chat_mailbox_reads WHERE target_session_id=? AND request_id=? LIMIT 2",

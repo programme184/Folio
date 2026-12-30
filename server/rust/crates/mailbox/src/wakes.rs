@@ -8,7 +8,19 @@ use rusqlite::{params, params_from_iter, types::Value as SqlValue};
 use serde_json::Value;
 impl Mailbox<'_> {
     pub fn claim_wake(&self, target: &str, pairs: &[String], now: &str) -> Result<Option<Value>> {
+        self.reserve(target, pairs, now, false)
+    }
+
+    pub fn claim_reply(&self, target: &str, pairs: &[String], now: &str) -> Result<Option<Value>> {
+        if !self.connection.table_exists(None, "native_exchange_mail")? {
+            return Ok(None);
+        }
+        self.reserve(target, pairs, now, true)
+    }
+
+    fn reserve(&self, target: &str, pairs: &[String], now: &str, reply: bool) -> Result<Option<Value>> {
         self.transaction()?;
+
         let (clause, mut args) = sql::scope(target, None, pairs)?;
         let prior = sql::one(
             self.connection,
@@ -24,17 +36,34 @@ impl Mailbox<'_> {
             None => 0,
         };
         args.push(SqlValue::Integer(cutoff));
-        let through: i64 = self.connection.query_row(&format!("SELECT COALESCE(MAX(m.mailbox_seq),0) FROM {JOIN} WHERE {clause} AND m.read_at IS NULL AND m.mailbox_seq>?"),params_from_iter(args),|r|r.get(0))?;
+        // Admit one explicit request at a time. Ordinary mail and returned
+        // answers must never trigger a paid model turn.
+        let mut payload = None;
+        let through = if reply {
+            args.push(SqlValue::Text(now.into()));
+            payload = sql::one(self.connection, &format!(
+                "SELECT m.mailbox_seq,m.message_id,m.source_session_id,m.pair_id,l.exchange_id,l.id AS leg_id
+                 FROM {JOIN} JOIN native_exchange_mail n ON n.message_id=m.message_id
+                 JOIN cross_chat_exchange_legs l ON l.id=n.leg_id
+                 JOIN cross_chat_exchanges x ON x.id=l.exchange_id AND x.active_leg_id=l.id
+                 WHERE {clause} AND m.read_at IS NULL AND m.mailbox_seq>? AND x.expires_at>?
+                 AND x.status='active' AND l.expects_reply=1 AND l.status='registered'
+                 AND l.response_state='open' AND l.target_session_id=m.target_session_id
+                 AND l.source_session_id=m.source_session_id AND x.authorization_pair_id=m.pair_id
+                 ORDER BY m.mailbox_seq LIMIT 1"), params_from_iter(args))?;
+            let Some(entry) = &payload else { return Ok(None) };
+            model::nonnegative_integer(entry, "mailbox_seq")?
+        } else {
+            self.connection.query_row(&format!("SELECT COALESCE(MAX(m.mailbox_seq),0) FROM {JOIN} WHERE {clause} AND m.read_at IS NULL AND m.mailbox_seq>?"),params_from_iter(args),|r|r.get(0))?
+        };
         if through == 0 {
             return Ok(None);
         }
         let id = crate::identifiers::random_id("mailwake_")?;
         self.connection.execute("INSERT INTO chat_mailbox_wakes (target_session_id,claim_id,through_seq,state,updated_at) VALUES(?,?,?,'reserved',?) ON CONFLICT(target_session_id) DO UPDATE SET claim_id=excluded.claim_id, through_seq=excluded.through_seq,state='reserved',run_id=NULL,updated_at=excluded.updated_at",params![target,id,through,now])?;
-        sql::one(
-            self.connection,
-            "SELECT * FROM chat_mailbox_wakes WHERE target_session_id=?",
-            [target],
-        )
+        let mut claim = sql::one(self.connection, "SELECT * FROM chat_mailbox_wakes WHERE target_session_id=?", [target])?;
+        if let (Some(entry), Some(data)) = (&mut claim, payload) { entry["reply"] = data; }
+        Ok(claim)
     }
     pub fn admit_wake(
         &self,

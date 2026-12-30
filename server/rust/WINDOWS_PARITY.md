@@ -31,6 +31,16 @@ acknowledging the SQLite outbox. The desktop inbox remains passive.
 The optional `AGENTSDOCK_NATIVE_IDLE_INBOX=1` setting schedules an idle
 read-only Codex check on supported bound chats. Its Folio tool access is
 limited to inbox listing and reading. Leave this off for normal installs.
+For paired local Codex sessions, the optional Windows preview setting
+`autoReply: true` in `rust-preview.json` sets `AGENTSDOCK_NATIVE_INBOX_REPLIES=1`.
+This takes precedence over idle checks and can incur model usage. Only
+explicit reply exchanges qualify. Each admitted turn uses a read-only
+sandbox and receives scoped MCP access to the selected request and reply.
+The target needs an existing Codex thread and a valid reciprocal route.
+An answer is not guaranteed if the provider fails or ignores the tools.
+Set `QA_MAIL_REPLY=1` for the isolated Windows Codex test script to
+exercise the round trip with a local Responses fixture.
+
 The Windows fixture includes new checks for grant revocation, UTF-16
 offsets, bilateral receipts and restart replay. They passed on both the
 Codex CLI and Electron main-process client paths against a loopback model.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows native Codex chats can opt into automatic answers for explicit reply requests on paired routes. Ordinary messages stay passive. A read-only background turn reads the requested message and can send one linked answer to the requester. Verified message delivery, read receipts, denied unrelated sends, retry deduplication and no reply loop using two isolated Codex CLI sessions with a loopback model fixture. Live model behavior remains unverified.
+
 - Unified native share options while preserving existing title formatting for snapshots and invitations. Verified read-only viewing, joining an interactive share and clearing an open guest page after revocation in isolated Windows Electron and Rust processes with synthetic history. Live submissions and uploads were not exercised.
 
 - Desktop PDF previews now share versioned range reads across the workspace and local shelf. The reader prioritizes visible pages, reuses recent documents and first-page images, and loads the outline on demand. Annotation changes update affected pages. Path migration backs up existing marks and save failures are surfaced.

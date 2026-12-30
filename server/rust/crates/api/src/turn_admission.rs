@@ -262,7 +262,7 @@ pub(crate) async fn launch(
         .map_err(|_| error(404, "Attachment not found in session"))?;
     if !selected.is_empty() {
         let hints=selected.iter().enumerate().map(|(i,r)|json!({"mention_index":i+1,"route_id":r["route_id"],"actions":r["actions"]})).collect::<Vec<_>>();
-        provider_prompt.push_str(&format!("\n\nLocal @Chat routes in reference order: {}. Use helper chats only when requested. A mention does not send a message.",json!(hints)));
+        provider_prompt.push_str(&format!("\n\nLocal @Chat routes in reference order: {}. Use helper chats only when requested. A mention does not send a message. If the user requests an answer from a paired chat, use chats [ask, --route, route_id, --idempotency-key, stable_key, --message-stdin] with the question in stdin. Ordinary send does not request a reply.",json!(hints)));
     }
     let mut thread = json!({"cwd":cwd,"approvalPolicy":"never","sandbox":"read-only"});
     let _ = super::subagents::apply_idle(&state, row).await;
@@ -301,7 +301,11 @@ pub(crate) async fn launch(
     let issued = if inbox_check {
         let mut routes = super::inbox::mcp::prepare(id, row, &run, &mut overrides);
         routes.retain(|r| r["route_id"].is_string());
-        routes.push(json!({"_inbox_only":true}));
+        let binding = &request["reply_binding"];
+        if binding.is_object() {
+            routes.retain(|r| r["pair_id"] == binding["pair_id"] && r["target_session_id"] == binding["source_session_id"]);
+        }
+        routes.push(json!({"_inbox_only":true,"_reply":binding}));
         routes
     } else if request["purpose"].is_null() && request["job_id"].is_null() {
         let mut grants = super::inbox::mcp::prepare(id, row, &run, &mut overrides);

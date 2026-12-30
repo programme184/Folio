@@ -124,12 +124,19 @@ pub(crate) async fn submit(
     let _b = gates.lifecycle(ids[1]).await?;
     let rows = s.sessions.snapshot().await?.records;
     let r = grant(&owner, &s, &rows, &peer, action)?;
+    if !v["route_id"].is_null() && v["route_id"] != r["route_id"] {
+        return Err(denied());
+    }
     let mut args = json!({"envelope_id":format!("handoff_{suffix}"),"source_session_id":owner.id,"source_run_id":owner.run,"target_session_id":peer,"body":body,"idempotency_key":key,
  "source_user_instruction":"","source_user_delegation_action":"","authorization_kind":"configured_route","authorization_route_id":r["route_id"],"authorization_pair_id":r["pair_id"],"initial_status":"stored"});
+    if owner.is_auto_reply() {
+        args["reply_to_message_id"] = v["reply_to_message_id"].clone();
+    }
     if exchange.is_some() || action == "request_reply" {
         let mut a = args.clone();
         a["exchange_id"] = json!(id);
         if exchange.is_some() {
+            a["automatic"] = json!(owner.is_auto_reply());
             a["inbound_leg_id"] = v["inbound_leg_id"].clone();
             a["request_response"] = json!(action == "request_reply");
         } else {
@@ -138,7 +145,7 @@ pub(crate) async fn submit(
             a["requester_session_id"] = json!(owner.id);
             a["responder_session_id"] = json!(peer);
             a["initial_action"] = json!(action);
-            a["max_legs"] = json!(8);
+            a["max_legs"] = json!(6);
             a["reciprocal_route_effect_id"] = json!("");
             a["expires_at"] = json!(
                 (chrono::Utc::now() + chrono::Duration::hours(24))

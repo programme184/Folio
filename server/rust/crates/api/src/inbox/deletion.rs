@@ -212,6 +212,7 @@ pub(super) async fn store(s: &Arc<ServiceState>, rows: &Records, args: Value) ->
         .ok_or_else(missing)?
         .to_owned();
     let state = s.clone();
+    let ask = args["exchange"]["initial_action"] == "request_reply";
     let t = target.clone();
     let (row, created) = tokio::task::spawn_blocking(move || {
         state.ownership.validate().map_err(unavailable)?;
@@ -240,11 +241,12 @@ pub(super) async fn store(s: &Arc<ServiceState>, rows: &Records, args: Value) ->
     .await
     .map_err(unavailable)??;
     register(s, rows, &source, &target, &row).await?;
-    if super::wake::enabled(s) && row["excluded_reason"].is_null() && row["read_at"].is_null() {
+    let wake = super::wake::enabled(s) && (ask || !super::wake::replies(s));
+    if wake && row["excluded_reason"].is_null() && row["read_at"].is_null() {
         turn_queue::wake(s.clone(), target.clone());
     }
     Ok(
-        json!({"ok":true,"accepted":true,"route_id":row["authorization_route_id"],"action":"instruction","mode":"async_route_v1",
+        json!({"ok":true,"accepted":true,"route_id":row["authorization_route_id"],"action":if ask {"request_reply"} else {"instruction"},"mode":"async_route_v1",
         "message_id":row["id"],"created":created,"duplicate":!created,"execution_started":false,
         "state":if row["excluded_reason"].is_string(){row["excluded_reason"].as_str().unwrap_or("cancelled")}else if row["read_at"].is_string(){"read"}else{"unread"},
         "status":"stored","delivery_mode":"mailbox"}),
