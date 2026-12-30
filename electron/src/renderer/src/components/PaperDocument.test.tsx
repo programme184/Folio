@@ -139,13 +139,27 @@ describe('paper scroll layout', () => {
     const first = view.container.querySelector<HTMLCanvasElement>('[data-paper-page="1"] canvas')
     const second = view.container.querySelector<HTMLCanvasElement>('[data-paper-page="2"] canvas')
     expect(pdf.renders.map(item => item.canvas)).toEqual([first])
-    expect(second).not.toBeNull()
-    expect(view.container.querySelector('[data-paper-page="2"] .textLayer')?.childElementCount).toBe(0)
+    expect(second).toBeNull()
+    expect(pdf.getPage.mock.calls.map(([page]) => page)).toEqual([1])
+    expect(view.container.querySelector('[data-paper-page="2"] .textLayer')).toBeNull()
 
     const article = view.container.querySelector('[data-paper-page="1"]')
     FakeIntersectionObserver.instances.at(-1)?.emit(article!, false)
-    expect(view.container.querySelector('[data-paper-page="1"] .textLayer')?.childElementCount).toBe(0)
+    expect(view.container.querySelector('[data-paper-page="1"] .textLayer')).toBeNull()
     expect(first?.width).toBe(0)
+  })
+
+  it('opens page 101 without fetching or indexing intervening pages', async () => {
+    pdf.getDocument.mockReturnValueOnce({
+      destroy: async () => {},
+      promise: Promise.resolve({ numPages: 101, getPage: pdf.getPage })
+    })
+    const view = render(<PaperDocument data={new Uint8Array([1])} canAsk={false} />)
+    await waitFor(() => expect(pdf.renders).toHaveLength(1))
+    const last = view.container.querySelector('article[data-paper-page="101"]')!
+    FakeIntersectionObserver.instances.at(-1)?.emit(last, true)
+    await waitFor(() => expect(pdf.renders).toHaveLength(2))
+    expect(pdf.getPage.mock.calls.map(([page]) => page)).toEqual([1, 101])
   })
 
   it('ignores a scrollbar-sized width flicker without opening the PDF again', async () => {
@@ -185,7 +199,7 @@ describe('paper scroll layout', () => {
     await waitFor(() => expect(pdf.renders.length).toBeGreaterThan(0))
     expect(pdf.renders[0]?.background).toBe('#ffffff')
     expect(pdf.getDocument).toHaveBeenCalledWith(expect.objectContaining({
-      useWasm: false,
+      useWasm: true,
       wasmUrl: new URL('./pdf-decoders/', document.baseURI).href
     }))
   })

@@ -1,3 +1,5 @@
+import { PREVIEW_BYTE_LIMIT, decodeRange, parseArtifactContentRange, readLimitedPreview } from './document-range'
+import type { RemoteDocumentSource } from '../shared/document-range'
 import { getLocale } from '../shared/i18n'
 import { blockedGoalReport } from '../shared/blocked-goal'
 import { SUBMISSION_REJECTED_PREFIX } from '../shared/server-errors'
@@ -6023,12 +6025,40 @@ export class AppService {
     return this.finishPreviewBytes(scope, response)
   }
 
-  async workspacePreviewBytes(sessionId: string, path: string): Promise<Uint8Array> {
-    const scope = this.captureScope()
+  async readDocumentRange(source: RemoteDocumentSource, start: number, end: number, signal: AbortSignal) {
+    const { scope: expected, sessionId, kind, path } = source
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
+        end - start > PREVIEW_BYTE_LIMIT || typeof path !== 'string' || !path ||
+        (kind !== 'artifact' && kind !== 'workspace')) throw new Error('invalid_document_request')
+    const scope = this.requireWorkspaceScope(expected)
+    if (kind === 'artifact') requireSessionFile(sessionId, { id: path, filename: path })
     await this.ensureValidatedScope(scope)
     this.assertCurrentScope(scope)
-    const response = await this.workspacePreviewRequest(scope, sessionId, path)
-    return this.finishPreviewBytes(scope, response)
+    signal.throwIfAborted()
+    const request = new Request('https://folio.invalid/document', {
+      headers: { Range: 'bytes=' + start + '-' + (end - 1) }, signal
+    })
+    const response = kind === 'artifact'
+      ? await scope.client.fileRequest(sessionId, path, request, signal)
+      : await this.workspacePreviewRequest(scope, sessionId, path, request, signal)
+    const result = await decodeRange(response, start, end)
+    // Without a strong validator, different ranges could belong to different
+    // revisions. Use one bounded response for these older servers.
+    if (start === 0 && result.bytes.length < result.size && (!result.etag || result.etag.startsWith('W/'))) {
+      this.assertCurrentScope(scope)
+      signal.throwIfAborted()
+      const whole = kind === 'artifact'
+        ? await scope.client.fileRequest(sessionId, path, undefined, signal)
+        : await this.workspacePreviewRequest(scope, sessionId, path, undefined, signal)
+      const bytes = await readLimitedPreview(whole)
+      this.assertCurrentScope(scope)
+      signal.throwIfAborted()
+      if (whole.status !== 200) throw new Error('invalid_document_range')
+      return { bytes, size: bytes.length, etag: null }
+    }
+    this.assertCurrentScope(scope)
+    signal.throwIfAborted()
+    return result
   }
 
   private workspacePreviewRequest(
@@ -9107,47 +9137,7 @@ function unsupportedCodexGoalsConfiguration(): CodexGoalsConfiguration {
 
 // Match AgentsServer's default MAX_WORKSPACE_PREVIEW_BYTES. A 40 MiB cap
 // rejected ordinary figure-heavy papers before pdf.js received the bytes.
-const PREVIEW_BYTE_LIMIT = 100 * 1024 * 1024
 
-async function readLimitedPreview(response: Response, limit = PREVIEW_BYTE_LIMIT): Promise<Uint8Array> {
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new Error(`preview_unavailable:${response.status}`)
-  }
-  const declared = Number(response.headers.get('content-length'))
-  if (Number.isFinite(declared) && declared > limit) {
-    await response.body?.cancel().catch(() => undefined)
-    throw new Error('preview_too_large')
-  }
-  if (!response.body) {
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.byteLength > limit) throw new Error('preview_too_large')
-    return bytes
-  }
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      if (!value) continue
-      total += value.byteLength
-      if (total > limit) throw new Error('preview_too_large')
-      chunks.push(value)
-    }
-  } catch (error) {
-    await reader.cancel().catch(() => undefined)
-    throw error
-  }
-  const bytes = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return bytes
-}
 
 function requireSessionFile(sessionId: string, file: AgentFile): void {
   if (!isValidMediaIdentifier(sessionId) || !file || !isValidMediaIdentifier(file.id)) {
@@ -9220,18 +9210,7 @@ function parseArtifactContentLength(value: string | null): number | null {
   return Number.isSafeInteger(length) && length >= 0 ? length : null
 }
 
-function parseArtifactContentRange(value: string | null): { start: number; end: number; total: number } | null {
-  const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(value?.trim() ?? '')
-  if (!match) return null
-  const start = Number(match[1])
-  const end = Number(match[2])
-  const total = Number(match[3])
-  if (
-    !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || !Number.isSafeInteger(total)
-    || start < 0 || end < start || total < 1 || end >= total
-  ) return null
-  return { start, end, total }
-}
+
 
 async function artifactDownloadHTTPError(response: Response): Promise<Error> {
   const detail = (await response.text().catch(() => '')).trim().slice(0, 500)

@@ -390,15 +390,13 @@ const api: AgentsDockAPI = {
     reveal: (sessionId, file) => ipcRenderer.invoke('files:reveal', sessionId, file),
     beginDrag: (sessionId, file) => ipcRenderer.invoke('files:begin-drag', sessionId, file),
     mediaURL: (profileId, profileGeneration, sessionId, fileId) => buildMediaURL(profileId, profileGeneration, sessionId, fileId),
-    previewBytes: (sessionId, fileId) => ipcRenderer.invoke('files:preview-bytes', sessionId, fileId)
   },
   papers: {
     root: () => ipcRenderer.invoke('papers:root'),
     chooseRoot: () => ipcRenderer.invoke('papers:choose-root'),
     list: () => ipcRenderer.invoke('papers:list'),
-    read: path => ipcRenderer.invoke('papers:read', path),
     translate: text => ipcRenderer.invoke('papers:translate', text),
-    loadMarks: key => ipcRenderer.invoke('papers:marks:load', key),
+    loadMarks: (key, workspace) => ipcRenderer.invoke('papers:marks:load', key, workspace),
     saveMarks: (key, marks) => ipcRenderer.invoke('papers:marks:save', key, marks),
     listNotes: path => ipcRenderer.invoke('papers:notes:list', path),
     readNote: (path, name) => ipcRenderer.invoke('papers:notes:read', path, name),
@@ -419,7 +417,10 @@ const api: AgentsDockAPI = {
     overwriteAbsolute: (sessionId, path, content) => ipcRenderer.invoke('workspace:overwrite-absolute', sessionId, path, content),
     previewAvailable: (scope, sessionId, path) => ipcRenderer.invoke('workspace:preview-available', scope, sessionId, path),
     mediaURL: (profileId, profileGeneration, sessionId, path) => buildWorkspaceMediaURL(profileId, profileGeneration, sessionId, path),
-    previewBytes: (sessionId, path) => ipcRenderer.invoke('workspace:preview-bytes', sessionId, path),
+    documents: {
+      read: (source, id, start, end) => ipcRenderer.invoke('documents:read', source, id, start, end),
+      cancel: id => ipcRenderer.invoke('documents:cancel', id)
+    },
     download: (sessionId, path) => ipcRenderer.invoke('workspace:download', sessionId, path),
     create: (sessionId, path, kind) => ipcRenderer.invoke('workspace:create', sessionId, path, kind),
     createAbsolute: (sessionId, path, kind, remoteWorkspace) => ipcRenderer.invoke('workspace:create-absolute', sessionId, path, kind, remoteWorkspace),

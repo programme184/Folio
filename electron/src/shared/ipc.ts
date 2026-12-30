@@ -578,15 +578,13 @@ export interface AgentsDockAPI {
     beginDrag(sessionId: string, file: AgentFile): Promise<boolean>
     mediaURL(profileId: string, profileGeneration: number, sessionId: string, fileId: string): string
     subscribeMediaURL?(profileId: string, profileGeneration: number, sessionId: string, file: AgentFile, listener: () => void): () => void
-    previewBytes(sessionId: string, fileId: string): Promise<Uint8Array>
   }
   papers?: {
     root(): Promise<{ root: string }>
     chooseRoot(): Promise<{ root: string; changed: boolean }>
     list(): Promise<{ root: string; files: Array<{ path: string; name: string; bytes: number }>; error?: string }>
-    read(path: string): Promise<{ path: string; name: string; data: Uint8Array }>
     translate(text: string): Promise<string>
-    loadMarks(key: string): Promise<PaperMark[]>
+    loadMarks(key: string, workspace?: [string, string, string]): Promise<PaperMark[]>
     saveMarks(key: string, marks: PaperMark[]): Promise<PaperMark[]>
     listNotes(path: string): Promise<string[]>
     readNote(path: string, name: string): Promise<string>
@@ -607,7 +605,7 @@ export interface AgentsDockAPI {
     overwriteAbsolute(sessionId: string, path: string, content: string): Promise<WorkspaceFile>
     previewAvailable(scope: WorkspaceProfileScope, sessionId: string, path: string): Promise<boolean>
     mediaURL(profileId: string, profileGeneration: number, sessionId: string, path: string): string
-    previewBytes(sessionId: string, path: string): Promise<Uint8Array>
+    documents: import('./document-range').DocumentReader
     download(sessionId: string, path: string): Promise<string | null>
     create(sessionId: string, path: string, kind: 'file' | 'directory'): Promise<WorkspaceCreateResult>
     createAbsolute(sessionId: string, path: string, kind: 'file' | 'directory', remoteWorkspace?: boolean): Promise<WorkspaceCreateResult>

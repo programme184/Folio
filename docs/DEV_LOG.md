@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Desktop PDF previews now share versioned range reads across the workspace and local shelf. The reader prioritizes visible pages, reuses recent documents and first-page images, and loads the outline on demand. Annotation changes update affected pages. Path migration backs up existing marks and save failures are surfaced.
+- Verified the production Electron build with an isolated Windows Rust preview and a synthetic 101-page JPEG 2000 PDF. Checked range traffic, image pixels with the bundled decoder and with WASM blocked, page 101, tab reopening, migration backup creation and local shelf reads. Performance on real papers and remote links remains unmeasured.
+- Windows staging can opt into the native service preview. Isolated session and event replay probes passed. Six Team host operations, production readiness and legacy installer migration remain outstanding. The signed update path is unchanged.
+
 - Fixed a desktop startup crash when cached tool results contain structured output. The timeline now formats the result without rewriting stored events. Reproduced with an isolated, offline Electron profile on build 1281 and verified that the patched renderer opened the session list. Live provider delivery was not exercised.
 
 - The desktop PDF reader bundles offline JPEG 2000 and JBIG2 decoders and displays untinted white pages in the light theme.

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { FolderOpen, LoaderCircle, Search } from 'lucide-react'
 import { t } from '@shared/i18n'
 import { paperShelfMarkKey } from '@shared/paper-passages'
@@ -46,35 +46,15 @@ export function PaperShelf({ chat, session, scope, onAsk }: {
     const files = active ? shelfNoteFiles(active) : null
     return key && files ? { key, files } : null
   }, [active])
-  const [opening, setOpening] = useState(false)
-  const [bytes, setBytes] = useState<Uint8Array | null>(null)
-  const [documentError, setDocumentError] = useState<string | null>(null)
-  const generation = useRef(0)
+  const source = useMemo(() => active && shelf
+    ? { kind: 'shelf' as const, root: shelf.root, path: active }
+    : null, [shelf, active])
   const shellRef = useRef<HTMLDivElement>(null)
   const splitDragRef = useRef<number | null>(null)
   const [chatPercent, setChatPercent] = useState(readPaperSplit)
   const [splitDragging, setSplitDragging] = useState(false)
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
-  const openFile = useCallback(async (path: string) => {
-    const papers = window.agentsDock.papers
-    if (!papers) return
-    const current = ++generation.current
-    setActive(path)
-    setOpening(true)
-    setDocumentError(null)
-    try {
-      const file = await papers.read(path)
-      if (generation.current !== current) return
-      setBytes(new Uint8Array(file.data))
-    } catch (error) {
-      if (generation.current !== current) return
-      setBytes(null)
-      setDocumentError(paperShelfMessage(error instanceof Error ? error.message : ''))
-    } finally {
-      if (generation.current === current) setOpening(false)
-    }
-  }, [])
   useEffect(() => {
     const papers = window.agentsDock.papers
     if (!papers) {
@@ -86,7 +66,7 @@ export function PaperShelf({ chat, session, scope, onAsk }: {
     setListing(true)
     setListError(null)
     setActive(null)
-    setBytes(null)
+    setShelf(null)
     void papers.list().then(result => {
       if (cancelled) return
       setShelf(result)
@@ -101,8 +81,8 @@ export function PaperShelf({ chat, session, scope, onAsk }: {
   }, [revision])
   useEffect(() => {
     if (active || !shelf || shelf.error || !shelf.files[0]) return
-    void openFile(shelf.files[0].path)
-  }, [active, openFile, shelf])
+    setActive(shelf.files[0].path)
+  }, [active, shelf])
   const choose = () => {
     void window.agentsDock.papers?.chooseRoot().then(result => {
       if (result?.changed) setRevision(value => value + 1)
@@ -130,7 +110,7 @@ export function PaperShelf({ chat, session, scope, onAsk }: {
   const openMatch = (path: string) => {
     setSearchOpen(false)
     setQuery('')
-    void openFile(path)
+    setActive(path)
   }
   return <div
     ref={shellRef}
@@ -220,11 +200,9 @@ export function PaperShelf({ chat, session, scope, onAsk }: {
           {shelf && !shelf.error && matches.length === 0 && <p>{t('papers.empty')}</p>}
         </div>}
         <div className="paper-shelf-reader" onMouseDown={() => { if (searchOpen) { setSearchOpen(false); setQuery('') } }}>
-          {opening && <p className="paper-document-status" role="status"><LoaderCircle className="spin" size={14} />{t('papers.loading')}</p>}
-          {documentError && <p className="paper-document-status" role="alert">{documentError}</p>}
-          {!opening && !bytes && !documentError && <p className="paper-document-status">{t('papers.choose')}</p>}
-          {bytes && <Suspense fallback={<p className="paper-document-status" role="status">{t('papers.loading')}</p>}>
-            <PaperDocument data={bytes} documentKey={active ? paperShelfMarkKey(active) : null} notes={notes} canAsk={canAsk} askPassage={askPassage} onAsk={onAsk} />
+          {!source && <p className="paper-document-status">{t('papers.choose')}</p>}
+          {source && <Suspense fallback={<p className="paper-document-status" role="status">{t('papers.loading')}</p>}>
+            <PaperDocument key={source.path} data={source} documentKey={active ? paperShelfMarkKey(active) : null} notes={notes} canAsk={canAsk} askPassage={askPassage} onAsk={onAsk} />
           </Suspense>}
         </div>
       </div>

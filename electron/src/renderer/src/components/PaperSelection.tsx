@@ -414,29 +414,50 @@ function paragraphAt(pages: readonly PaperPageIndex[], pageNumber: number, glyph
   return page.paragraphs.find(paragraph => !paragraph.furniture && paragraph.glyphIndexes.includes(glyphIndex)) ?? null
 }
 
+interface PagePaint {
+  index: PaperPageIndex
+  signature: string
+}
+const paintedPages = new WeakMap<HTMLElement, PagePaint>()
+
 export function applyPaperMarkClasses(root: HTMLElement, pages: readonly PaperPageIndex[], marks: readonly PaperMark[]): void {
-  for (const span of root.querySelectorAll<HTMLElement>('.paper-mark-highlight, .paper-mark-underline')) {
-    span.classList.remove('paper-mark-highlight', 'paper-mark-underline')
-    span.style.removeProperty('--paper-highlight')
-    span.style.removeProperty('--paper-underline')
-  }
+  const byPage = new Map<number, { mark: PaperMark; glyphs: number[] }[]>()
   for (const mark of marks) {
-    const className = mark.type === 'highlight' ? 'paper-mark-highlight' : 'paper-mark-underline'
-    const variable = mark.type === 'highlight' ? '--paper-highlight' : '--paper-underline'
     for (const hit of paintHitsForMark(pages, mark)) {
-      for (const span of spansFor(root, hit.page, hit.glyphIndexes)) {
-        span.classList.add(className)
-        span.style.setProperty(variable, mark.color)
-      }
+      const list = byPage.get(hit.page) ?? []
+      list.push({ mark, glyphs: hit.glyphIndexes })
+      byPage.set(hit.page, list)
     }
   }
-  paintMarkBridges(root)
+  for (const index of pages) {
+    const article = root.querySelector<HTMLElement>('.paper-page[data-paper-page="' + index.page + '"]')
+    if (!article) continue
+    const list = byPage.get(index.page) ?? []
+    const previous = paintedPages.get(article)
+    const signature = JSON.stringify(list.map(({ mark, glyphs }) => [mark.type, mark.color, glyphs]))
+    if (previous?.index === index && previous.signature === signature) continue
+    paintedPages.set(article, { index, signature })
+    if (!previous && !list.length) continue
+    for (const span of article.querySelectorAll<HTMLElement>('.paper-mark-highlight, .paper-mark-underline')) {
+      span.classList.remove('paper-mark-highlight', 'paper-mark-underline')
+      span.style.removeProperty('--paper-highlight')
+      span.style.removeProperty('--paper-underline')
+    }
+    for (const { mark, glyphs } of list) {
+      for (const span of spansFor(article, index.page, glyphs)) {
+        span.classList.add('paper-mark-' + mark.type)
+        span.style.setProperty('--paper-' + mark.type, mark.color)
+      }
+    }
+    paintMarkBridges(article)
+  }
 }
 
 /** One band per line, covering the spaces between the marked words. */
 export function paintMarkBridges(root: HTMLElement): void {
   root.querySelectorAll('.paper-mark-bridge').forEach(node => node.remove())
   const hosts = [...root.querySelectorAll<HTMLElement>('.textLayer')]
+  if (!hosts.length && root.matches('.paper-page')) hosts.push(root)
   if (!hosts.length) hosts.push(...root.querySelectorAll<HTMLElement>('.paper-page'))
   for (const host of hosts) {
     const spans = [...host.querySelectorAll<HTMLElement>('[data-paper-item]')]

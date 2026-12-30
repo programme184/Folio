@@ -3477,6 +3477,7 @@
   "papers.empty": "No PDF files in this folder.",
   "papers.missing": "This folder is not available.",
   "papers.loading": "Opening papers…",
+  "papers.markStorageError": "Could not load or save annotations. Check available storage.",
   "papers.loadFailed": "Could not open this PDF.",
   "papers.tooLarge": "This PDF is too large to open here.",
   "papers.notDirectory": "Choose a folder.",

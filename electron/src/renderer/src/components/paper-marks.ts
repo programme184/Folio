@@ -13,7 +13,11 @@ import {
 
 const PAPER_MARK_SAVE_MS = 300
 
-export function usePaperMarks(documentKey: string | null | undefined) {
+type MarkSource = [string, string, string]
+
+export function usePaperMarks(documentKey: string | null | undefined, source?: MarkSource) {
+  const [storageError, setStorageError] = useState(false)
+  const ready = useRef(false)
   const [marks, setMarks] = useState<PaperMark[]>([])
   const keyRef = useRef<string | null>(documentKey ?? null)
   const marksRef = useRef(marks)
@@ -33,10 +37,15 @@ export function usePaperMarks(documentKey: string | null | undefined) {
     if (!item) return
     const save = window.agentsDock?.papers?.saveMarks
     if (!save) return
-    void save(item.key, item.marks).catch(() => undefined)
+    void save(item.key, item.marks).then(() => {
+      if (keyRef.current === item.key) setStorageError(false)
+    }).catch(() => {
+      if (keyRef.current === item.key) setStorageError(true)
+    })
   }, [])
 
   const replace = useCallback((next: PaperMark[]) => {
+    if (!ready.current) return
     dirty.current = true
     marksRef.current = next
     setMarks(next)
@@ -49,6 +58,8 @@ export function usePaperMarks(documentKey: string | null | undefined) {
 
   useEffect(() => {
     const key = documentKey ?? null
+    ready.current = !key || !window.agentsDock?.papers?.loadMarks
+    setStorageError(false)
     dirty.current = false
     keyRef.current = key
     marksRef.current = []
@@ -57,13 +68,15 @@ export function usePaperMarks(documentKey: string | null | undefined) {
     const load = window.agentsDock?.papers?.loadMarks
     if (!load) return
     let cancelled = false
-    void load(key).then(loaded => {
+    void (source ? load(key, source) : load(key)).then(loaded => {
       if (cancelled || keyRef.current !== key || dirty.current) return
+      ready.current = true
       const parsed = Array.isArray(loaded) ? loaded : []
       marksRef.current = parsed
       setMarks(parsed)
     }).catch(() => {
       if (cancelled || keyRef.current !== key) return
+      setStorageError(true)
       marksRef.current = []
       setMarks([])
     })
@@ -71,17 +84,18 @@ export function usePaperMarks(documentKey: string | null | undefined) {
       cancelled = true
       flush()
     }
-  }, [documentKey, flush])
+  }, [documentKey, source, flush])
 
-  return { marks, replace }
+  return { marks, replace, storageError }
 }
 
 export function usePaperMarkController(
   documentKey: string | null | undefined,
   getPages: () => PaperPageIndex[],
-  selection: { hits: PaperHit[] } | null
+  selection: { hits: PaperHit[] } | null,
+  source?: MarkSource
 ) {
-  const { marks, replace } = usePaperMarks(documentKey)
+  const { marks, replace, storageError } = usePaperMarks(documentKey, source)
   const [color, setColorState] = useState(PAPER_HIGHLIGHT_COLOR)
   const toggle = useCallback((type: PaperMarkType) => {
     if (!selection) return
@@ -103,6 +117,7 @@ export function usePaperMarkController(
   usePaperMarkShortcuts(selection !== null, toggle)
   return {
     marks,
+    storageError,
     replace,
     toggle,
     color,

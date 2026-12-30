@@ -129,9 +129,11 @@ describe('Team Hub IPC registration', () => {
       papers: { root: vi.fn(), chooseRoot: vi.fn(), list, read }
     })
     await harness.handlers.get('papers:list')?.(trustedEvent)
-    await harness.handlers.get('papers:read')?.(trustedEvent, 'nested/a.pdf')
+    await harness.handlers.get('documents:read')?.({
+      ...trustedEvent, sender: { ...trustedEvent.sender, once: vi.fn(), removeListener: vi.fn() }
+    }, { kind: 'shelf', root: '/papers', path: 'nested/a.pdf' }, 'read-1', 0, 512)
     expect(list).toHaveBeenCalledOnce()
-    expect(read).toHaveBeenCalledExactlyOnceWith('nested/a.pdf')
+    expect(read).toHaveBeenCalledExactlyOnceWith('nested/a.pdf', 0, 512, '/papers', expect.any(AbortSignal))
     expect(() => harness.handlers.get('papers:list')?.({
       sender: { id: 2, getURL: () => 'https://untrusted.test/' },
       senderFrame: { url: 'https://untrusted.test/', parent: null }
@@ -246,15 +248,21 @@ describe('Team Hub IPC registration', () => {
     )
   })
 
-  it('routes workspace and attached preview bytes through trusted IPC', async () => {
-    const workspacePreviewBytes = vi.fn().mockResolvedValue(new Uint8Array([1]))
-    const filePreviewBytes = vi.fn().mockResolvedValue(new Uint8Array([2]))
-    registerIpc({ workspacePreviewBytes, filePreviewBytes } as unknown as AppService, {} as AppUpdateManager)
-
-    await expect(harness.handlers.get('workspace:preview-bytes')?.(trustedEvent, 'chat-a', 'docs/design.pdf')).resolves.toEqual(new Uint8Array([1]))
-    await expect(harness.handlers.get('files:preview-bytes')?.(trustedEvent, 'chat-a', 'file-a')).resolves.toEqual(new Uint8Array([2]))
-    expect(workspacePreviewBytes).toHaveBeenCalledWith('chat-a', 'docs/design.pdf')
-    expect(filePreviewBytes).toHaveBeenCalledWith('chat-a', 'file-a')
+  it('routes scoped document reads and limits cancellation to the owning renderer', async () => {
+    const readDocumentRange = vi.fn(() => new Promise<void>(resolve => { finish = resolve }))
+    let finish!: () => void
+    registerIpc({ readDocumentRange } as unknown as AppService, {} as AppUpdateManager)
+    const source = { kind: 'workspace', sessionId: 'chat-a', path: 'docs/design.pdf' }
+    const event = { ...trustedEvent, sender: { ...trustedEvent.sender, id: 1, once: vi.fn(), removeListener: vi.fn() } }
+    const pending = harness.handlers.get('documents:read')!(event, source, 'part', 0, 256)
+    expect(readDocumentRange).toHaveBeenCalledWith(source, 0, 256, expect.any(AbortSignal))
+    const signal = (readDocumentRange.mock.calls[0] as unknown as [unknown, number, number, AbortSignal])[3]
+    harness.handlers.get('documents:cancel')!({ ...event, sender: { ...event.sender, id: 2 } }, 'part')
+    expect(signal.aborted).toBe(false)
+    harness.handlers.get('documents:cancel')!(event, 'part')
+    expect(signal.aborted).toBe(true)
+    finish()
+    await pending
   })
 
   it('blocks an untrusted Team Hub caller before selecting or writing secret files', () => {

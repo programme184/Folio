@@ -1,3 +1,4 @@
+import { workspaceMarkKeys } from '../shared/paper-passages'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import type { AppService } from './service'
 import { appLog } from './logger'
@@ -459,7 +460,6 @@ export function registerIpc(
   handleWithEvent('files:upload', (event, sessionId, paths) => service.uploadFiles(event.sender.id, sessionId, paths))
   handle('files:list', (sessionId, offset, limit, contentPrefix) => service.listFiles(sessionId, offset, limit, contentPrefix))
   handle('files:event', (sessionId, fileId) => service.fileEvent(sessionId, fileId))
-  handle('files:preview-bytes', (sessionId, fileId) => service.filePreviewBytes(sessionId, fileId))
   ipcMain.removeHandler('files:read-text')
   ipcMain.handle('files:read-text', async (event, sessionId, file, requestId) => {
     requireTrustedSender(event, 'files:read-text')
@@ -508,7 +508,27 @@ export function registerIpc(
   handle('workspace:write-absolute', (sessionId, path, content, expectedRevision) => service.writeAbsoluteFile(sessionId, path, content, expectedRevision))
   handle('workspace:overwrite-absolute', (sessionId, path, content) => service.overwriteAbsoluteFile(sessionId, path, content))
   handle('workspace:preview-available', (scope, sessionId, path) => service.workspacePreviewAvailable(scope, sessionId, path))
-  handle('workspace:preview-bytes', (sessionId, path) => service.workspacePreviewBytes(sessionId, path))
+  const reads = new Map<string, AbortController>()
+  handleWithEvent('documents:read', async ({ sender }, source, id, start, end) => {
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new Error('invalid_read_id')
+    const key = sender.id + ':' + id
+    if (reads.has(key)) throw new Error('duplicate_read_id')
+    const controller = new AbortController()
+    reads.set(key, controller)
+    const abort = () => controller.abort()
+    sender.once('destroyed', abort)
+    try {
+      if (source.kind === 'shelf') {
+        if (typeof source.root !== 'string') throw new Error('invalid_paper_workspace')
+        return await papers().read(source.path, start, end, source.root, controller.signal)
+      }
+      return await service.readDocumentRange(source, start, end, controller.signal)
+    } finally {
+      sender.removeListener('destroyed', abort)
+      reads.delete(key)
+    }
+  })
+  handleWithEvent('documents:cancel', ({ sender }, id) => reads.get(sender.id + ':' + id)?.abort())
   handle('workspace:download', (sessionId, path) => service.downloadWorkspaceFile(sessionId, path))
   handle('workspace:create', (sessionId, path, kind) => service.createWorkspaceEntry(sessionId, path, kind))
   handle('workspace:create-absolute', (sessionId, path, kind, remoteWorkspace) => service.createAbsoluteWorkspaceEntry(sessionId, path, kind, remoteWorkspace === true))
@@ -569,8 +589,15 @@ export function registerIpc(
   handle('papers:root', async () => ({ root: await papers().root() }))
   handle('papers:choose-root', () => papers().chooseRoot())
   handle('papers:list', () => papers().list())
-  handle('papers:read', (relativePath: string) => papers().read(relativePath))
-  handle('papers:marks:load', (key: string) => paperMarks().load(key))
+  handle('papers:marks:load', (key: string, workspace?: [string, string, string]) => {
+    if (!workspace) return paperMarks().load(key)
+    if (!Array.isArray(workspace) || workspace.length !== 3 || workspace.some(value => typeof value !== 'string')) {
+      throw new Error('invalid_paper_workspace')
+    }
+    const [primary, ...aliases] = workspaceMarkKeys(...workspace)
+    if (!primary || key !== primary) throw new Error('invalid_paper_mark_key')
+    return paperMarks().load(primary, aliases)
+  })
   handle('papers:marks:save', (key: string, marks: unknown) => paperMarks().save(key, marks))
   let desktopNoteFiles: PaperNoteFileStore | null = null
   const paperNoteFiles = () => options.paperNoteFiles ?? (desktopNoteFiles ??= createPaperNoteFiles(() => papers().root()))

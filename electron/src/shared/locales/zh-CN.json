@@ -3477,6 +3477,7 @@
   "papers.empty": "这个目录里没有 PDF。",
   "papers.missing": "这个目录现在打不开。",
   "papers.loading": "正在打开论文…",
+  "papers.markStorageError": "无法读取或保存标注，请检查存储空间及访问权限。",
   "papers.loadFailed": "打不开这份 PDF。",
   "papers.tooLarge": "这份 PDF 太大，这里打不开。",
   "papers.notDirectory": "请选择一个目录。",

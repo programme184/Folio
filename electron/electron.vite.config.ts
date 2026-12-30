@@ -7,6 +7,7 @@ import type { Plugin } from 'vite'
 // PDF.js dynamically imports these exact names relative to wasmUrl.
 function pdfDecoders(): Plugin {
   const files = new Map([
+    'openjpeg.wasm', 'jbig2.wasm', 'qcms_bg.wasm', 'LICENSE_QCMS', 'LICENSE_PDFJS_QCMS',
     'openjpeg_nowasm_fallback.js', 'jbig2_nowasm_fallback.js',
     'LICENSE_OPENJPEG', 'LICENSE_PDFJS_OPENJPEG', 'LICENSE_JBIG2', 'LICENSE_PDFJS_JBIG2'
   ].map(name => [name, resolve(__dirname, 'node_modules/pdfjs-dist/wasm', name)]))
@@ -16,7 +17,7 @@ function pdfDecoders(): Plugin {
       server.middlewares.use('/pdf-decoders', (req, res, next) => {
         const path = files.get(req.url?.slice(1) ?? '')
         if (!path) return next()
-        res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/plain')
+        res.setHeader('Content-Type', path.endsWith('.wasm') ? 'application/wasm' : path.endsWith('.js') ? 'text/javascript' : 'text/plain')
         res.end(readFileSync(path))
       })
     },

@@ -698,7 +698,33 @@ export function paperShelfMarkKey(relativePath: string): string | null {
  */
 export function paperWorkspaceMarkKey(profileId: string, workspaceRoot: string, source: string): string | null {
   if (!markPart(profileId) || !markPart(workspaceRoot) || !markPart(source)) return null
-  return joinMarkKey('workspace', `${profileId}:${workspaceRoot}:${source}`)
+  return workspaceMarkKeys(profileId, workspaceRoot, source)[0] ?? null
+}
+
+export function workspaceMarkKeys(profileId: string, workspaceRoot: string, source: string): string[] {
+  if (!markPart(profileId) || !markPart(workspaceRoot) || !markPart(source)) return []
+  const windows = /^[A-Za-z]:[\\/]/.test(workspaceRoot) || workspaceRoot.startsWith('\\\\')
+  const normalize = (part: string) => windows ? part.replaceAll('\\', '/') : part
+  const root = normalize(workspaceRoot).replace(/\/+$/, '') || '/'
+  const prefix = root === '/' ? root : root + '/'
+  const path = normalize(source)
+  const inside = windows
+    ? path.toLowerCase().startsWith(prefix.toLowerCase())
+    : path.startsWith(prefix)
+  const relative = (inside ? path.slice(prefix.length) : path).replace(/^(?:\.\/)+/, '')
+  const candidates = [relative, source]
+  if (!/^(?:\/|[A-Za-z]:|\.\.\/)/.test(relative)) {
+    candidates.push('./' + relative, prefix + relative)
+    if (windows) candidates.push(relative.replaceAll('/', '\\'), (prefix + relative).replaceAll('/', '\\'))
+  }
+  const keys = new Set<string>()
+  for (const base of [root, workspaceRoot]) {
+    for (const candidate of candidates) {
+      const key = joinMarkKey('workspace', profileId + ':' + base + ':' + candidate)
+      if (key) keys.add(key)
+    }
+  }
+  return [...keys]
 }
 
 export function isPaperMarkKey(value: unknown): value is string {

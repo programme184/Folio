@@ -1,4 +1,5 @@
-import { realpath, readdir, readFile, stat } from 'node:fs/promises'
+import type { DocumentChunk } from '../shared/document-range'
+import { realpath, readdir, open, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 
 export const DEFAULT_PAPER_ROOT = '/home/ubuntu/Zotero/Context/Hand'
@@ -19,12 +20,6 @@ export interface PaperListResult {
   error?: string
 }
 
-export interface PaperBytes {
-  path: string
-  name: string
-  data: Uint8Array
-}
-
 export interface PaperRootResult {
   root: string
   changed: boolean
@@ -34,7 +29,7 @@ export interface PaperShelf {
   root(): Promise<string>
   chooseRoot(): Promise<PaperRootResult>
   list(): Promise<PaperListResult>
-  read(relativePath: string): Promise<PaperBytes>
+  read(relativePath: string, start?: number, end?: number, expectedRoot?: string, signal?: AbortSignal): Promise<DocumentChunk>
 }
 
 export interface PaperShelfDependencies {
@@ -69,10 +64,15 @@ export function createPaperShelfWith(dependencies: PaperShelfDependencies): Pape
         return { root: current, files: [], error: codeOf(error) }
       }
     },
-    async read(relativePath: string) {
+    async read(relativePath: string, start = 0, end = maxBytes, expectedRoot?: string, signal?: AbortSignal) {
+      signal?.throwIfAborted()
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start) {
+        throw new Error('invalid_document_request')
+      }
       const parts = portableParts(relativePath)
       if (!parts) throw new Error('papers_path_escapes_root')
       const root = await directory(configured())
+      if (expectedRoot !== undefined && expectedRoot !== root) throw new Error('papers_root_changed')
       const absolute = resolve(root, ...parts)
       let real: string
       try {
@@ -81,13 +81,27 @@ export function createPaperShelfWith(dependencies: PaperShelfDependencies): Pape
         throw new Error('papers_root_unreadable')
       }
       if (!isInside(root, real) || !real.toLowerCase().endsWith('.pdf')) throw new Error('papers_path_escapes_root')
-      const info = await stat(real)
-      if (!info.isFile()) throw new Error('papers_not_pdf')
-      if (info.size > maxBytes) throw new Error('papers_file_too_large')
-      const buffer = await readFile(real)
-      const data = new Uint8Array(buffer.byteLength)
-      data.set(buffer)
-      return { path: parts.join('/'), name: parts[parts.length - 1], data }
+      const handle = await open(real, 'r')
+      try {
+        const info = await handle.stat({ bigint: true })
+        if (!info.isFile()) throw new Error('papers_not_pdf')
+        if (info.size > maxBytes) throw new Error('papers_file_too_large')
+        const size = Number(info.size)
+        if (start >= size) throw new Error('invalid_document_range')
+        const bytes = new Uint8Array(Math.min(size, end) - start)
+        let offset = 0
+        while (offset < bytes.length) {
+          signal?.throwIfAborted()
+          const part = await handle.read(bytes, offset, bytes.length - offset, start + offset)
+          if (!part.bytesRead) throw new Error('incomplete_document_range')
+          offset += part.bytesRead
+        }
+        const after = await handle.stat({ bigint: true })
+        if (after.mtimeNs !== info.mtimeNs || after.size !== info.size) throw new Error('document_changed')
+        return { bytes, size, etag: [info.dev, info.ino, info.size, info.mtimeNs].join('-') }
+      } finally {
+        await handle.close()
+      }
     }
   }
 }

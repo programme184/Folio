@@ -8608,8 +8608,27 @@ describe('workspace file scope safety', () => {
       'http://b.test:7850': [fakeClient()]
     })
 
-    await expect(service.workspacePreviewBytes('chat', 'docs/design.pdf')).resolves.toEqual(bytes)
-    expect(a.workspacePreviewRequest).toHaveBeenCalledWith('chat', 'docs/design.pdf')
+    await expect(service.readDocumentRange({
+      scope: { profileId: 'a', profileGeneration: 1, serverIdentity: null },
+      kind: 'workspace', sessionId: 'chat', path: 'docs/design.pdf'
+    }, 0, 262144, new AbortController().signal)).resolves.toMatchObject({ bytes })
+    expect(a.workspacePreviewRequest).toHaveBeenCalledWith('chat', 'docs/design.pdf', expect.any(Request), expect.any(AbortSignal))
+  })
+
+  it('avoids stitching together unversioned workspace chunks', async () => {
+    const a = fakeClient({
+      workspacePreviewRequest: async (_chat, _path, request) => request?.headers.has('Range')
+        ? new Response('ab', { status: 206, headers: { 'Content-Range': 'bytes 0-1/4' } })
+        : new Response('1234')
+    })
+    const { service } = createProfileService({ 'http://a.test:7850': [a] })
+    const chunk = await service.readDocumentRange({
+      scope: { profileId: 'a', profileGeneration: 1, serverIdentity: null },
+      kind: 'workspace', sessionId: 'chat', path: 'docs/paper.pdf'
+    }, 0, 2, new AbortController().signal)
+    expect(new TextDecoder().decode(chunk.bytes)).toBe('1234')
+    expect(chunk.etag).toBeNull()
+    expect(a.workspacePreviewRequest).toHaveBeenCalledTimes(2)
   })
 
   it('accepts a figure-heavy PDF above the old 40 MiB reader cap', async () => {
@@ -8622,7 +8641,10 @@ describe('workspace file scope safety', () => {
     })
     const { service } = createProfileService({ 'http://a.test:7850': [a] })
 
-    await expect(service.workspacePreviewBytes('chat', 'docs/egomatrix.pdf')).resolves.toEqual(bytes)
+    await expect(service.readDocumentRange({
+      scope: { profileId: 'a', profileGeneration: 1, serverIdentity: null },
+      kind: 'workspace', sessionId: 'chat', path: 'docs/egomatrix.pdf'
+    }, 0, 262144, new AbortController().signal)).resolves.toMatchObject({ bytes })
   })
 
   it('refuses a workspace preview larger than the paper reader limit', async () => {
@@ -8634,7 +8656,10 @@ describe('workspace file scope safety', () => {
     })
     const { service } = createProfileService({ 'http://a.test:7850': [a] })
 
-    await expect(service.workspacePreviewBytes('chat', 'docs/huge.pdf')).rejects.toThrow('preview_too_large')
+    await expect(service.readDocumentRange({
+      scope: { profileId: 'a', profileGeneration: 1, serverIdentity: null },
+      kind: 'workspace', sessionId: 'chat', path: 'docs/huge.pdf'
+    }, 0, 262144, new AbortController().signal)).rejects.toThrow('preview_too_large')
   })
 
   it('falls back to the binary-safe preview route when an older server lacks workspace downloads', async () => {

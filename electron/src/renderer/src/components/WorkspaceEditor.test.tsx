@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./PaperDocument', () => ({
-  PaperDocument: () => <div>Paper pages</div>
+  PaperDocument: ({ data }: { data: { sessionId: string; path: string; kind: string } }) =>
+    <div data-session={data.sessionId} data-path={data.path} data-kind={data.kind}>Paper pages</div>
 }))
 import type { AgentsDockAPI } from '@shared/ipc'
 import { setLocale } from '@shared/i18n'
@@ -202,7 +203,6 @@ describe('WorkspaceEditor', () => {
             scope: 'absolute'
           })),
           previewAvailable: vi.fn().mockResolvedValue(true),
-          previewBytes: vi.fn().mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
           mediaURL: vi.fn().mockImplementation((_profileId: string, _generation: number, sessionId: string, path: string) => `agentsdock-media://workspace/profile-a/1/${sessionId}/${encodeURIComponent(path)}`),
           download: vi.fn().mockResolvedValue('/Users/test/Downloads/file'),
           create: vi.fn().mockImplementation((_sessionId: string, path: string, kind: 'file' | 'directory') => Promise.resolve({
@@ -275,7 +275,6 @@ describe('WorkspaceEditor', () => {
         },
         files: {
           mediaURL: vi.fn().mockImplementation((_profileId: string, _generation: number, sessionId: string, fileId: string) => `agentsdock-media://file/profile-a/1/${sessionId}/${fileId}`),
-          previewBytes: vi.fn().mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46])),
           open: vi.fn().mockResolvedValue(undefined),
           openLinked: vi.fn().mockResolvedValue(undefined),
           readText: vi.fn().mockImplementation((_sessionId: string, file: AgentFile) => Promise.resolve({
@@ -588,10 +587,9 @@ describe('WorkspaceEditor', () => {
       fireEvent.click(await within(panel.container).findByRole('button', { name: `Open ${absolutePath}` }))
 
       expect(await within(panel.container).findByRole('region', { name: `PDF preview of ${absolutePath}` })).toBeVisible()
-      await waitFor(() => expect(window.agentsDock.workspace.previewBytes).toHaveBeenCalledWith(
-        projectSession.id,
-        'docs/paper.pdf'
-      ))
+      const pages = await within(panel.container).findByText('Paper pages')
+      expect(pages).toHaveAttribute('data-session', projectSession.id)
+      expect(pages).toHaveAttribute('data-path', 'docs/paper.pdf')
       expect(window.agentsDock.workspace.mediaURL).toHaveBeenCalledWith(
         scope.profileId,
         scope.profileGeneration,
@@ -3092,7 +3090,10 @@ describe('WorkspaceEditor', () => {
 
     const pdf = await screen.findByRole('region', { name: 'PDF preview of docs/design.pdf' })
     expect(pdf).toBeVisible()
-    await waitFor(() => expect(window.agentsDock.workspace.previewBytes).toHaveBeenCalledWith('chat-a', 'docs/design.pdf'))
+    const pages = await within(pdf).findByText('Paper pages')
+    expect(pages).toHaveAttribute('data-session', 'chat-a')
+    expect(pages).toHaveAttribute('data-kind', 'workspace')
+    expect(pages).toHaveAttribute('data-path', 'docs/design.pdf')
     expect(fetch).not.toHaveBeenCalled()
     expect(window.agentsDock.workspace.read).not.toHaveBeenCalledWith('chat-a', 'docs/design.pdf')
     expect(screen.getByText('Chat timeline')).toBeVisible()

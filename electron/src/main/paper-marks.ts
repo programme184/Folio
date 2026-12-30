@@ -10,13 +10,13 @@ export interface PaperMarksFile {
 }
 
 export interface PaperMarkStore {
-  load(key: string): PaperMark[]
+  load(key: string, aliases?: string[]): PaperMark[]
   save(key: string, marks: unknown): PaperMark[]
 }
 
 export interface PaperMarkStoreDependencies {
   read(): string | null
-  write(contents: string): void
+  write(contents: string, migration?: boolean): void
 }
 
 export function createPaperMarkStore(dependencies: PaperMarkStoreDependencies): PaperMarkStore {
@@ -26,11 +26,30 @@ export function createPaperMarkStore(dependencies: PaperMarkStoreDependencies): 
     return parsePaperMarksFile(raw)
   }
   return {
-    load(key) {
+    load(key, aliases = []) {
       if (!isPaperMarkKey(key)) return []
       try {
-        return cloneMarks(readFile().documents[key] ?? [])
-      } catch {
+        const { documents } = readFile()
+        const marks = documents[key] ?? []
+        const ids = new Set(marks.map(mark => mark.id))
+        let migrated = false
+        for (const alias of aliases) {
+          if (alias === key || !isPaperMarkKey(alias) || !documents[alias]) continue
+          for (const mark of documents[alias]) {
+            if (!ids.has(mark.id)) marks.push(mark)
+            ids.add(mark.id)
+          }
+          delete documents[alias]
+          migrated = true
+        }
+        if (migrated) {
+          if (!parsePaperMarks(marks)) throw new Error('paper_marks_merge_failed')
+          documents[key] = marks
+          dependencies.write(JSON.stringify({ version: 1, documents }) + '\n', true)
+        }
+        return cloneMarks(marks)
+      } catch (error) {
+        if (aliases.length) throw error
         return []
       }
     },

@@ -1,3 +1,26 @@
+import {
+  type OpenWorkspaceFile,
+  type PersistedTab,
+  type MarkdownViewMode,
+  isMediaViewer,
+  openWorkspaceFile,
+  openExternalFile,
+  retainWorkspaceDraft,
+  openUntitledFile,
+  openArtifactTextFile,
+  loadingArtifactTextFile,
+  restoredWorkspaceFile,
+  restoredExternalFile,
+  restoredUntitledFile,
+  restoredArtifactFile,
+  openWorkspacePreviewFile,
+  openArtifactPreviewFile,
+  workspaceFileViewerKind,
+  fileName,
+  artifactTabPath,
+  countLines,
+  utf8Bytes
+} from './workspace/documents'
 import { t, useLocale } from '../lib/i18n'
 import { WorkspaceVideoViewer } from './WorkspaceVideoViewer'
 import { useAppStore } from '../store/app-store'
@@ -52,7 +75,7 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import { effectiveFileContentType, internalFileViewerKind, type InternalFileViewerKind } from '@shared/file-content-type'
+import { internalFileViewerKind } from '@shared/file-content-type'
 import { PaperMarkBar, PaperMarkBarProvider } from './paper-mark-bar'
 import type {
   AgentFile,
@@ -124,48 +147,11 @@ interface EditorSplitPreference {
   explorerWidth: number
 }
 
-interface OpenWorkspaceFile extends WorkspaceFile {
-  origin: 'workspace' | 'external' | 'artifact' | 'untitled'
-  viewerKind: WorkspaceViewerKind
-  artifact?: AgentFile
-  displayPath?: string
-  /** Relative authenticated preview path used when an absolute project entry is inside the chat cwd. */
-  workspacePreviewPath?: string
-  saveDirectory?: string
-  draft: string
-  saved: string
-  dirty: boolean
-  saving: boolean
-  loading: boolean
-  loaded: boolean
-  conflicted: boolean
-  lines: number
-  error: string | null
-  previewSize?: number
-  truncated?: boolean
-}
-
 interface DirectoryState {
   entries: WorkspaceEntry[]
   total: number
   loading: boolean
   error: string | null
-}
-
-interface PersistedTab {
-  path: string
-  workspacePreviewPath?: string
-  artifact?: AgentFile
-  external?: true
-  untitled?: boolean
-  name?: string
-  saveDirectory?: string
-  dirty?: boolean
-  revision?: string
-  draft?: string
-  viewState?: CodeMirrorViewState
-  secondaryViewState?: CodeMirrorViewState
-  markdownViewMode?: MarkdownViewMode
 }
 
 interface PersistedWorkspaceState {
@@ -226,12 +212,6 @@ interface PendingOpenReservation {
   paletteGeneration: number | null
 }
 type PaletteCloseReason = 'cancel' | 'commit'
-type MarkdownViewMode = 'live' | 'source'
-// Workspace files add video playback and sandboxed Canvas rendering on top of
-// the shared viewer kinds.
-type WorkspaceViewerKind = Exclude<InternalFileViewerKind, 'unsupported'> | 'video' | 'canvas'
-const isMediaViewer = (kind: WorkspaceViewerKind): boolean => kind === 'image' || kind === 'pdf' || kind === 'video'
-
 interface PersistedWorkspaceSnapshot {
   target: string
   state: PersistedWorkspaceState
@@ -4036,12 +4016,8 @@ export function WorkspaceEditor({
                       source={mediaSource}
                       documentPath={file.path}
                       label={editorContentLabel(file)}
-                      load={() => file.origin === 'artifact' && file.artifact
-                        ? window.agentsDock.files.previewBytes(session.id, file.artifact.id)
-                        : window.agentsDock.workspace.previewBytes(
-                          session.id,
-                          file.workspacePreviewPath ?? file.path
-                        )}
+                      kind={file.origin === 'artifact' ? 'artifact' : 'workspace'}
+                      path={file.origin === 'artifact' && file.artifact ? file.artifact.id : file.workspacePreviewPath ?? file.path}
                       session={session}
                       scope={profileScope}
                       workspaceRoot={workspaceRoot || cwd}
@@ -4944,282 +4920,6 @@ function handleTabKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>): void {
   tabs[next]?.click()
 }
 
-function openWorkspaceFile(file: WorkspaceFile): OpenWorkspaceFile {
-  return {
-    ...file,
-    origin: 'workspace',
-    viewerKind: workspaceFileViewerKind(file.path),
-    draft: file.content,
-    saved: file.content,
-    dirty: false,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: countLines(file.content),
-    error: null
-  }
-}
-
-function openExternalFile(file: WorkspaceFile, writesAvailable = false): OpenWorkspaceFile {
-  const inferredViewer = workspaceFileViewerKind(file.path)
-  return {
-    ...file,
-    writable: writesAvailable && file.writable === true,
-    scope: 'absolute',
-    origin: 'external',
-    viewerKind: inferredViewer === 'markdown' || inferredViewer === 'canvas' ? inferredViewer : 'text',
-    displayPath: file.path,
-    draft: file.content,
-    saved: file.content,
-    dirty: false,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: countLines(file.content),
-    error: null
-  }
-}
-
-function retainWorkspaceDraft(file: OpenWorkspaceFile): boolean {
-  return file.origin !== 'untitled' || file.draft.length > 0 || file.saving
-}
-
-function openUntitledFile(
-  root: string,
-  path: string,
-  name: string,
-  saveDirectory: string,
-  draft = '',
-  dirty = true
-): OpenWorkspaceFile {
-  return {
-    root,
-    path,
-    name,
-    content: draft,
-    revision: '',
-    size: utf8Bytes(draft),
-    mtime_ns: 0,
-    writable: true,
-    origin: 'untitled',
-    viewerKind: 'text',
-    displayPath: name,
-    saveDirectory,
-    draft,
-    saved: '',
-    dirty,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: countLines(draft),
-    error: null
-  }
-}
-
-function openArtifactTextFile(file: AgentFile, snapshot: AgentTextFile): OpenWorkspaceFile {
-  const viewerKind = internalFileViewerKind(file)
-  return {
-    root: t('editor.agentsdockArtifacts'),
-    path: artifactTabPath(file),
-    name: snapshot.filename,
-    content: '',
-    revision: snapshot.revision,
-    size: snapshot.size,
-    mtime_ns: 0,
-    writable: false,
-    origin: 'artifact',
-    viewerKind: viewerKind === 'markdown' ? 'markdown' : 'text',
-    artifact: file,
-    displayPath: file.source_path || file.title || snapshot.filename,
-    draft: snapshot.content,
-    saved: '',
-    dirty: false,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: countLines(snapshot.content),
-    error: null,
-    previewSize: snapshot.preview_size,
-    truncated: snapshot.truncated
-  }
-}
-
-function loadingArtifactTextFile(file: AgentFile): OpenWorkspaceFile {
-  const viewerKind = internalFileViewerKind(file)
-  return {
-    root: t('editor.agentsdockArtifacts'),
-    path: artifactTabPath(file),
-    name: file.filename,
-    content: '',
-    revision: '',
-    size: file.size ?? 0,
-    mtime_ns: 0,
-    writable: false,
-    origin: 'artifact',
-    viewerKind: viewerKind === 'markdown' ? 'markdown' : 'text',
-    artifact: file,
-    displayPath: file.source_path || file.title || file.filename,
-    draft: '',
-    saved: '',
-    dirty: false,
-    saving: false,
-    loading: true,
-    loaded: false,
-    conflicted: false,
-    lines: 1,
-    error: null
-  }
-}
-
-function restoredWorkspaceFile(cwd: string, tab: PersistedTab): OpenWorkspaceFile {
-  const viewerKind = workspaceFileViewerKind(tab.path)
-  if (isMediaViewer(viewerKind)) {
-    return {
-      ...openWorkspacePreviewFile(cwd, tab.path, viewerKind),
-      ...(tab.workspacePreviewPath ? { workspacePreviewPath: tab.workspacePreviewPath } : {})
-    }
-  }
-  const hasDraft = typeof tab.draft === 'string'
-  const draft = tab.draft ?? ''
-  return {
-    root: cwd,
-    path: tab.path,
-    name: fileName(tab.path),
-    content: '',
-    revision: tab.revision ?? '',
-    size: utf8Bytes(draft),
-    mtime_ns: 0,
-    writable: false,
-    origin: 'workspace',
-    viewerKind,
-    draft,
-    saved: '',
-    dirty: hasDraft,
-    saving: false,
-    loading: false,
-    loaded: false,
-    conflicted: false,
-    lines: countLines(draft),
-    error: null
-  }
-}
-
-function restoredExternalFile(tab: PersistedTab): OpenWorkspaceFile {
-  const viewerKind = workspaceFileViewerKind(tab.path)
-  const hasDraft = typeof tab.draft === 'string'
-  const draft = tab.draft ?? ''
-  return {
-    root: '',
-    path: tab.path,
-    name: fileName(tab.path),
-    content: '',
-    revision: tab.revision ?? '',
-    size: utf8Bytes(draft),
-    mtime_ns: 0,
-    writable: false,
-    scope: 'absolute',
-    origin: 'external',
-    viewerKind: viewerKind === 'markdown' || viewerKind === 'canvas' ? viewerKind : 'text',
-    displayPath: tab.path,
-    draft,
-    saved: '',
-    dirty: hasDraft,
-    saving: false,
-    loading: false,
-    loaded: false,
-    conflicted: false,
-    lines: countLines(draft),
-    error: null
-  }
-}
-
-function restoredUntitledFile(cwd: string, tab: PersistedTab): OpenWorkspaceFile {
-  const name = tab.name?.trim() || fileName(tab.path) || t('editor.untitled')
-  return openUntitledFile(
-    cwd,
-    tab.path,
-    name,
-    tab.saveDirectory ?? '',
-    tab.draft ?? '',
-    tab.dirty ?? true
-  )
-}
-
-function restoredArtifactFile(file: AgentFile): OpenWorkspaceFile {
-  const viewerKind = internalFileViewerKind(file)
-  if (viewerKind === 'image' || viewerKind === 'pdf') return openArtifactPreviewFile(file, viewerKind)
-  return {
-    ...loadingArtifactTextFile(file),
-    loading: false
-  }
-}
-
-function openWorkspacePreviewFile(
-  root: string,
-  path: string,
-  viewerKind: WorkspaceViewerKind,
-  entry?: WorkspaceEntry
-): OpenWorkspaceFile {
-  return {
-    root,
-    path,
-    name: fileName(path),
-    content: '',
-    revision: entry?.revision ?? '',
-    size: entry?.size ?? 0,
-    mtime_ns: entry?.mtime_ns ?? 0,
-    writable: false,
-    origin: 'workspace',
-    viewerKind,
-    draft: '',
-    saved: '',
-    dirty: false,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: 0,
-    error: null
-  }
-}
-
-function openArtifactPreviewFile(file: AgentFile, viewerKind: 'image' | 'pdf'): OpenWorkspaceFile {
-  return {
-    root: t('editor.agentsdockArtifacts'),
-    path: artifactTabPath(file),
-    name: file.filename,
-    content: '',
-    revision: '',
-    size: file.size ?? 0,
-    mtime_ns: 0,
-    writable: false,
-    origin: 'artifact',
-    viewerKind,
-    artifact: file,
-    displayPath: file.source_path || file.title || file.filename,
-    draft: '',
-    saved: '',
-    dirty: false,
-    saving: false,
-    loading: false,
-    loaded: true,
-    conflicted: false,
-    lines: 0,
-    error: null
-  }
-}
-
-function workspaceFileViewerKind(path: string): WorkspaceViewerKind {
-  if (/\.canvas\.tsx$/i.test(path)) return 'canvas'
-  if (effectiveFileContentType({ filename: fileName(path), content_type: null }).startsWith('video/')) return 'video'
-  const kind = internalFileViewerKind({ filename: fileName(path), content_type: null })
-  return kind === 'unsupported' ? 'text' : kind
-}
-
 function workspaceEntryForPath(
   directories: Record<string, DirectoryState>,
   path: string
@@ -5667,17 +5367,8 @@ function isWorkspaceConflictError(message: string): boolean {
   return /workspace_file_conflict|changed (?:on disk|while it was being saved)|reload (?:it )?before saving/i.test(message)
 }
 
-function fileName(path: string): string {
-  return path.split('/').at(-1) || path
-}
-
 function editorContentLabel(file: OpenWorkspaceFile): string {
   return file.origin === 'workspace' || file.origin === 'external' ? file.path : file.name
-}
-
-function artifactTabPath(file: AgentFile): string {
-  const name = file.filename.split(/[\\/]/).at(-1) || 'artifact'
-  return `.agentsdock-artifacts/${file.id}/${name}`
 }
 
 function workspaceMediaSource(
@@ -5779,14 +5470,6 @@ function breadcrumb(path: string, preferredName?: string): ReactNode {
     <strong className="workspace-editor-breadcrumb-name">{name}</strong>
     {parent && <span className="workspace-editor-breadcrumb-parent"><ChevronRight size={11} aria-hidden="true" />{parent}</span>}
   </>
-}
-
-function countLines(content: string): number {
-  return content.length === 0 ? 1 : content.split('\n').length
-}
-
-function utf8Bytes(content: string): number {
-  return new TextEncoder().encode(content).byteLength
 }
 
 function resolvedWorkspaceFileByteLimit(value: number | undefined): number {
