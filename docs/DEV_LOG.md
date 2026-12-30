@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed a desktop startup crash when cached tool results contain structured output. The timeline now formats the result without rewriting stored events. Reproduced with an isolated, offline Electron profile on build 1281 and verified that the patched renderer opened the session list. Live provider delivery was not exercised.
+
 - The desktop PDF reader bundles offline JPEG 2000 and JBIG2 decoders and displays untinted white pages in the light theme.
 
 - Windows password SSH setup normalizes shell script line endings, preserves

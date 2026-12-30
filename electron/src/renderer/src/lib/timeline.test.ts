@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import type { AgentFile, Event } from '@shared/types'
-import { extractStructuredToolDiff, extractUnifiedDiff, importedCrossChatDelivery, isAgentVisibleEvent, isTimelineError, jobDisplayEvents, jobDisplaySelection, jobResultPresentation, messageItemText, messageText, parseReviewableDiff, parseUnifiedDiff, projectTimeline, reconcileRenderTimelineItems, reconcileTimelineItems, renderTimelineItems, reviewTargetBelongsToSession, sameCodeReviewTarget, settleInactiveTimelineItems, summarizeStructuredToolDiff, TimelineProjector, type MessageItem, type RenderTimelineItem, type TimelineItem } from './timeline'
+import { eventErrorText, extractStructuredToolDiff, extractUnifiedDiff, importedCrossChatDelivery, isAgentVisibleEvent, isTimelineError, jobDisplayEvents, jobDisplaySelection, jobResultPresentation, messageItemText, messageText, parseReviewableDiff, parseUnifiedDiff, projectTimeline, reconcileRenderTimelineItems, reconcileTimelineItems, renderTimelineItems, reviewTargetBelongsToSession, sameCodeReviewTarget, settleInactiveTimelineItems, summarizeStructuredToolDiff, TimelineProjector, type MessageItem, type RenderTimelineItem, type TimelineItem } from './timeline'
 import { cachedTimelineProjection, clearTimelineProjectionCache } from './timeline-projection-cache'
 
 const event = (seq: number, type: string, patch: Partial<Event> = {}): Event => ({
@@ -4149,5 +4149,22 @@ describe('prompt revisions', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ kind: 'message', role: 'user', seq: 2 })
     expect(rows[0].kind === 'message' ? messageItemText(rows[0]) : '').toBe('Persisted edit')
+  })
+})
+
+describe('structured tool results from cached sessions', () => {
+  it('renders object outputs without mutating the source or treating them as diffs', () => {
+    const output = { type: 'search', queries: ['example'] }
+    const result = event(2, 'tool_finished', { output: output as unknown as string })
+    expect(() => projectTimeline([event(1, 'turn_started'), result], [])).not.toThrow()
+    expect(JSON.parse(messageText(result))).toEqual(output)
+    expect(JSON.parse(eventErrorText(result))).toEqual(output)
+    expect(extractUnifiedDiff([result])).toBe('')
+    expect(result.output).toBe(output)
+  })
+
+  it('preserves plain output even if it contains JSON', () => {
+    const output = '{"message":"raw","other":1}'
+    expect(messageText(event(1, 'tool_finished', { output }))).toBe(output)
   })
 })

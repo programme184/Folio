@@ -424,6 +424,11 @@ export class TimelineProjector {
   }
 
   private appendEvent(event: Event): void {
+    // Older server caches may contain a structured tool result. Normalize
+    // the projected copy only, leaving the original event and cache intact.
+    if (event.output != null && typeof event.output !== 'string') {
+      event = { ...event, output: printableEventValue(event.output) }
+    }
     // Providers can deliver public updates through either text event shape.
     // Only an explicit phase makes an assistant text update activity.
     if (event.type === 'assistant_text' && isPublicCommentary(event)) {
@@ -2504,7 +2509,7 @@ function normalizeAssistantOutput(value: string): string {
 }
 
 export function messageText(event: Event): string {
-  const text = event.result_text || event.text || event.prompt || printableEventValue(event.message) || printableEventValue(event.error) || event.output || ''
+  const text = event.result_text || event.text || event.prompt || printableEventValue(event.message) || printableEventValue(event.error) || toolOutputText(event.output) || ''
   return !hasProviderUserProvenance(event)
     && (event.type === 'turn_started' || event.type === 'turn_queued' || event.type === 'turn_queue_run_now' || isNativeGoalSteerEvent(event))
     ? stripInjectedProviderAuthority(text)
@@ -2674,7 +2679,7 @@ export function jobResultPresentation(event: Event): JobResultPresentation {
 }
 
 export function eventErrorText(event: Event): string {
-  return printableEventValue(event.error) || printableEventValue(event.message) || event.output || event.text || ''
+  return printableEventValue(event.error) || printableEventValue(event.message) || toolOutputText(event.output) || event.text || ''
 }
 
 export function messageItemText(item: MessageItem): string {
@@ -2961,6 +2966,10 @@ function exactControlTag(value: string, tag: string, limit: number): string {
   return value.slice(contentStart, Math.min(end, contentStart + limit)).trim()
 }
 
+function toolOutputText(value: unknown): string {
+  return typeof value === 'string' ? value : printableEventValue(value)
+}
+
 function printableEventValue(value: unknown): string {
   if (typeof value === 'string') {
     const trimmed = value.trim()
@@ -2990,7 +2999,7 @@ export function extractUnifiedDiff(events: Event[]): string {
 
 export function extractUnifiedDiffSources(events: Event[]): string[] {
   const structured = extractStructuredToolDiff(events)
-  const candidates = events.flatMap(event => [event.output, event.text, event.message, ...toolInputTexts(event)]).filter((value): value is string => Boolean(value))
+  const candidates = events.flatMap(event => [event.output, event.text, event.message, ...toolInputTexts(event)]).filter((value): value is string => typeof value === 'string' && !!value)
   return [...new Set([structured, ...candidates.filter(hasTimelineChangeSignal)].filter(Boolean))]
 }
 
