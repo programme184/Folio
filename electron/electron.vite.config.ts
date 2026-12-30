@@ -4,6 +4,30 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import type { Plugin } from 'vite'
 
+// PDF.js dynamically imports these exact names relative to wasmUrl.
+function pdfDecoders(): Plugin {
+  const files = new Map([
+    'openjpeg_nowasm_fallback.js', 'jbig2_nowasm_fallback.js',
+    'LICENSE_OPENJPEG', 'LICENSE_PDFJS_OPENJPEG', 'LICENSE_JBIG2', 'LICENSE_PDFJS_JBIG2'
+  ].map(name => [name, resolve(__dirname, 'node_modules/pdfjs-dist/wasm', name)]))
+  return {
+    name: 'folio-pdf-decoders',
+    configureServer(server) {
+      server.middlewares.use('/pdf-decoders', (req, res, next) => {
+        const path = files.get(req.url?.slice(1) ?? '')
+        if (!path) return next()
+        res.setHeader('Content-Type', path.endsWith('.js') ? 'text/javascript' : 'text/plain')
+        res.end(readFileSync(path))
+      })
+    },
+    generateBundle() {
+      for (const [name, path] of files) {
+        this.emitFile({ type: 'asset', fileName: 'pdf-decoders/' + name, source: readFileSync(path) })
+      }
+    }
+  }
+}
+
 function copyFolioIcon(): Plugin {
   const source = resolve(__dirname, 'src/renderer/src/assets/folio-icon.png')
   return {
@@ -50,7 +74,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
-    plugins: [react()],
+    plugins: [react(), pdfDecoders()],
     resolve: {
       alias: {
         '@': resolve(__dirname, 'src/renderer/src'),

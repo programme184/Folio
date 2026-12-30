@@ -20,7 +20,7 @@ pub use forks::{
 pub use goals::GoalPatch;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
-pub use turns::{Turn, TurnSnapshot, TurnStart};
+pub use turns::{GoalStart, Turn, TurnSnapshot, TurnStart};
 
 pub struct Options {
     pub lifecycle_timeout: Duration,
@@ -149,7 +149,13 @@ impl Runtime {
             }
             params["modelProvider"] = json!(provider);
         }
-        if !self.inner.options.protected_environment_keys.is_empty()
+        let project_edit = cfg!(windows)
+            && params["sandbox"] == "workspace-write"
+            && params["approvalPolicy"] == "never"
+            && params["cwd"].is_string()
+            && params["runtimeWorkspaceRoots"] == json!([params["cwd"]])
+            && matches!(method, "thread/start" | "thread/resume");
+        if (project_edit || !self.inner.options.protected_environment_keys.is_empty())
             && matches!(method, "thread/start" | "thread/resume" | "thread/fork")
         {
             let cwd = params
@@ -171,6 +177,16 @@ impl Runtime {
                         "native shell environment policy could not be verified",
                     )
                 })?;
+            // Without a Windows sandbox backend Codex rejects in-project
+            // patches even when the turn explicitly permits workspace writes.
+            if project_edit
+                && config["windows"]["sandbox"].is_null()
+                && config["windows.sandbox"].is_null()
+                && params["config"]["windows.sandbox"].is_null()
+                && params["config"]["windows"]["sandbox"].is_null()
+            {
+                params["config"]["windows.sandbox"] = json!("unelevated");
+            }
             let policy = &config["shell_environment_policy"];
             if !policy.is_null() && !policy.is_object() {
                 return Err(Error::local(

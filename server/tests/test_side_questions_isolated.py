@@ -690,7 +690,7 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
 
 class ProviderTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        signals = patch.object(side.os, "killpg")
+        signals = patch.object(side.os, "killpg", create=True)
         self.killpg = signals.start()
         self.addCleanup(signals.stop)
 
@@ -788,7 +788,11 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             release.set()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertEqual({call.args[0] for call in self.killpg.call_args_list}, {proc.pid})
+        if side.os.name == "posix":
+            self.assertEqual({call.args[0] for call in self.killpg.call_args_list}, {proc.pid})
+        else:
+            self.killpg.assert_not_called()
+            proc.terminate.assert_called_once_with()
         self.assertIsNotNone(proc.returncode)
 
     async def test_exited_leader_with_child_pipe_is_killed_on_cancellation(self):
@@ -805,12 +809,17 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertEqual({call.args[0] for call in self.killpg.call_args_list}, {proc.pid})
-        self.assertEqual(self.killpg.call_count, 2)
+        if side.os.name == "posix":
+            self.assertEqual({call.args[0] for call in self.killpg.call_args_list}, {proc.pid})
+            self.assertEqual(self.killpg.call_count, 2)
+        else:
+            self.killpg.assert_not_called()
+            proc.terminate.assert_not_called()
+            proc.kill.assert_not_called()
 
 
 def fake_process(stdout, stderr):
-    proc = SimpleNamespace(pid=123456, returncode=None,
+    proc = SimpleNamespace(pid=123456, returncode=None, terminate=Mock(), kill=Mock(),
         stdin=SimpleNamespace(write=Mock(), drain=AsyncMock(), close=Mock()),
         stdout=SimpleNamespace(read=AsyncMock(side_effect=stdout)),
         stderr=SimpleNamespace(read=AsyncMock(side_effect=stderr)))

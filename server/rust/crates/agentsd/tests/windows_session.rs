@@ -73,7 +73,12 @@ impl Server {
         } else {
             body.to_string()
         };
-        write!(stream,"{method} /api/{path} HTTP/1.1\r\n{extra}Host: {}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}",self.1,bytes.len()).unwrap();
+        let auth = if path.contains("/workspace/absolute-entr") && status != 401 {
+            format!("X-AgentsDock-Token: {token}")
+        } else {
+            format!("Authorization: Bearer {token}")
+        };
+        write!(stream,"{method} /api/{path} HTTP/1.1\r\n{extra}Host: {}\r\n{auth}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{bytes}",self.1,bytes.len()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         let (head, payload) = response.split_once("\r\n\r\n").unwrap();
@@ -84,6 +89,103 @@ impl Server {
         (head.to_string(), payload.to_string())
     }
 }
+fn absolute_files(server: &Server, ws: &str, base: &Path) {
+    let other = base.join("other project");
+    fs::create_dir(&other).unwrap();
+    let url = |path: &Path| {
+        path.to_str()
+            .unwrap()
+            .bytes()
+            .map(|b| format!("%{b:02X}"))
+            .collect::<String>()
+    };
+    let list = format!("{ws}/absolute-entries?path={}", url(&other));
+    server.raw_request(
+        "GET",
+        &list,
+        Value::Null,
+        401,
+        "X-AgentsDock-Token: native-test-only\r\n",
+    );
+    server.raw_request(
+        "GET",
+        &list,
+        Value::Null,
+        403,
+        "Origin: https://example.org\r\n",
+    );
+    server.request(
+        "GET",
+        &format!("{list}&remote_host=remote"),
+        Value::Null,
+        501,
+    );
+    let entry = format!("{ws}/absolute-entry");
+    let file = format!("{ws}/absolute-file");
+    for path in [
+        r"C:relative",
+        r"C:\..\escape",
+        r"\\server\share\file",
+        r"C:\file:stream",
+        r"C:\\bad",
+        r"\\?\C:\file",
+    ] {
+        server.request("POST", &entry, json!({"path":path,"kind":"file"}), 400);
+    }
+    let src = other.join("测试.md");
+    let created = server.request("POST", &entry, json!({"path":src,"kind":"file"}), 200);
+    assert_eq!(created["file"]["path"], json!(src));
+    let edit = json!({"path":src,"content":"新稿","expected_revision":created["file"]["revision"]});
+    let (_, payload) =
+        server.raw_request("PUT", &file, edit.clone(), 200, "Sec-Fetch-Mode: cors\r\n");
+    let saved: Value = serde_json::from_str(&payload).unwrap();
+    assert_eq!(saved["scope"], "absolute");
+    server.request("PUT", &file, edit, 409);
+    let read = server.request(
+        "GET",
+        &format!("{file}?path={}", url(&src)),
+        Value::Null,
+        200,
+    );
+    assert_eq!(read["content"], "新稿");
+    let page = server.request("GET", &list, Value::Null, 200);
+    assert_eq!(page["entries"][0]["path"], json!(src));
+    let dest = other.join("dir");
+    server.request("POST", &entry, json!({"path":dest,"kind":"directory"}), 200);
+    let moved = dest.join("moved.md");
+    let req = json!({"path":src,"destination_path":moved,"expected_revision":page["entries"][0]["revision"]});
+    fs::write(&moved, "existing").unwrap();
+    server.request("PATCH", &entry, req.clone(), 409);
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "existing");
+    fs::remove_file(&moved).unwrap();
+    let result = server.request("PATCH", &entry, req, 200);
+    assert_eq!(result["entry"]["path"], json!(moved));
+    assert_eq!(result["previous_path"], json!(src));
+    assert_eq!(fs::read_to_string(&moved).unwrap(), "新稿");
+    let renamed=server.request("PATCH",&entry,json!({"path":moved,"new_name":"renamed.md","expected_revision":result["entry"]["revision"]}),200);
+    let path = dest.join("renamed.md");
+    server.request(
+        "DELETE",
+        &format!(
+            "{entry}?path={}&expected_revision={}",
+            url(&path),
+            renamed["entry"]["revision"].as_str().unwrap()
+        ),
+        Value::Null,
+        200,
+    );
+    assert!(!path.exists());
+    let png = other.join("图.png");
+    fs::write(&png, "012345").unwrap();
+    let preview = format!("{ws}/absolute-preview?path={}", url(&png));
+    for method in ["GET", "HEAD"] {
+        let (head, body) =
+            server.raw_request(method, &preview, Value::Null, 206, "Range: bytes=2-4\r\n");
+        assert!(head.contains("content-range: bytes 2-4/6"));
+        assert_eq!(body, if method == "HEAD" { "" } else { "234" });
+    }
+}
+
 #[test]
 fn windows_session_lifecycle() {
     let tmp = std::env::temp_dir().join(format!(
@@ -145,6 +247,7 @@ fn windows_session_lifecycle() {
     let path = format!("sessions/{id}");
     server.request("PATCH", &path, json!({"title":"跨进程保存"}), 200);
     let ws = format!("{path}/workspace");
+    absolute_files(&server, &ws, &root.0);
     let get =
         |suffix: &str, status| server.request("GET", &format!("{ws}{suffix}"), Value::Null, status);
     assert_eq!(get("", 200)["root"], json!(cwd));

@@ -3138,6 +3138,14 @@ export class AppService {
       input = { ...input, subagent_limit: undefined }
     }
     this.requirePerChatSubagentLimit(input.subagent_limit)
+    // The native preview cannot run an unrestricted turn. Resolve the
+    // inherited desktop preset before creation so the returned mode is real.
+    if (this.health?.native_desktop_preview === true &&
+        (input.codex_sandbox_mode === 'danger-full-access' || input.codex_sandbox_mode === 'workspace-write')) {
+      const project = input.cwd.trim()
+      input = { ...input, codex_sandbox_mode: input.backend === 'codex' && isAbsolute(project) &&
+        dirname(project) !== project ? 'workspace-write' : 'read-only' }
+    }
     const session = await scope.client.createSession(input)
     this.assertCurrentScope(scope)
     this.bindLocalSession(session.id, scope.profileId)

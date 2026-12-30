@@ -14,13 +14,13 @@ use axum::{
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-fn error(status: u16, message: &str) -> Error {
+pub(super) fn error(status: u16, message: &str) -> Error {
     Error {
         status,
         message: message.into(),
     }
 }
-fn response(result: Result<Value, Error>) -> Response {
+pub(super) fn response(result: Result<Value, Error>) -> Response {
     match result {
         Ok(value) => Json(value).into_response(),
         Err(e) => (
@@ -87,7 +87,6 @@ async fn mutate(
             }
         }
     }
-    #[cfg(unix)]
     if !matches!(action, Action::Order)
         && state
             .sessions
@@ -140,7 +139,6 @@ async fn mutate(
     }))).await?.value)
 }
 
-#[cfg(unix)]
 async fn native_read(
     state: Arc<ServiceState>,
     id: String,

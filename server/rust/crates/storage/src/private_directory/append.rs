@@ -11,6 +11,24 @@ struct Stamp {
     changed: (i64, i64),
 }
 impl Stamp {
+    #[cfg(windows)]
+    fn read(file: &File) -> io::Result<Self> {
+        let (device, inode) = identity(file)?;
+        let meta = file.metadata()?;
+        let time = meta
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(io::Error::other)?;
+        let modified = (time.as_secs() as i64, time.subsec_nanos() as i64);
+        Ok(Self {
+            device,
+            inode,
+            length: meta.len(),
+            modified,
+            changed: modified,
+        })
+    }
+    #[cfg(unix)]
     fn read(file: &File) -> io::Result<Self> {
         let meta = file.metadata()?;
         check_file(&meta, usize::MAX)?;
@@ -44,7 +62,9 @@ impl Append {
     /// Caller owns the process fence and serializes all writers for this leaf.
     pub fn open(directory: Directory, component: &str) -> io::Result<Self> {
         directory.validate()?;
+        #[cfg(unix)]
         let leaf = name(component)?;
+        #[cfg(unix)]
         let file = owned_file(unsafe {
             libc::openat(
                 directory.file.as_raw_fd(),
@@ -59,8 +79,17 @@ impl Append {
                 0o600,
             )
         })?;
+        #[cfg(unix)]
         file.try_lock()
             .map_err(|_| io::Error::other("append journal already has an owner"))?;
+        // A Windows byte-range lock would also block independent journal readers.
+        #[cfg(windows)]
+        let file = options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(FILE_SHARE_READ)
+            .open(directory.path.join(checked(component)?))?;
         let stamp = Stamp::read(&file)?;
         directory.sync()?;
         let value = Self {
@@ -79,7 +108,7 @@ impl Append {
         }
         self.directory.validate()?;
         if Stamp::read(&self.file)? != self.stamp
-            || Stamp::read(&self.directory.open_leaf(&self.component)?)? != self.stamp
+            || Stamp::read(&self.directory.open_read(&self.component)?)? != self.stamp
         {
             return Err(io::Error::other("append journal changed outside its owner"));
         }
@@ -107,6 +136,8 @@ impl Append {
     pub fn append(&mut self, bytes: &[u8]) -> io::Result<()> {
         let result = (|| {
             self.validate()?;
+            #[cfg(windows)]
+            std::io::Seek::seek(&mut self.file, std::io::SeekFrom::End(0))?;
             self.file.write_all(bytes)?;
             self.file.sync_all()?;
             let next = Stamp::read(&self.file)?;

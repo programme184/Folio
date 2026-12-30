@@ -13,7 +13,7 @@ import { ideProjectSessions, ideRouteReferences } from './ide-bridge-server'
 it('preserves prompt-revision reply fields and its scoped draft marker through the socket', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'folio-ide-'))
   vi.mocked(app.getPath).mockReturnValue(directory)
-  const session: Session = { id: 'revision-chat', title: 'Revision', backend: 'codex', cwd: '/project', folder: 'General' }
+  const session: Session = { id: 'revision-chat', title: 'Revision', backend: 'codex', cwd: '/project/chat', folder: 'General' }
   const sendTurn = vi.fn().mockResolvedValue({ session })
   const putScopedPreference = vi.fn().mockResolvedValue(undefined)
   const removeQueued = vi.fn().mockResolvedValue(true)
@@ -40,7 +40,7 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     observedTurnFile: vi.fn(async () => ({ before: '', after: 'added\nsecond\n' })),
     workspaceFile: vi.fn(async () => ({ content: 'new\n', revision: 'current-revision' })),
     absoluteWorkspaceEntries: vi.fn(async (_owner, path) => ({
-      entries: path === '/project' ? [] : [{ kind: 'file', name: 'clip.MP4' }, { kind: 'directory', name: 'report assets' }],
+      entries: path === '/project' || path === session.cwd ? [] : [{ kind: 'file', name: 'clip.MP4' }, { kind: 'directory', name: 'report assets' }],
       has_more: false
     })),
     workspaceSearch: vi.fn(async () => ({
@@ -92,8 +92,18 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
       { path: '/second/report assets', kind: 'directory' }
     ])
     expect((await request('file.resolve', { path: 'replay.py' })).result).toEqual([
-      { path: '/project/nested/replay.py', kind: 'file', incomplete: true }
+      { path: '/project/chat/nested/replay.py', kind: 'file', incomplete: true }
     ])
+    expect((await request('file.resolve', { path: '../src/clip.MP4' })).result)
+      .toEqual([{ path: '/project/src/clip.MP4', kind: 'file' }])
+    expect(service.absoluteWorkspaceEntries).toHaveBeenLastCalledWith(session.id, '/project/src', 0, 500)
+    service.workspaceSearch.mockClear()
+    expect((await request('file.resolve', { path: '../src/replay.py' })).error).toMatch(/not found/)
+    expect(service.workspaceSearch).not.toHaveBeenCalled()
+    service.absoluteWorkspaceEntries.mockClear()
+    expect((await request('file.resolve', { path: '../../project-other/clip.MP4' })).ok).toBe(false)
+    expect((await request('file.resolve', { path: '../../../project/clip.MP4' })).ok).toBe(false)
+    expect(service.absoluteWorkspaceEntries).not.toHaveBeenCalled()
     expect((await request('file.resolve', { path: 'missing.py' })).ok).toBe(false)
     expect((await request('file.resolve', { path: '/second/../outside/' })).ok).toBe(false)
     expect((await request('file.resolve', { path: '/outside/report assets/' })).ok).toBe(false)

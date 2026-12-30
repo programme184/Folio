@@ -13,8 +13,7 @@ import {
   paperScrollTopForAnchor,
   paperWheelPixels,
   PaperDocument,
-  readPaperOutline,
-  tintPaperCanvas
+  readPaperOutline
 } from './PaperDocument'
 
 const pdf = vi.hoisted(() => {
@@ -180,11 +179,15 @@ describe('paper scroll layout', () => {
     expect(pdf.getDocument.mock.calls.length).toBe(loads)
   })
 
-  it('bakes the light paper color into the canvas instead of a live blend', async () => {
+  it('uses white paper and provides local image decoders', async () => {
     document.documentElement.setAttribute('data-theme', 'light')
     render(<PaperDocument data={new Uint8Array([1, 2, 3])} canAsk={false} />)
     await waitFor(() => expect(pdf.renders.length).toBeGreaterThan(0))
-    expect(pdf.renders[0]?.background).toBe('#f4ecd8')
+    expect(pdf.renders[0]?.background).toBe('#ffffff')
+    expect(pdf.getDocument).toHaveBeenCalledWith(expect.objectContaining({
+      useWasm: false,
+      wasmUrl: new URL('./pdf-decoders/', document.baseURI).href
+    }))
   })
 
   it('opens the contents from the top left and jumps to the heading', async () => {
@@ -362,25 +365,5 @@ describe('paper scroll math', () => {
     expect(capped[0]?.title).toBe('S0')
     expect(capped[399]?.title).toBe('S399')
     expect(await readPaperOutline({ ...pdf, async getOutline() { return null } })).toEqual([])
-  })
-
-  it('darkens white canvas pixels to the paper color once', () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = 8
-    canvas.height = 4
-    let compositeDuringFill = ''
-    const context = {
-      save: vi.fn(),
-      restore: vi.fn(),
-      fillRect: () => { compositeDuringFill = context.globalCompositeOperation },
-      globalCompositeOperation: 'source-over',
-      fillStyle: ''
-    }
-    vi.spyOn(canvas, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D)
-    tintPaperCanvas(canvas, '#f4ecd8')
-    expect(compositeDuringFill).toBe('darken')
-    expect(context.fillStyle).toBe('#f4ecd8')
-    expect(context.save).toHaveBeenCalledOnce()
-    expect(context.restore).toHaveBeenCalledOnce()
   })
 })

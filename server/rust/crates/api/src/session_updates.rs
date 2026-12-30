@@ -80,31 +80,104 @@ async fn update_inner(
         if !cwd.is_dir() {
             return Err(error(400, "working directory must be a directory"));
         }
-        patch["cwd"] = json!(cwd.to_string_lossy());
+        patch["cwd"] = json!(session_creation::session_path(cwd).to_string_lossy());
     }
     let directory = state.state_directory.clone();
     let events = state.events.clone();
-    #[cfg(unix)]
     let connection = state.codex_connections.clone();
-    #[cfg(unix)]
     let manager = state.codex_manager.clone();
     let default_backend = state.default_backend.clone();
     let now = session_creation::timestamp()?;
-    #[cfg(unix)]
     let lifecycle = match &state.turn_receipts {
         Some(receipts) => Some(receipts.lifecycle(&id).await?),
         None => None,
     };
+    if patch.as_object().is_some_and(|m| {
+        !m.is_empty()
+            && m.keys().all(|k| {
+                matches!(
+                    k.as_str(),
+                    "title"
+                        | "folder"
+                        | "auto_title_enabled"
+                        | "pinned"
+                        | "archived"
+                        | "subagent_limit"
+                )
+            })
+    }) && state.turn_receipts.is_some()
+    {
+        let mut attempts = 0;
+        loop {
+            let snapshot = state.sessions.snapshot().await?;
+            let row = snapshot
+                .records
+                .get(&id)
+                .ok_or_else(|| error(404, "session not found"))?;
+            if super::native_turn_events::enabled(&state, row) {
+                session_creation::validate(&patch, "codex")?;
+                let archive = patch["archived"] == true;
+                if row["archived"] == true && patch["archived"] == false {
+                    super::jobs::pause(&state, &id)?;
+                }
+                let runtime = json!({"backend":"codex","codex_provider":row["codex_provider"].as_str().unwrap_or("default"),
+                "provider_connection":row["provider_connection"].as_str().unwrap_or("default"),"model":row["model"],"effort":row["effort"]});
+                let apply_limit = patch.get("subagent_limit").is_some();
+                let result = state
+                    .sessions
+                    .transact(
+                        Command::Settings {
+                            id: id.clone(),
+                            input: Box::new(update::Request {
+                                patch: patch.clone(),
+                                runtime,
+                                defaults: session_creation::defaults(),
+                                max_prompt_chars: 100000,
+                                subagent_control: super::subagents::control(&state, row),
+                                default_backend: default_backend.clone(),
+                                now: now.clone(),
+                            }),
+                        },
+                        Some(snapshot.revision),
+                    )
+                    .await;
+                if let Err(e) = result {
+                    if e.status == 409
+                        && attempts < 3
+                        && state.sessions.snapshot().await?.revision != snapshot.revision
+                    {
+                        attempts += 1;
+                        continue;
+                    }
+                    return Err(e);
+                }
+                if archive {
+                    state.tunnels.retire(&id);
+                    state.questions.retire(&id);
+                    super::jobs::pause(&state, &id)?;
+                }
+                let current = state.sessions.snapshot().await?;
+                let row = current
+                    .records
+                    .get(&id)
+                    .ok_or_else(|| error(404, "session not found"))?;
+                if apply_limit {
+                    let _ = super::subagents::apply_idle(&state, row).await;
+                }
+                return super::native_turn_events::session(&state, row, false, None)
+                    .await
+                    .ok_or_else(|| error(503, "session projection unavailable"));
+            }
+            break;
+        }
+    }
     let receipt = state.sessions.committed_workflow(Box::new(move |snapshot| Box::pin(async move {
         let store = application_events::Store::open(&directory)?;
         store.recover(&snapshot)?;
         let row = snapshot.records.get(&id).ok_or_else(|| error(404, "session not found"))?;
         let journal = store.read(row)?;
         let evidence = Some(!journal.is_empty());
-        #[cfg(unix)]
         let facts=session_facts::for_row(connection.as_ref(),row,evidence,false).await;
-        #[cfg(not(unix))]
-        let facts=session_facts::pristine_summary(row,evidence);
         let facts=facts.ok_or_else(|| error(503, "native settings require runtime facts"))?;
         let backend = row["backend"].as_str().ok_or_else(|| error(503, "session backend unavailable"))?;
         session_creation::validate(&patch, backend)?;
@@ -115,7 +188,6 @@ async fn update_inner(
         let mut runtime = json!({"backend":prospective, "codex_provider":"default", "provider_connection":"default",
             "model":patch.get("model").cloned().unwrap_or_else(|| if backend_changed {Value::Null} else {row["model"].clone()}),
             "effort":patch.get("effort").cloned().unwrap_or_else(|| if changed_model || backend_changed {Value::Null} else {row["effort"].clone()})});
-        #[cfg(unix)]
         if let Some(connection)=&connection {runtime=connection.preview(row.as_ref().clone(),patch.clone()).await?;}
         let defaults = session_creation::defaults();
         let peers = snapshot.records.values().map(|row| row.as_ref().clone()).collect::<Vec<_>>();
@@ -139,10 +211,7 @@ async fn update_inner(
                 "session_id":id,"type":"backend_changed","ts":now,"old":change["old"],"new":change["new"]});
             pending_event = Some(event);
         }
-        #[cfg(unix)]
         let facts=session_facts::for_row(connection.as_ref(),&next,evidence,false).await;
-        #[cfg(not(unix))]
-        let facts=session_facts::pristine_summary(&next,evidence);
         let facts=facts.ok_or_else(|| error(503, "native updated session facts unavailable"))?;
         let public = projection::public_session(&next, &facts, false).map_err(Error::from)?;
         let outgoing = match pending_event.as_ref() {
@@ -150,9 +219,7 @@ async fn update_inner(
             None => None,
         };
         if let Some(event) = pending_event { store.prepare(&snapshot,&next,&[event])?; }
-        #[cfg(unix)]
         let schedule_id=id.clone();
-        #[cfg(unix)]
         let schedule_time=now.clone();
         Ok(CommittedStep::Commit {
             command:Command::Batch(vec![Command::Settings { id:id.clone(), input:Box::new(update::Request {
@@ -160,10 +227,8 @@ async fn update_inner(
                 subagent_control:facts["subagent_control"].clone(), default_backend, now,
             }) }, Command::Patch { id, mutation:event_metadata }]),
             next:Box::new(move |snapshot| Box::pin(async move {
-                #[cfg(unix)]
                 let _lifecycle = lifecycle;
                 store.recover(&snapshot)?;
-                #[cfg(unix)]
                 if let Some(manager)=manager && snapshot.records.get(&schedule_id).is_some_and(|row| row["_codex_provider_pending"].is_object()) {
                     manager.schedule_pending(&schedule_id,&schedule_time)?;
                 }

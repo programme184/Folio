@@ -1,6 +1,6 @@
 //! Bounded one-shot provider utilities with explicit environment and owned
 //! process groups. Raw output never enters error/Debug diagnostics.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
 mod worker;
 use crate::codex::{Delivery, Error, ErrorKind};

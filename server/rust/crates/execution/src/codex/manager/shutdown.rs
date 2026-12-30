@@ -27,12 +27,37 @@ impl Shutdown {
     }
 }
 impl Manager {
+    /// Called on a blocking worker after retirement. Exclude fresh opens
+    /// for the duration of one bounded atomic login replacement.
+    pub fn with_idle_login(&self, write: impl FnOnce() -> Result<()>) -> Result<()> {
+        let state = self.shared.state.lock().expect("native manager");
+        if state.closed
+            || !state.pending.is_empty()
+            || state.opening.keys().any(|k| k.identity.uses_cli_login())
+            || state
+                .generations
+                .values()
+                .any(|g| g.key.identity.uses_cli_login())
+        {
+            return Err(error(409, "Codex is using the current login"));
+        }
+        write()
+    }
     pub async fn retire_unused(&self) -> Result<usize> {
         self.start_retire()?.wait().await
     }
     /// Accepted eviction owns cleanup even when its waiter disappears.
     /// Shutdown joins this worker after fencing new requests.
     pub fn start_retire(&self) -> Result<Retirement> {
+        self.retirement(false)
+    }
+    /// Discard idle CLI generations on explicit sign-in refresh. Never
+    /// interrupt a live turn or change a pinned custom connection.
+    pub async fn reload_login(&self) -> Result<()> {
+        self.retirement(true)?.wait().await?;
+        Ok(())
+    }
+    fn retirement(&self, reload: bool) -> Result<Retirement> {
         let state = self.shared.state.lock().expect("native manager");
         if state.closed {
             return Err(error(503, "native manager is closed"));
@@ -41,31 +66,53 @@ impl Manager {
         let task = self
             .shared
             .operations
-            .start(move |_| async move { Ok(this.retire_owned().await) })
+            .start(move |_| async move { Ok(this.retire_owned(reload).await) })
             .map_err(|_| error(409, "native manager retirement admission is full or closed"))?;
         Ok(Retirement { task })
     }
-    async fn retire_owned(&self) -> Result<usize> {
-        let retired = {
+    async fn retire_owned(&self, reload: bool) -> Result<usize> {
+        let (retired, busy) = {
             let mut state = self.shared.state.lock().expect("native manager");
+            if reload
+                && (!state.pending.is_empty()
+                    || state.opening.keys().any(|k| k.identity.uses_cli_login()))
+            {
+                return Err(error(
+                    409,
+                    "Wait for Codex startup and connection changes to finish",
+                ));
+            }
             let ids = state
                 .generations
                 .iter()
                 .filter(|(id, generation)| {
-                    !state.owners.values().any(|owner| owner.generation == **id)
-                        && generation.idle.retire_if_unused()
+                    (if reload {
+                        generation.key.identity.uses_cli_login()
+                    } else {
+                        !state.owners.values().any(|owner| owner.generation == **id)
+                    }) && generation.idle.retire_if_unused()
                 })
                 .map(|(id, _)| *id)
                 .collect::<Vec<_>>();
-            ids.into_iter()
+            let retired = ids
+                .into_iter()
                 .filter_map(|id| {
                     let generation = state.generations.remove(&id)?;
+                    if reload {
+                        state.owners.retain(|_, owner| owner.generation != id)
+                    }
                     if state.cache.get(&generation.key) == Some(&id) {
                         state.cache.remove(&generation.key);
                     }
                     Some(generation)
                 })
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            let busy = reload
+                && state
+                    .generations
+                    .values()
+                    .any(|g| g.key.identity.uses_cli_login());
+            (retired, busy)
         };
         let mut failure = None;
         for generation in &retired {
@@ -76,6 +123,12 @@ impl Manager {
             if let Err(error) = generation.idle.close().await {
                 failure = Some(error);
             }
+        }
+        if busy {
+            return Err(error(
+                409,
+                "Finish Codex work and unload active threads before reloading sign-in",
+            ));
         }
         failure.map_or(Ok(retired.len()), Err)
     }

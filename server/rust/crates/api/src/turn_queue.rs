@@ -29,6 +29,9 @@ pub(crate) fn event_type(event: &Value) -> bool {
 pub(crate) fn fold(events: &[Value]) -> Result<Queue, Error> {
     let mut queue = Queue::default();
     for event in events {
+        if event["forked"] == true {
+            continue;
+        }
         let id = &event["queued_id"];
         match event["type"].as_str() {
             Some("turn_queued") => {
@@ -61,6 +64,8 @@ pub(crate) fn fold(events: &[Value]) -> Result<Queue, Error> {
                     return Err(error(503, "native queue edit revision is uncertain"));
                 }
                 item["prompt"] = event["prompt"].clone();
+                item["chat_references"] = event["chat_references"].clone();
+                item["chat_route_revision"] = event["chat_route_revision"].clone();
                 item["message_revision"] = event["message_revision"].clone();
             }
             Some("turn_queue_reordered") => {
@@ -118,9 +123,9 @@ pub(crate) fn fold(events: &[Value]) -> Result<Queue, Error> {
 impl Queue {
     pub(crate) fn public(&self) -> Vec<Value> {
         self.pending.iter().enumerate().map(|(index, event)| json!({
-            "queued_id":event["queued_id"],"position":index+1,"prompt":event["prompt"],"file_ids":[],
-            "backend":"codex","model":event["model"],"effort":event["effort"],
-            "queued_at":event["ts"],"paused":self.paused,
+            "queued_id":event["queued_id"],"position":index+1,"prompt":event["prompt"],"file_ids":event["file_ids"],
+            "backend":event["backend"],"model":event["model"],"effort":event["effort"],
+            "queued_at":event["ts"],"paused":self.paused,"chat_references":event["chat_references"],
             "message_revision":event["message_revision"].as_u64().unwrap_or(0),
         })).collect()
     }
@@ -135,9 +140,24 @@ fn error(status: u16, message: &str) -> Error {
 
 /// Requires the same chat lifecycle gate as receipt admission. Prefer the
 /// live writer; a just-finished writer can be reopened without input replay.
-async fn publish(state: &ServiceState, id: &str, event: Value) -> Result<Events, Error> {
+pub(crate) async fn publish(state: &ServiceState, id: &str, event: Value) -> Result<Events, Error> {
+    publish_batch(state, id, vec![event]).await
+}
+pub(crate) async fn publish_batch(
+    state: &ServiceState,
+    id: &str,
+    mut events: Vec<Value>,
+) -> Result<Events, Error> {
+    // Both live delivery and cold replay require a backend on every native
+    // application event, including alerts emitted between provider turns.
+    for event in &mut events {
+        let fields = event
+            .as_object_mut()
+            .ok_or_else(|| error(422, "Invalid native event"))?;
+        fields.entry("backend").or_insert_with(|| json!("codex"));
+    }
     if let Some(journal) = state.turn_control.journal(id) {
-        match journal.append_wait(vec![event.clone()]).await {
+        match journal.append_wait(events.clone()).await {
             Ok(receipt) => {
                 return receipt
                     .wait()
@@ -154,7 +174,7 @@ async fn publish(state: &ServiceState, id: &str, event: Value) -> Result<Events,
     native_turn_events::observe(state.events.clone(), id.into(), &journal);
     let result = async {
         journal
-            .append_wait(vec![event])
+            .append_wait(events)
             .await
             .map_err(|_| error(503, "native queue write unavailable"))?
             .wait()
@@ -181,12 +201,22 @@ pub(crate) async fn enqueue(
     }
     let queued = uuid::Uuid::new_v4().simple().to_string();
     let position = queue.pending.len() + 1;
+    let plan = crate::inbox::references::plan(state, id, request, true).await?;
+    let routes = &plan.selected;
     let proof = publish(state, id, json!({
-        "type":"turn_queued","backend":"codex","id":uuid::Uuid::new_v4().simple().to_string(),
+        "type":"turn_queued","backend":row["backend"],"id":uuid::Uuid::new_v4().simple().to_string(),
         "ts":session_creation::timestamp()?,"queued_id":queued,"position":position,
-        "client_request_id":request["client_request_id"],"prompt":request["prompt"],"file_ids":[],
+        "skill_selection":request["skill_selection"],"chat_references":request["chat_references"],"chat_route_revision":crate::inbox::references::revision(&routes),
+        "purpose":request["purpose"],
+        "prompt_revision_reply":request["prompt_revision_reply"]==true,
+        "client_request_id":request["client_request_id"],"prompt":request["prompt"],"file_ids":request["file_ids"],
         "model":row["model"],"effort":row["effort"]
     })).await?;
+    if let Err(cause) = plan.commit(state).await {
+        publish(state,id,json!({"type":"turn_unqueued","backend":"codex",
+            "id":uuid::Uuid::new_v4().simple().to_string(),"ts":session_creation::timestamp()?,"queued_id":queued})).await?;
+        return Err(cause);
+    }
     Ok(Acceptance::new(
         json!({"queued":true,"queued_id":queued,"position":position}),
         proof,
@@ -208,7 +238,9 @@ pub async fn recover_started(state: &ServiceState) {
         return;
     };
     for (id, row) in rows.records.iter() {
-        if !native_turn_events::enabled(state, row) || !row["session_id"].is_string() {
+        if !native_turn_events::enabled(state, row)
+            || (row["backend"] == "codex" && !row["session_id"].is_string())
+        {
             continue;
         }
         let recovered = async {
@@ -230,8 +262,8 @@ pub async fn recover_started(state: &ServiceState) {
                 id,
                 json!({
                     "type": "turn_finished",
-                    "backend": "codex",
-                    "transport": "app-server",
+                    "backend": started["backend"],
+                    "transport": started["transport"],
                     "id": uuid::Uuid::new_v4().simple().to_string(),
                     "ts": session_creation::timestamp()?,
                     "run_id": started["run_id"],
@@ -267,7 +299,9 @@ pub fn resume(state: Arc<ServiceState>) {
             if state.events.closed() {
                 break;
             }
-            if native_turn_events::enabled(&state, row) && row["session_id"].is_string() {
+            if native_turn_events::enabled(&state, row)
+                && (row["backend"] != "codex" || row["session_id"].is_string())
+            {
                 let _ = promote(state.clone(), id.clone(), None).await;
             }
         }
@@ -280,7 +314,8 @@ fn promote(
     requested: Option<String>,
 ) -> Pin<Box<dyn Future<Output = Result<Option<Value>, Error>> + Send>> {
     Box::pin(async move {
-        if state.events.closed() {
+        let _gate = state.control.barrier.read().await;
+        if state.events.closed() || state.control.restarting() {
             return Err(error(503, "native queue is shutting down"));
         }
         let receipts = state
@@ -295,6 +330,16 @@ fn promote(
             .await
             .ok_or_else(|| error(503, "native queue journal unavailable"))?;
         let mut queue = fold(&snap.events)?;
+        // A provider delivery requires its own ledger claim. Never promote
+        // its body as a user prompt, including after a crash or Run Now.
+        if queue
+            .pending
+            .iter()
+            .find(|item| requested.as_ref().is_none_or(|k| item["queued_id"] == *k))
+            .is_some_and(is_delivery)
+        {
+            return Err(error(409, "Cross-chat delivery requires its ledger owner"));
+        }
         let mut interrupted = false;
         if queue.busy || state.turn_control.is_active(&id) {
             let Some(target) = &requested else {
@@ -329,7 +374,15 @@ fn promote(
         } else {
             None
         };
-        let Some(item) = item else { return Ok(None) };
+        let Some(item) = item else {
+            if !queue.paused && queue.pending.is_empty() {
+                crate::inbox::wake::idle(&state, &id, &snap.row).await?;
+            }
+            return Ok(None);
+        };
+        if is_delivery(item) {
+            return Err(error(409, "Cross-chat delivery requires its ledger owner"));
+        }
         let (_, mut result) = turn_admission::launch(
             state.clone(),
             &id,
@@ -345,6 +398,11 @@ fn promote(
     })
 }
 
+fn is_delivery(item: &Value) -> bool {
+    item["purpose"] == "cross_chat_handoff_delivery"
+        || item["cross_chat_envelope_id"].is_string()
+        || item["cross_chat_exchange_id"].is_string()
+}
 fn response(result: Result<Value, Error>) -> Response {
     match result {
         Ok(body) => Json(body).into_response(),
@@ -382,6 +440,13 @@ pub async fn remove(
             .await
             .ok_or_else(|| error(503, "native queue journal unavailable"))?;
         let queue = fold(&snap.events)?;
+        if queue
+            .pending
+            .iter()
+            .any(|q| q["queued_id"] == queued && is_delivery(q))
+        {
+            return Err(error(409, "Use Skip for a cross-chat delivery"));
+        }
         if !queue.pending.iter().any(|item| item["queued_id"] == queued) {
             return Err(error(404, "queued turn not found"));
         }
@@ -429,7 +494,9 @@ async fn update(
         let queue = fold(&snap.events)?;
         let index = queue.pending.iter().position(|item| item["queued_id"] == queued)
             .ok_or_else(|| error(404, "queued turn not found"))?;
+        if is_delivery(&queue.pending[index]){return Err(error(409,"Cross-chat deliveries cannot be edited or moved"))}
         let fields = body.as_object().ok_or_else(|| error(422, "invalid queue update"))?;
+        let mut authorization = crate::inbox::references::Plan::default();
         let mut event = if reorder {
             if fields.keys().any(|key| !["direction","expected_adjacent_queued_id"].contains(&key.as_str())) {
                 return Err(error(422,"invalid queue move"));
@@ -449,12 +516,19 @@ async fn update(
         } else {
             if fields.iter().any(|(key, value)| match key.as_str() {
                 "prompt" | "expected_message_revision" => false,
-                "file_ids" | "chat_references" | "team_references" => !value.as_array().is_some_and(Vec::is_empty),
+                "chat_references"=>!value.is_array(),
+                "file_ids" | "team_references" => !value.as_array().is_some_and(Vec::is_empty),
                 "client_capabilities" => !value.as_array().is_some_and(|values| values.len() <= 16 && values.iter().all(Value::is_string)),
                 _ => true,
             }) || !turn_admission::valid_prompt(&body["prompt"]) {
                 return Err(error(422,"native queue edit supports ordinary text only"));
             }
+            let previous=&queue.pending[index];
+            if !previous["purpose"].is_null() && body["chat_references"].as_array().is_some_and(|a|!a.is_empty()){
+                return Err(error(409,"Only regular queued messages accept chat mentions"));
+            }
+            authorization=crate::inbox::references::plan(&state,&id,&body,true).await?;
+            let routes=&authorization.selected;
             let revision = queue.pending[index]["message_revision"].as_u64().unwrap_or(0);
             if let Some(expected) = fields.get("expected_message_revision") {
                 if expected.as_u64().is_none() {
@@ -464,13 +538,24 @@ async fn update(
                     return Err(error(409,"the queued message changed before this edit"));
                 }
             }
-            json!({"type":"turn_queue_updated","queued_id":queued,"prompt":body["prompt"],
+            if revision > u64::MAX-2 { return Err(error(503,"native queue revision exhausted")); }
+            json!({"type":"turn_queue_updated","queued_id":queued,"prompt":body["prompt"],"chat_references":body["chat_references"],"chat_route_revision":crate::inbox::references::revision(routes),
                    "message_revision":revision.checked_add(1).ok_or_else(|| error(503,"native queue revision exhausted"))?})
         };
         event["id"] = json!(uuid::Uuid::new_v4().simple().to_string());
         event["ts"] = json!(session_creation::timestamp()?);
         event["backend"] = json!("codex");
         publish(&state, &id, event).await?;
+        if let Err(cause)=authorization.commit(&state).await {
+            // Restore the prior text and pinned grants without rewinding the revision counter.
+            let old=&queue.pending[index];
+            publish(&state,&id,json!({"type":"turn_queue_updated","backend":"codex",
+                "id":uuid::Uuid::new_v4().simple().to_string(),"ts":session_creation::timestamp()?,
+                "queued_id":queued,"message_revision":old["message_revision"].as_u64().unwrap_or(0)+2,
+                "prompt":old["prompt"],"chat_references":old["chat_references"],
+                "chat_route_revision":old["chat_route_revision"]})).await?;
+            return Err(cause);
+        }
         Ok(json!({"ok":true,"queued_id":queued}))
     }).await.unwrap_or_else(|_| Err(error(503, "native queue worker stopped"))))
 }

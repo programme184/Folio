@@ -21,8 +21,9 @@ function portFree(): Promise<boolean> {
 
 export async function startWindowsServer(settings: SettingsStore): Promise<void> {
   const root = join(process.resourcesPath, 'folio-server')
-  const python = join(root, 'runtime', 'python.exe')
-  if (!existsSync(python)) return
+  const native = existsSync(join(root, 'rust-preview.json'))
+  const executable = native ? join(root, 'agentsd.exe') : join(root, 'runtime', 'python.exe')
+  if (!existsSync(executable)) return
   const dir = join(app.getPath('userData'), 'local-server')
   const marker = join(dir, 'profile')
   const owned = existsSync(marker) ? readFileSync(marker, 'utf8') : ''
@@ -34,9 +35,16 @@ export async function startWindowsServer(settings: SettingsStore): Promise<void>
   const token = owned ? settings.accessToken(owned) : randomBytes(32).toString('hex')
   if (!token) throw new Error('Local server credentials unavailable')
   mkdirSync(dir, { recursive: true })
-  const child = spawn(python, ['-X', 'utf8', '-B', join(root, 'server', 'agent_server.py'), '--bind', '127.0.0.1', '--port', '7850'], {
+  const stateDir = join(dir, native ? 'rust-preview' : 'state')
+  const args = native
+    ? ['serve', '--state-dir', stateDir, '--codex-home', join(app.getPath('home'), '.codex'),
+        '--codex-bin', JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8')).codexBin]
+    : ['-X', 'utf8', '-B', join(root, 'server', 'agent_server.py')]
+  const child = spawn(executable, [...args, '--bind', '127.0.0.1', '--port', '7850'], {
     cwd: dir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
-    env: { ...process.env, AGENTSDOCK_STATE_DIR: join(dir, 'state'), AGENTS_SERVER_CONFIG_DIR: join(dir, 'config'),
+    env: { ...process.env, AGENTSDOCK_STATE_DIR: stateDir, AGENTS_SERVER_CONFIG_DIR: join(dir, 'config'),
+      ...(native ? { AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1', AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '1',
+        AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '1' } : {}),
       AGENTSDOCK_AGENT_TOKEN: token, FOLIO_MANAGED_SERVER: '1' }
   })
   child.stdin.on('error', () => {})

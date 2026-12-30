@@ -119,6 +119,21 @@ impl Settings {
     /// owners retain their revision; pending selections survive process exit.
     /// `verified` must come from trusted successful native probe evidence.
     pub async fn change(&self, input: Option<NewSelection>, verified: bool) -> Result<Value> {
+        self.apply_change(move |store| store.begin_change(input, verified))
+            .await
+    }
+    pub(super) async fn change_model(
+        &self,
+        expected: String,
+        model: Option<String>,
+    ) -> Result<Value> {
+        self.apply_change(move |store| store.begin_model_change(&expected, model.as_deref()))
+            .await
+    }
+    async fn apply_change(
+        &self,
+        begin: impl FnOnce(Store) -> credentials::Result<PendingChange> + Send + 'static,
+    ) -> Result<Value> {
         let this = self.clone();
         Ok(self
             .registry
@@ -129,7 +144,7 @@ impl Settings {
                     )?
                     .recover(&snapshot)?;
                     let store = this.store.clone();
-                    let change = Arc::new(disk(move || store.begin_change(input, verified)).await?);
+                    let change = Arc::new(disk(move || begin(store)).await?);
                     this.checkpoint(SettingsStage::Intent);
                     let previous = selection(
                         change

@@ -1,5 +1,11 @@
 # Rust server migration workspace
 
+The native desktop preview includes the synchronized Codex Side chat routes
+for sessions with a parent thread. They require native control authorization.
+Side conversations use a separate SQLite database and read-only Codex forks.
+The optional preview remains scoped to disposable state. See WINDOWS_PARITY.md
+for the tested boundaries and outstanding contracts.
+
 For isolated integration, `AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND=1` enables
 `POST /api/sessions/{id}/turns` on a server with `--codex-bin` and
 `--codex-home`. It accepts ordinary text and a client request ID in newly
@@ -41,8 +47,11 @@ The loopback desktop preview exposes `workspace_files` for the selected chat's
 working directory. Folio and Code OSS can list and search entries, open UTF-8
 text, and save existing files with an expected content revision. Workspace
 lookups use directory handles and reject symlink traversal. The capability is
-limited to the chat root. Absolute paths outside that root, SSH filesystems,
-binary previews, creation, rename and removal use separate contracts.
+limited to the chat root. Separate absolute path routes handle explicitly
+selected local files and directories. Directory listing and entry mutations
+require native control authorization. File reads, revision-checked saves and
+preview streams use ordinary authenticated transport. SSH targets are rejected.
+The Windows file preview is for isolated tests only (see WINDOWS_PARITY.md).
 
 Authenticated `POST /api/sessions` now creates unbound default-connection chats
 for all five backends. `PATCH /api/sessions/{id}` applies ordinary settings

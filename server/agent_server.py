@@ -96383,11 +96383,7 @@ def write_turn_receipt(path: Path, value: dict) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(path)
-    descriptor = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
+    fsync_parent_directory(path)
 
 
 def recover_turn_receipt(session_id: str, value: dict) -> dict | None:

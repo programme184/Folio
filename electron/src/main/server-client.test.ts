@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -2849,6 +2849,32 @@ describe('AgentServerClient live stream', () => {
     expect(response).toBe(serverResponse)
   })
 
+  it('streams the admitted range and leaves the upload descriptor open for its owner', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'folio-upload-'))
+    const path = join(directory, 'sample.txt')
+    const text = 'a'.repeat(70001)
+    await writeFile(path, text + 'excluded')
+    const file = await open(path, 'r')
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const chunks: Buffer[] = []
+      for await (const chunk of init.body as unknown as AsyncIterable<Buffer>) chunks.push(chunk)
+      const body = Buffer.concat(chunks)
+      expect(body.length).toBe(Number(new Headers(init.headers).get('content-length')))
+      expect(body.toString()).toContain(text)
+      expect(body.toString()).not.toContain('excluded')
+      return Response.json({ file: { id: 'uploaded' } })
+    })
+    try {
+      const client = new AgentServerClient('http://example.test:7850', 'secret')
+      const result = await client.uploadOpened('chat', { fd: file.fd, byteSize: text.length, filename: 'sample.txt' })
+      expect(result.id).toBe('uploaded')
+      expect((await file.stat()).size).toBe(text.length + 8)
+    } finally {
+      await file.close()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
   it('sends an inferred PNG content type with file uploads', async () => {
     class CapturedFormData {
       readonly parts = new Map<string, { value: unknown; filename?: string }>()
@@ -3810,7 +3836,6 @@ describe('AgentServerClient live stream', () => {
     await client.reviewCodexThread('chat one', {
       target: { type: 'baseBranch', branch: 'main' }
     })
-    await client.shellCodexThread('chat one', { command: 'git status --short', confirmed: true })
     await client.codexBackgroundTerminals('chat one')
     await client.terminateCodexBackgroundTerminal('chat one', {
       process_id: 'process/1',
@@ -3830,14 +3855,13 @@ describe('AgentServerClient live stream', () => {
       'http://example.test:7850/api/sessions/chat%20one/codex/compact',
       'http://example.test:7850/api/sessions/chat%20one/codex/rollback',
       'http://example.test:7850/api/sessions/chat%20one/codex/review',
-      'http://example.test:7850/api/sessions/chat%20one/codex/shell',
       'http://example.test:7850/api/sessions/chat%20one/codex/background-terminals',
       'http://example.test:7850/api/sessions/chat%20one/codex/background-terminals/terminate',
       'http://example.test:7850/api/sessions/chat%20one/codex/background-terminals/clean'
     ])
     expect(calls.every(([, init]) => new Headers(init.headers).get('X-AgentsDock-Token') === 'secret')).toBe(true)
     expect(calls.map(([, init]) => init.method ?? 'GET')).toEqual([
-      'GET', 'POST', 'POST', 'GET', 'GET', 'PUT', 'DELETE', 'POST', 'POST', 'POST', 'POST', 'GET', 'POST', 'POST'
+      'GET', 'POST', 'POST', 'GET', 'GET', 'PUT', 'DELETE', 'POST', 'POST', 'POST', 'GET', 'POST', 'POST'
     ])
     expect(JSON.parse(String(calls[2][1].body))).toEqual({ response: { decision: 'accept' } })
     expect(JSON.parse(String(calls[5][1].body))).toEqual({
@@ -3853,15 +3877,33 @@ describe('AgentServerClient live stream', () => {
       target: { type: 'baseBranch', branch: 'main' },
       delivery: 'inline'
     })
-    expect(JSON.parse(String(calls[10][1].body))).toEqual({
-      command: 'git status --short',
-      confirmed: true
-    })
-    expect(JSON.parse(String(calls[12][1].body))).toEqual({
+    expect(JSON.parse(String(calls[11][1].body))).toEqual({
       process_id: 'process/1',
       confirmed: true
     })
-    expect(JSON.parse(String(calls[13][1].body))).toEqual({ confirmed: true })
+    expect(JSON.parse(String(calls[12][1].body))).toEqual({ confirmed: true })
+  })
+
+  it('uses only the exact native route for confirmed Codex shell commands', async () => {
+    const input = { command: 'echo test', confirmed: true }
+    const calls: IncomingMessage[] = []
+    await withLocalHTTPServer(async (request, response) => {
+      calls.push(request)
+      expect(JSON.parse(await incomingBody(request))).toEqual(input)
+      response.setHeader('Content-Type', 'application/json')
+      response.end(JSON.stringify({ accepted: true }))
+    }, async baseURL => {
+      const client = new AgentServerClient(baseURL, 'fixture-token')
+      await expect(client.shellCodexThread('invalid/chat', input)).rejects.toThrow('route is invalid')
+      await expect(client.shellCodexThread('chat-1', input)).resolves.toEqual({ accepted: true })
+      client.dispose()
+    })
+    expect(calls).toHaveLength(1)
+    expect(calls[0].method).toBe('POST')
+    expect(calls[0].url).toBe('/api/sessions/chat-1/codex/shell')
+    expect(calls[0].headers['x-agentsdock-token']).toBe('fixture-token')
+    expect(calls[0].headers['sec-fetch-mode']).toBeUndefined()
+    expect(calls[0].headers.origin).toBeUndefined()
   })
 
   it('sets and clears Claude goals through the actual native HTTP transport', async () => {

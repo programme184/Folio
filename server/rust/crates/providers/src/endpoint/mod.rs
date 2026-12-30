@@ -3,6 +3,8 @@ mod capability;
 mod credentials;
 mod decode;
 mod discovery;
+mod probe;
+pub use probe::Gemini;
 mod target;
 #[cfg(test)]
 mod tests;

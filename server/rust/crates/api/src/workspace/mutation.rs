@@ -106,19 +106,35 @@ pub(super) async fn rename(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    with_workspace(state, id, move |ws| rename_entry(ws, body)).await
+    with_workspace(state, id, move |ws| rename_entry(ws, body, None)).await
 }
-fn rename_entry(ws: Workspace, body: Value) -> Result<Value> {
+pub(super) fn rename_entry(
+    ws: Workspace,
+    body: Value,
+    destination: Option<String>,
+) -> Result<Value> {
     let path = body["path"].as_str().ok_or_else(invalid_path)?;
-    let new = body["new_name"].as_str().ok_or_else(invalid_path)?;
+
     let rev = body["expected_revision"].as_str().unwrap_or_default();
     validate(&ws, rev)?;
     let components = parts(path)?;
     let (name, dirs) = components.split_last().ok_or_else(invalid_path)?;
-    if parts(new)?.len() != 1 || path.len() - name.len() + new.len() > 4096 {
+    let (target_dirs, new) = if let Some(target) = destination.as_deref() {
+        let mut target_parts = parts(target)?;
+        let new = target_parts.pop().ok_or_else(invalid_path)?;
+        (target_parts, new)
+    } else {
+        (
+            dirs.to_vec(),
+            body["new_name"].as_str().ok_or_else(invalid_path)?,
+        )
+    };
+    if parts(new)?.len() != 1
+        || (destination.is_none() && path.len() - name.len() + new.len() > 4096)
+    {
         return Err(invalid_path());
     }
-    if *name == new {
+    if *name == new && dirs == target_dirs {
         return Err(fail(
             StatusCode::BAD_REQUEST,
             "workspace_entry_unchanged",
@@ -127,26 +143,38 @@ fn rename_entry(ws: Workspace, body: Value) -> Result<Value> {
     }
     let _lock = WRITES.lock().expect("workspace writer");
     let parent = ws.directory(dirs)?;
+    let target = if dirs == target_dirs {
+        None
+    } else {
+        Some(ws.directory(&target_dirs)?)
+    };
+    let dest = target.as_ref().unwrap_or(&parent);
     let item = inspect(&parent, name)?;
     if item.revision != rev {
         return Err(changed());
     }
     #[cfg(unix)]
-    fs::renameat_with(&parent, *name, &parent, new, fs::RenameFlags::NOREPLACE)
+    fs::renameat_with(&parent, *name, dest, new, fs::RenameFlags::NOREPLACE)
         .map_err(|e| mutation_error(e.into()))?;
     #[cfg(windows)]
-    parent
-        .rename_handle(&item.handle, new)
+    dest.rename_handle(&item.handle, new)
         .map_err(mutation_error)?;
     let expected = item.identity;
     drop(item);
-    let moved = inspect(&parent, new)?;
+    let moved = inspect(dest, new)?;
     if moved.identity != expected {
         return Err(changed());
     }
     #[cfg(unix)]
     fs::fsync(&parent).map_err(io_error)?;
-    let destination = format!("{}{new}", &path[..path.len() - name.len()]);
+    #[cfg(unix)]
+    if target.is_some() {
+        fs::fsync(dest).map_err(io_error)?;
+    }
+    let destination = destination
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{}{new}", &path[..path.len() - name.len()]));
     let updated = json!({"name":new,"path":destination,"kind":moved.kind,
         "size":moved.size,"mtime_ns":moved.modified,"writable":moved.writable,
         "revision":moved.revision,"hidden":new.starts_with('.')});
@@ -160,7 +188,7 @@ pub(super) async fn delete(
 ) -> Response {
     with_workspace(state, id, move |ws| remove_entry(ws, query(raw))).await
 }
-fn remove_entry(ws: Workspace, q: Query) -> Result<Value> {
+pub(super) fn remove_entry(ws: Workspace, q: Query) -> Result<Value> {
     let path = q.get("path").ok_or_else(invalid_path)?;
     let rev = q.get("expected_revision").map_or("", String::as_str);
     validate(&ws, rev)?;

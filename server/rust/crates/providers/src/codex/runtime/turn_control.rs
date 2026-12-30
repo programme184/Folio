@@ -4,6 +4,49 @@ use super::{protocol, turns::Turn};
 use serde_json::{Value, json};
 use std::sync::Arc;
 impl Turn {
+    /// Capture the exact subscription boundary at stdin delivery. An item
+    /// queued before this write cannot belong to the confirmed request.
+    pub async fn confirmed_shell(
+        &self,
+        command: &str,
+        stop: tokio::sync::watch::Receiver<bool>,
+        mark: Arc<std::sync::atomic::AtomicU64>,
+    ) -> Result<(), Error> {
+        use std::sync::atomic::Ordering;
+        protocol::nonempty(command)?;
+        let owner = self.snapshot()?;
+        protocol::nonempty(&owner.turn_id)?;
+        let boundary = self
+            .runtime()
+            .inner
+            .owned
+            .state
+            .lock()
+            .expect("native ownership")
+            .turns
+            .get(&self.token())
+            .ok_or_else(|| Error::local(ErrorKind::Closed, "native turn owner closed"))?
+            .boundary
+            .clone();
+        let check = Arc::new(move || {
+            if *stop.borrow() {
+                return false;
+            }
+            mark.store(boundary.sequence.load(Ordering::Acquire), Ordering::Release);
+            true
+        });
+        let reply = self
+            .runtime()
+            .request(
+                "thread/shellCommand",
+                json!({"threadId":owner.thread_id,"command":command}),
+                None,
+                None,
+                Some(self.guard(Some(owner.turn_id), false, Some(check))),
+            )
+            .await?;
+        protocol::acknowledgement(reply.value)
+    }
     pub(super) fn guard(
         &self,
         expected: Option<String>,

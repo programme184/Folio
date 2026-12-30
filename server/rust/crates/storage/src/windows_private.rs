@@ -1,5 +1,8 @@
 //! Windows state files. Keep directory handles open without delete sharing so
 //! an ancestor cannot be renamed while a child operation is in progress.
+#[path = "private_directory/append.rs"]
+mod append;
+pub use append::Append;
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -68,6 +71,25 @@ pub struct Directory {
 }
 
 impl Directory {
+    pub fn validate(&self) -> io::Result<()> {
+        let current = Self::open(&self.path, true)?;
+        if current.file_identity()? != self.file_identity()? {
+            return Err(io::Error::other("private metadata directory changed"));
+        }
+        Ok(())
+    }
+    pub fn names(&self, limit: usize) -> io::Result<Vec<std::ffi::OsString>> {
+        self.validate()?;
+        let mut names = Vec::new();
+        for entry in self.read_entries()? {
+            if names.len() >= limit {
+                return Err(io::Error::other("too many directory entries"));
+            }
+            names.push(entry?.file_name());
+        }
+        self.validate()?;
+        Ok(names)
+    }
     pub fn open(path: &Path, _private: bool) -> io::Result<Self> {
         Self::pin(path.to_owned(), None)
     }
@@ -123,6 +145,12 @@ impl Directory {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         Ok(f)
+    }
+    pub fn open_read(&self, name: &str) -> io::Result<File> {
+        self.validate()?;
+        let file = self.open_regular(name)?;
+        self.validate()?;
+        Ok(file)
     }
     pub fn replace_text(
         &self,
@@ -397,6 +425,30 @@ impl Directory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn append_allows_readers_and_excludes_other_writers() -> io::Result<()> {
+        let temp = std::env::temp_dir().join(format!("folio-append-{}", std::process::id()));
+        fs::create_dir(&temp)?;
+        let open = || Directory::open(&temp, true);
+        let mut writer = Append::open(open()?, "journal")?;
+        writer.append(b"one\n")?;
+        assert!(Append::open(open()?, "journal").is_err());
+        assert_eq!(open()?.read("journal", 20)?.unwrap(), b"one\n");
+        let id = writer.checkpoint();
+        drop(writer);
+        let mut writer = Append::open(open()?, "journal")?;
+        assert_eq!(writer.checkpoint(), id);
+        writer.recover(|file| {
+            use std::io::Seek;
+            file.rewind()
+        })?;
+        writer.append(b"two\n")?;
+        assert_eq!(open()?.read("journal", 20)?.unwrap(), b"one\ntwo\n");
+        drop(writer);
+        fs::remove_file(temp.join("journal"))?;
+        fs::remove_dir(temp)
+    }
+
     #[test]
     fn metadata_checks_and_replacement() -> io::Result<()> {
         let temp = std::env::temp_dir().join(format!(

@@ -17,6 +17,11 @@ pub struct Resolved {
 /// Debug nor Serialize: never expose it in logs, public state or cache files.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RouteIdentity(pub(super) Option<[u8; 32]>);
+impl RouteIdentity {
+    pub fn uses_cli_login(&self) -> bool {
+        self.0.is_none()
+    }
+}
 impl Resolved {
     pub fn route_identity(&self) -> RouteIdentity {
         RouteIdentity(self.selection().and_then(Selection::route_identity))

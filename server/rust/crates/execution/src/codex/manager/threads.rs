@@ -110,6 +110,20 @@ impl Manager {
                 ));
             }
         };
+        // Keep the creation fence on uncertain delivery. Never inject a second
+        // copy on resume, or expose an unseeded thread to the next user turn.
+        let seeded = before["memory_seed"]
+            .as_str()
+            .filter(|v| !v.trim().is_empty() && before["memory_seed_used"] != true);
+        if let Some(memory) = seeded {
+            runtime.inject_memory(&thread, memory).await.map_err(|_| {
+                error(
+                    503,
+                    "Native handoff failed. Check the new thread before retrying.",
+                )
+            })?;
+        }
+        let used_memory = seeded.is_some();
         let store = self.shared.store.clone();
         let created = thread.clone();
         let scope = tokio::task::spawn_blocking(move || store.thread_authority(&created, true))
@@ -148,6 +162,9 @@ impl Manager {
                     let mut mutation = Mutation::default();
                     mutation.set.insert("session_id".into(), json!(created));
                     mutation.set.insert("backend_locked".into(), json!(true));
+                    if used_memory {
+                        mutation.set.insert("memory_seed_used".into(), json!(true));
+                    }
                     // A legacy/unpinned alias may share this SDK, but a fresh identity
                     // always gets the exact canonical revision attached at startup.
                     mutation.remove.push("_codex_creation_pending");
@@ -229,6 +246,8 @@ fn preparation_anchor(row: &Value) -> Value {
         row["system_prompt"],
         row["codex_permission_profile"],
         row["_fork_initializing"],
-        row["_codex_creation_pending"]
+        row["_codex_creation_pending"],
+        row["memory_seed"],
+        row["memory_seed_used"]
     ])
 }

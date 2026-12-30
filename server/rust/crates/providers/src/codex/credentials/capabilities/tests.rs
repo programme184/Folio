@@ -1,5 +1,7 @@
 use super::*;
-use std::{os::unix::fs::PermissionsExt, sync::Arc};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
 struct Root(std::path::PathBuf);
 impl Root {
     fn new() -> Self {
@@ -10,6 +12,7 @@ impl Root {
             uuid::Uuid::from_bytes(nonce).simple()
         ));
         std::fs::create_dir(&path).unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         Self(path)
     }

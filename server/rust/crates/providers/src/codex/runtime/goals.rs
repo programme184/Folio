@@ -17,7 +17,7 @@ pub struct GoalPatch {
     pub status: Option<Value>,
     pub token_budget: Option<Value>,
 }
-fn goal(value: Value, thread: &str) -> Result<Value, Error> {
+pub(super) fn goal(value: Value, thread: &str) -> Result<Value, Error> {
     if !value.is_object()
         || value["threadId"] != thread
         || !value["objective"].is_string()
@@ -35,7 +35,7 @@ fn goal(value: Value, thread: &str) -> Result<Value, Error> {
     Ok(value)
 }
 impl Runtime {
-    pub async fn set_goal(&self, thread: &str, patch: GoalPatch) -> Result<Value, Error> {
+    pub(super) fn goal_params(&self, thread: &str, patch: GoalPatch) -> Result<Value, Error> {
         protocol::nonempty(thread)?;
         self.claim_thread(thread)?;
         let mut params = json!({"threadId":thread});
@@ -75,6 +75,10 @@ impl Runtime {
             }
             params["tokenBudget"] = budget;
         }
+        Ok(params)
+    }
+    pub async fn set_goal(&self, thread: &str, patch: GoalPatch) -> Result<Value, Error> {
+        let params = self.goal_params(thread, patch)?;
         let result = protocol::object(
             self.request("thread/goal/set", params, None, None, None)
                 .await?

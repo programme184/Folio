@@ -42,6 +42,7 @@ pub(super) async fn run(spec: Spec, mut cancel: watch::Receiver<bool>) -> Result
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
+    #[cfg(unix)]
     if spec.private_outputs {
         // SAFETY: umask is the only syscall in this pre-exec callback.
         unsafe {
@@ -52,6 +53,7 @@ pub(super) async fn run(spec: Spec, mut cancel: watch::Receiver<bool>) -> Result
         }
     }
     let (mut child, mut signals) = crate::process::spawn(&mut command)?;
+    #[cfg(unix)]
     let pid = child.id().expect("spawned native command");
     let mut output = tokio::spawn(read(
         child.stdout.take().expect("stdout"),
@@ -73,6 +75,7 @@ pub(super) async fn run(spec: Spec, mut cancel: watch::Receiver<bool>) -> Result
         if *cancel.borrow() {
             break Err(cancelled());
         }
+        #[cfg(unix)]
         match crate::process::exited_unreaped(pid) {
             Ok(true) => break Ok(()),
             Ok(false) => (),
@@ -86,7 +89,10 @@ pub(super) async fn run(spec: Spec, mut cancel: watch::Receiver<bool>) -> Result
         tokio::select! {
             _=cancel.changed()=>break Err(cancelled()),
             _=tokio::time::sleep_until(deadline)=>break Err(Error::local(ErrorKind::Timeout,"native command timed out")),
-            _=signals.recv()=>(),
+            _=crate::process::wait_for_exit(&mut child, &mut signals)=>{
+                #[cfg(windows)]
+                break Ok(());
+            },
             result=&mut output,if stdout.is_none()=>match result {
                 Ok(Ok(bytes))=>stdout=Some(bytes),
                 Ok(Err(error))=>break Err(error),

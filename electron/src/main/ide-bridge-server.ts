@@ -126,6 +126,22 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
     if (!within(cwd, path)) throw new Error('Path is outside the IDE project.')
     return path.slice(cwd.length).replace(/^\//, '')
   }
+  // Explicit chat links can point to a sibling checkout under a mounted root.
+  // Resolve parent segments once from the chat cwd, never from search roots.
+  const chatLinkPath = (raw: string): string => {
+    const path = raw.replace(/\\/g, '/')
+    if (isAbsolute(path) || !path.split('/').includes('..')) return cleanPath(path)
+    const root = cwd.match(/^(?:[A-Z]:)?\//)?.[0]
+    if (!root || path.includes('\0')) throw new Error('Path is outside the IDE project.')
+    const parts = cwd.slice(root.length).split('/').filter(Boolean)
+    for (const part of path.split('/')) {
+      if (part === '..') {
+        if (!parts.pop()) throw new Error('Path is outside the IDE project.')
+      } else if (part && part !== '.') parts.push(part)
+    }
+    // The absolute-link branch checks the resulting path against the mounts.
+    return root + parts.join('/')
+  }
   const assertMountedRoot = <T extends { root: string }>(result: T): T => {
     if (result.root !== session.cwd) throw new Error('The chat working directory changed. Reopen this IDE project.')
     return result
@@ -573,7 +589,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
         case 'file.resolve': {
           const owner = currentSession.id
           const raw = stringArg(data.path, 4096)
-          const path = cleanPath(raw)
+          const path = chatLinkPath(raw)
           const directoryLink = /[\\/]$/.test(raw)
           const allowed = (kind: string) => kind === 'directory' || (!directoryLink && kind === 'file')
           const resolveEntry = async (absolute: string) => {

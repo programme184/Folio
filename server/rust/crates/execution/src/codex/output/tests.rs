@@ -241,8 +241,11 @@ fn native_failure_scope_and_late_prior_turns_cannot_replace_successor_output() {
 
 #[tokio::test]
 async fn completed_unicode_thinking_survives_actual_journal_commit_and_reopen() {
-    use std::{os::unix::fs::PermissionsExt, sync::Arc};
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let ownership = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(root.path()).unwrap());
     let journal = agentsdock_chat::delivery::Journal::open(ownership.clone(), "chat".into())

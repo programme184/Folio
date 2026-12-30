@@ -1,6 +1,8 @@
 //! Shared execution fence used by legacy and split service entry points.
 use crate::{LeaseError, StateLease};
-use std::fs::{self, File, OpenOptions};
+#[cfg(unix)]
+use std::fs::OpenOptions;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 /// Keep this value alive until all provider tasks and shutdown stragglers exit.

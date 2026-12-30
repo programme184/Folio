@@ -12,6 +12,11 @@ name = "native-codex-fixture"
 path = "fixtures/codex.rs"
 required-features = ["fixture-tools"]
 
+[[bin]]
+name = "native-cursor-fixture"
+path = "fixtures/cursor.rs"
+required-features = ["fixture-tools"]
+
 [dependencies]
 agentsdock-contracts = { path = "../contracts" }
 agentsdock-storage = { path = "../storage" }
@@ -25,6 +30,9 @@ indexmap = { version = "2.14.2", features = ["serde"] }
 reqwest = { version = "=0.12.28", default-features = false, features = ["rustls-tls", "gzip", "deflate"] }
 libc = "0.2"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "signal", "io-util", "io-std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp"] }
 
 [[example]]
 name = "codex_transport_driver"

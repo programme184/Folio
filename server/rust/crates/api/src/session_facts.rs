@@ -4,13 +4,21 @@ use serde_json::{Value, json};
 mod events;
 pub(crate) use events::public_event;
 
-#[cfg(unix)]
 pub async fn for_row(
     connection: Option<&agentsdock_execution::codex::Connections>,
     row: &Value,
     evidence: Option<bool>,
     summary: bool,
 ) -> Option<Value> {
+    if row["_native_import"] == 1
+        && evidence == Some(true)
+        && matches!(
+            row["latest_event_type"].as_str(),
+            Some("turn_finished" | "history_imported")
+        )
+    {
+        return imported(row);
+    }
     if row["codex_provider"] != "custom"
         && !row["_codex_provider_pending"].is_object()
         && row["_codex_provider_removed"] != true
@@ -40,15 +48,7 @@ pub async fn for_state(
     evidence: Option<bool>,
     summary: bool,
 ) -> Option<Value> {
-    #[cfg(unix)]
-    {
-        for_row(state.codex_connections.as_ref(), row, evidence, summary).await
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (state, summary);
-        pristine_summary(row, evidence)
-    }
+    for_row(state.codex_connections.as_ref(), row, evidence, summary).await
 }
 
 fn provider_base(row: &Value, evidence: Option<bool>) -> Option<Value> {
@@ -93,7 +93,6 @@ pub fn pristine_summary(row: &Value, event_file: Option<bool>) -> Option<Value> 
         "_codex_provider_pending",
         "_codex_provider_removed",
         "_codex_subagent_limit_applied",
-        "subagent_limit",
         "_emergency_alerts",
         "codex_goal",
         "_codex_provider_binding",
@@ -122,7 +121,7 @@ pub fn pristine_summary(row: &Value, event_file: Option<bool>) -> Option<Value> 
     // before any client has dismissed them. A stored dismissal needs its
     // revision check, so leave that case unavailable.
     if !row["_empty_chat_cleanup"].is_null()
-        && row["_empty_chat_cleanup"] != json!({"version":1,"dismissed_by":{}})
+        && !super::placeholder::valid(&row["_empty_chat_cleanup"])
     {
         return None;
     }
@@ -194,16 +193,41 @@ pub fn pristine_summary(row: &Value, event_file: Option<bool>) -> Option<Value> 
             return None;
         }
     }
+    baseline(row, backend)
+}
+
+/// A freshly imported, closed transcript has no active runtime. Require the
+/// native identity and its backend-specific binding to agree.
+pub(super) fn imported(row: &Value) -> Option<Value> {
+    let backend = row["backend"].as_str()?;
+    let field = match backend {
+        "codex" => "codex_thread_id",
+        "claude" => "claude_session_id",
+        "gemini" => "gemini_session_id",
+        "cursor" => "cursor_session_id",
+        _ => return None,
+    };
+    if !row["session_id"].is_string()
+        || row[field] != row["session_id"]
+        || row["codex_provider"] != "default"
+        || row["provider_connection"] != "default"
+        || row["backend_locked"] != true
+    {
+        return None;
+    }
+    baseline(row, backend)
+}
+fn baseline(row: &Value, backend: &str) -> Option<Value> {
     let mut facts = json!({
         "unread_recovery_pending":false,
         "maintenance":{},
         "subagent_control":{"supported":true,"scope":"chat","mode":"native_concurrent",
             "applies_to":"automatically_when_idle","reason":null,
             "message":"Saved changes apply automatically when this chat and its subagents are idle. Current work continues with its existing limit.",
-            "requested_limit":null,"effective_limit":null,"application_state":"next_start"},
+            "requested_limit":row["subagent_limit"],"effective_limit":null,"application_state":"next_start"},
         "provider_jobs_access":row.get("provider_jobs_access").filter(|v| !v.is_null()).cloned().unwrap_or(json!("full")),
         "claude_stop_fence_pending":false,
-        "codex_goal_time_budget_exhausted":false,
+        "codex_goal_time_budget_exhausted":super::codex_controls::exhausted(row),
         "codex_provider_choice":"default",
         "codex_provider_control":{
             "pending":false,"pending_reason":null,

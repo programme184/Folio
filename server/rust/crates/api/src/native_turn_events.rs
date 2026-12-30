@@ -11,7 +11,6 @@ use axum::{
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
-    os::unix::fs::MetadataExt,
     path::Path,
     sync::{
         Arc,
@@ -24,7 +23,9 @@ const READ_LIMIT: u64 = 16 * 1024 * 1024;
 static READERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 pub fn enabled(state: &ServiceState, row: &Value) -> bool {
-    state.turn_receipts.is_some() && row["_native_text_send"] == 1 && row["backend"] == "codex"
+    state.turn_receipts.is_some()
+        && row["_native_text_send"] == 1
+        && (row["backend"] == "codex" || crate::provider_runtime::supported(row))
 }
 
 pub(crate) async fn index(
@@ -38,12 +39,25 @@ pub(crate) async fn index(
         )
             .into_response();
     };
+    let groups = super::jobs::history::groups(&snapshot.events);
     let mut landmarks: Vec<Value> = Vec::new();
     for event in &snapshot.events {
-        if super::turn_queue::event_type(event) {
+        if event["type"] == "_event_sequence_checkpoint" || super::turn_queue::event_type(event) {
             continue;
         }
         if let Some(run) = event["run_id"].as_str() {
+            if let Some(group) = groups.get(run) {
+                if let Some(last) = landmarks.last_mut().filter(|v| v["key"] == *group) {
+                    last["end_seq"] = event["seq"].clone();
+                    if event["type"] == "turn_started" {
+                        last["run_count"] = json!(last["run_count"].as_u64().unwrap_or(0) + 1)
+                    }
+                } else {
+                    landmarks.push(json!({"key":group,"kind":"job","start_seq":event["seq"],"end_seq":event["seq"],
+                        "title":event["job_title"],"job_id":event["job_id"],"timestamp":event["ts"],"job_timeline_group_id":group,"run_count":1}));
+                }
+                continue;
+            }
             let key = format!("turn:{run}");
             if let Some(last) = landmarks.last_mut().filter(|item| item["key"] == key) {
                 last["end_seq"] = event["seq"].clone();
@@ -68,7 +82,7 @@ pub(crate) async fn index(
         }
     }
     Json(
-        json!({"session_id":id,"landmarks":landmarks,"event_count":snapshot.events.len(),
+        json!({"session_id":id,"landmarks":landmarks,"event_count":snapshot.events.iter().filter(|v|v["type"]!="_event_sequence_checkpoint").count(),
         "latest_seq":snapshot.events.last().map_or(Value::Null, |event| event["seq"].clone())}),
     )
     .into_response()
@@ -116,6 +130,21 @@ pub(crate) async fn persist_agent_tip(state: &ServiceState, id: &str) {
         return;
     }
     let mut mutation = Mutation::default();
+    if snapshot.row["backend"] == "codex" && snapshot.row["session_id"].is_string() {
+        mutation.set.insert(
+            "codex_compaction_count".into(),
+            json!(super::compaction::count(&snapshot.row, &snapshot.events)),
+        );
+        if snapshot.row["codex_thread_started_at"].is_null()
+            && let Some(first) = snapshot.events.iter().find(|e| {
+                e["type"] == "turn_started" && e["provider_thread_id"] == snapshot.row["session_id"]
+            })
+        {
+            mutation
+                .set
+                .insert("codex_thread_started_at".into(), first["ts"].clone());
+        }
+    }
     for (target, source) in [
         ("latest_agent_event_seq", "seq"),
         ("latest_agent_event_type", "type"),
@@ -148,13 +177,17 @@ pub async fn session(
         .await
         .ok()?;
     facts["provider_jobs_access"] = row["provider_jobs_access"].clone();
-    facts["subagent_control"] = json!({"supported":false});
+    facts["emergency_alert"] = row["emergency_alert"].clone();
+    facts["emergency_count"] = json!(row["_emergency_alerts"].as_array().map_or(0, Vec::len));
+    facts["subagent_control"] = super::subagents::control(state, row);
     let mut public = agentsdock_sessions::projection::public_session(row, &facts, summary).ok()?;
     if row["id"]
         .as_str()
         .is_some_and(|id| state.turn_control.is_active(id))
     {
-        public["codex_thread_status"] = json!({"type":"active","activeFlags":[]});
+        if row["backend"] == "codex" {
+            public["codex_thread_status"] = json!({"type":"active","activeFlags":[]});
+        }
     }
     if let Some(event) = latest {
         for (target, source) in [
@@ -252,7 +285,7 @@ pub(crate) async fn snapshot_under_gate(
     })
 }
 
-fn event_directory(root: &Path, id: &str) -> Option<Directory> {
+pub(super) fn event_directory(root: &Path, id: &str) -> Option<Directory> {
     Directory::open(root, true)
         .ok()?
         .open_child("sessions", true)
@@ -275,16 +308,28 @@ fn read_prefix(
         return None;
     }
     let mut bytes = Vec::new();
-    file.take(READ_LIMIT + 1).read_to_end(&mut bytes).ok()?;
-    let current = dir.open_read("events.jsonl").ok()?.metadata().ok()?;
-    if (stamp.dev(), stamp.ino()) != (current.dev(), current.ino())
-        || current.len() < bytes.len() as u64
-        || bytes.len() as u64 > READ_LIMIT
-    {
+    (&file).take(READ_LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    let reopened = dir.open_read("events.jsonl").ok()?;
+    let current = reopened.metadata().ok()?;
+    #[cfg(unix)]
+    let changed = {
+        use std::os::unix::fs::MetadataExt;
+        (stamp.dev(), stamp.ino()) != (current.dev(), current.ino())
+    };
+    #[cfg(windows)]
+    let changed = {
+        use agentsdock_storage::private_directory::identity;
+        identity(&file).ok()? != identity(&reopened).ok()?
+    };
+    if changed || current.len() < bytes.len() as u64 || bytes.len() as u64 > READ_LIMIT {
         return None;
     }
     let mut at = 0;
+    let mut prefix = agentsdock_sessions::application_events::ImportPrefix::default();
     let mut active = None;
+    let mut operation = None;
+    let current_thread = thread;
+    let mut segment: Option<String> = None;
     let mut result = Vec::new();
     for line in bytes.split(|b| *b == b'\n').take(through.try_into().ok()?) {
         let event: Value = serde_json::from_slice(line).ok()?;
@@ -292,7 +337,66 @@ fn read_prefix(
         if event["seq"].as_u64() != Some(at) || event["session_id"] != id {
             return None;
         }
-        let projected = if matches!(
+        if agentsdock_sessions::application_events::fork_copy(&event)
+            || agentsdock_sessions::application_events::fork_boundary(&event)
+        {
+            if at <= 1 || active.is_some() || !prefix.complete() || segment.is_some() {
+                return None;
+            }
+            if at > after {
+                result.push(project(&event, false)?)
+            }
+            continue;
+        }
+        // A rotation seals one contiguous provider history. Validate each
+        // segment against its own closing record and the last against the row.
+        let identity = match event["type"].as_str()? {
+            "history_imported" if event["pruned"] != true => event["provider_session_id"].as_str(),
+            "turn_started" | "codex_review_started" | "codex_shell_started" => {
+                event["provider_thread_id"].as_str()
+            }
+            _ => None,
+        };
+        if segment.is_none()
+            && let Some(t) = identity
+        {
+            if t.trim().is_empty() {
+                return None;
+            }
+            segment = Some(t.to_owned());
+        }
+        let thread = segment.as_deref();
+        let projected = if event["type"] == "codex_thread_rotated" {
+            let old = event["old_thread_id"].as_str()?;
+            if at <= 1
+                || active.is_some()
+                || old.trim().is_empty()
+                || thread.is_some_and(|t| t != old)
+                || event["backend"] != "codex"
+                || !event["summary_included"].is_boolean()
+            {
+                return None;
+            }
+            segment = None;
+            project(&event, false)?
+        } else if at > 1
+            && active.is_none()
+            && (event["type"] == "_event_sequence_checkpoint"
+                || prefix.complete()
+                    && event["type"] == "history_imported"
+                    && event["pruned"] == true)
+        {
+            session_facts::public_event(&event)?
+        } else if prefix.consume(&event)? {
+            if active.is_some()
+                || event["backend"] != "codex"
+                || event["type"] == "history_imported"
+                    && event["provider_session_id"].as_str() != thread
+            {
+                return None;
+            }
+            session_facts::public_event(&event)?
+        } else if matches!(
             event["type"].as_str(),
             Some("session_created" | "backend_changed")
         ) {
@@ -300,7 +404,44 @@ fn read_prefix(
                 return None;
             }
             session_facts::public_event(&event)?
-        } else if super::turn_queue::event_type(&event) {
+        } else if super::turn_queue::event_type(&event)
+            || matches!(
+                event["type"].as_str(),
+                Some(
+                    "subagent_state"
+                        | "session_forked"
+                        | "agent_notification"
+                        | "handoff_digest_started"
+                        | "handoff_digest_sent"
+                        | "handoff_digest_failed"
+                        | "codex_interaction_requested"
+                        | "codex_interaction_resolved"
+                        | "emergency_alert_raised"
+                        | "emergency_alert_acknowledged"
+                        | "artifact_created"
+                        | "artifact_error"
+                        | "codex_rollback"
+                        | "codex_compaction_started"
+                        | "codex_compaction_completed"
+                        | "codex_goal_updated"
+                        | "codex_goal_cleared"
+                        | "file_uploaded"
+                        | "prompt_revised"
+                        | "chat_conversation_message_deleted"
+                        | "chat_conversation_message_cancelled"
+                        | "chat_conversation_message_registered"
+                        | "chat_conversation_message_read"
+                        | "chat_conversation_message_received"
+                        | "cross_chat_handoff_cancelled"
+                        | "cross_chat_exchange_cancelled"
+                        | "cross_chat_exchange_leg_cancelled"
+                        | "agent_handoff_route_created"
+                        | "agent_handoff_route_updated"
+                        | "agent_handoff_route_deleted"
+                        | "workspace_changes_observed"
+                )
+            )
+        {
             if at == 1 {
                 return None;
             }
@@ -308,15 +449,45 @@ fn read_prefix(
         } else {
             let run = event["run_id"].as_str()?;
             match event["type"].as_str()? {
+                "codex_shell_started" | "codex_shell_finished"
+                    if active.as_deref() == Some(run)
+                        && operation.is_none()
+                        && event["operation_id"].is_string()
+                        && event["operation_id"] != run => {}
+                kind @ ("codex_review_started" | "codex_shell_started")
+                    if active.is_none()
+                        && event["operation_id"] == run
+                        && event["provider_thread_id"].as_str() == thread
+                        && thread.is_some() =>
+                {
+                    operation = Some(if kind == "codex_shell_started" {
+                        "codex_shell_finished"
+                    } else {
+                        "codex_review_finished"
+                    });
+                    active = Some(run.to_owned());
+                }
+                "codex_review_started" | "codex_shell_started" => return None,
                 "turn_started"
                     if active.is_none()
-                        && event["transport"] == "app-server"
+                        && matches!(
+                            (event["backend"].as_str(), event["transport"].as_str()),
+                            (Some("codex"), Some("app-server"))
+                                | (Some("claude"), Some("stream-json"))
+                                | (Some("gemini"), Some("acp"))
+                        )
                         && event["client_request_id"].is_string() =>
                 {
                     active = Some(run.to_owned())
                 }
                 "turn_started" => return None,
                 _ if active.as_deref() != Some(run) => return None,
+                kind if operation == Some(kind) && event["operation_id"] == run => {
+                    operation = None;
+                    active = None;
+                }
+                "codex_review_finished" | "codex_shell_finished" => return None,
+                "turn_finished" if operation.is_some() => return None,
                 "turn_finished" => active = None,
                 _ => (),
             }
@@ -324,7 +495,9 @@ fn read_prefix(
                 || event
                     .get("provider_thread_id")
                     .is_some_and(|v| v.as_str() != thread)
-                || event["type"] == "turn_started" && thread.is_none()
+                || event["type"] == "turn_started"
+                    && event["backend"] == "codex"
+                    && thread.is_none()
             {
                 return None;
             }
@@ -337,7 +510,10 @@ fn read_prefix(
             result.push(projected);
         }
     }
-    (at == through && at > 0).then_some(result)
+    if segment.is_some() && segment.as_deref() != current_thread {
+        return None;
+    }
+    (at == through && at > 0 && prefix.complete()).then_some(result)
 }
 
 struct Budget(usize);
@@ -355,11 +531,133 @@ impl Write for Budget {
 }
 
 fn project(event: &Value, live: bool) -> Option<Value> {
-    if event["backend"] != "codex" {
+    if !matches!(
+        event["backend"].as_str(),
+        Some("codex" | "claude" | "gemini")
+    ) {
         return None;
     }
     let fields: &[&str] = match event["type"].as_str()? {
+        "provider_bound" => &["provider_session_id"],
+        "claude_goal_updated" => &["goal"],
+        "claude_interaction_requested"
+        | "gemini_interaction_requested"
+        | "claude_interaction_resolved"
+        | "gemini_interaction_resolved" => &["interaction", "interaction_id"],
+        "subagent_state" => super::children::PUBLIC,
+        "cross_chat_handoff_cancelled" => super::inbox::deletion::FIELDS,
+        "cross_chat_exchange_cancelled" | "cross_chat_exchange_leg_cancelled" => {
+            super::inbox::cancellation::FIELDS
+        }
+        "chat_conversation_message_deleted"
+        | "chat_conversation_message_cancelled"
+        | "chat_conversation_message_registered"
+        | "chat_conversation_message_read"
+        | "chat_conversation_message_received" => super::inbox::deletion::FIELDS,
+        "agent_handoff_route_created"
+        | "agent_handoff_route_updated"
+        | "agent_handoff_route_deleted" => super::inbox::policy::FIELDS,
+        "codex_goal_updated" => &["goal", "time_budget_seconds", "time_budget_owner"],
+        "codex_goal_cleared" => &[],
+        "codex_rollback" => &["num_turns", "message"],
+        "agent_notification" => &["message", "notification_level", "notification_request_id"],
+        "handoff_digest_started" | "handoff_digest_sent" | "handoff_digest_failed" => &[
+            "digest_job_id",
+            "source_session_id",
+            "target_session_id",
+            "message",
+            "detail",
+            "queued_id",
+        ],
+        "codex_interaction_requested" => &["interaction"],
+        "codex_interaction_resolved" => &["interaction_id", "request_method", "resolution"],
+        "emergency_alert_raised" | "emergency_alert_acknowledged" => &[
+            "message",
+            "emergency_alert",
+            "emergency_alert_id",
+            "emergency_request_id",
+        ],
+        "session_forked" => &["child_id", "copied_events", "history_copy_error"],
+        "provider_session" | "history_imported" => &[
+            "provider_session_id",
+            "forked_from_provider_id",
+            "copied_events",
+            "history_copy_error",
+            "message",
+            "error",
+        ],
+        "artifact_error" => &["message", "error", "filename"],
+        "artifact_created" => &[
+            "artifact",
+            "publication_id",
+            "publication_digest",
+            "publication_index",
+            "publication_count",
+        ],
+        "turn_stopped" => &["message", "stopped"],
+        "turn_steered" => &[
+            "prompt",
+            "native_steer",
+            "provider_user_authored",
+            "native_goal_steer",
+        ],
+        "code_diff" => &["diff_files", "diff"],
+        "codex_thread_rotated" => &[
+            "old_thread_id",
+            "reason",
+            "rollout_bytes",
+            "compaction_count",
+            "summary_included",
+            "message",
+        ],
+        "codex_shell_started" | "codex_shell_finished" => &[
+            "operation_id",
+            "item_id",
+            "turn_id",
+            "command",
+            "unsandboxed",
+            "status",
+            "message",
+            "error",
+            "exit_code",
+        ],
+        "codex_review_started" | "codex_review_finished" => &[
+            "operation_id",
+            "turn_id",
+            "target",
+            "delivery",
+            "message",
+            "status",
+            "error",
+        ],
+        "codex_compaction_started" | "codex_compaction_completed" => &[
+            "compaction_id",
+            "item_id",
+            "operation_id",
+            "thread_id",
+            "turn_id",
+            "status",
+            "error",
+            "message",
+            "token_usage_before",
+            "token_usage_after",
+        ],
+        "workspace_changes_observed" => &["diff_files"],
+        "file_uploaded" => &["file"],
+        "prompt_revised" => &[
+            "replaces_prompt_event_id",
+            "replaces_prompt_event_seq",
+            "replaces_prompt_event_ts",
+            "replaces_prompt_run_id",
+            "replaces_prompt_backend",
+            "prompt",
+            "file_ids",
+            "chat_references",
+            "team_references",
+        ],
         "turn_started" => &[
+            "chat_references",
+            "prompt_revision_reply",
             "prompt",
             "file_ids",
             "model",
@@ -369,6 +667,10 @@ fn project(event: &Value, live: bool) -> Option<Value> {
             "queued_id",
         ],
         "turn_queued" => &[
+            "chat_route_revision",
+            "chat_references",
+            "skill_selection",
+            "prompt_revision_reply",
             "queued_id",
             "position",
             "prompt",
@@ -377,8 +679,21 @@ fn project(event: &Value, live: bool) -> Option<Value> {
             "effort",
             "client_request_id",
         ],
-        "turn_unqueued" => &["queued_id"],
-        "turn_queue_updated" => &["queued_id", "prompt", "message_revision"],
+        "turn_unqueued" => &[
+            "queued_id",
+            "remaining",
+            "message",
+            "reason",
+            "source_session_id",
+            "target_session_id",
+        ],
+        "turn_queue_updated" => &[
+            "queued_id",
+            "prompt",
+            "message_revision",
+            "chat_references",
+            "chat_route_revision",
+        ],
         "turn_queue_reordered" => &["positions"],
         "assistant_text" => &["text", "item_id"],
         "reasoning_summary" | "reasoning_text" => {
@@ -410,6 +725,17 @@ fn project(event: &Value, live: bool) -> Option<Value> {
         "provider_thread_id",
         "provider_turn_id",
         "provider_initial_turn_id",
+        "forked",
+        "forked_from_session_id",
+        "forked_from_seq",
+        "purpose",
+        "digest_job_id",
+        "cross_chat_envelope_id",
+        "cross_chat_exchange_id",
+        "cross_chat_exchange_leg_id",
+        "job_id",
+        "job_title",
+        "job_scheduled_run_at",
     ]) {
         if let Some(value) = event.get(key) {
             if live

@@ -17,7 +17,6 @@ GlobalWorkerOptions.workerSrc = workerUrl
 const MAX_PAGES = 80
 const PAPER_WIDTH_EPSILON = 2
 const PAPER_OUTPUT_SCALE_LIMIT = 2
-const LIGHT_PAPER_COLOR = '#f4ecd8'
 const PAGE_RENDER_MARGIN = '100% 0px'
 
 export function nextPaperWidth(current: number, measured: number): number {
@@ -108,17 +107,6 @@ export function paperPageScrollTop(
   const step = Math.max(1, clientHeight)
   if (action === 'down') return Math.min(max, scrollTop + step)
   return Math.max(0, scrollTop - step)
-}
-
-export function tintPaperCanvas(canvas: HTMLCanvasElement, color: string): void {
-  if (canvas.width < 1 || canvas.height < 1) return
-  const context = canvas.getContext('2d')
-  if (!context) return
-  context.save()
-  context.globalCompositeOperation = 'darken'
-  context.fillStyle = color
-  context.fillRect(0, 0, canvas.width, canvas.height)
-  context.restore()
 }
 
 const OUTLINE_NODE_LIMIT = 400
@@ -344,7 +332,6 @@ export function PaperDocument({ data, documentKey = null, notes = null, canAsk, 
   marksRef.current = marks
   const [width, setWidth] = useState(0)
   const [zoom, setZoom] = useState(1)
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
   const [pdfGeneration, setPdfGeneration] = useState(0)
   const [message, setMessage] = useState(t('papers.loading'))
   const [renderId, setRenderId] = useState(0)
@@ -412,13 +399,6 @@ export function PaperDocument({ data, documentKey = null, notes = null, canAsk, 
     }
   }, [holdToolbar, releaseToolbar])
   useEffect(() => {
-    const node = document.documentElement
-    const read = () => setTheme(node.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
-    const observer = new MutationObserver(read)
-    observer.observe(node, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => observer.disconnect()
-  }, [])
-  useEffect(() => {
     const element = scroller.current
     if (!element) return
     let timer = 0
@@ -449,7 +429,14 @@ export function PaperDocument({ data, documentKey = null, notes = null, canAsk, 
   useEffect(() => {
     const controller = new AbortController()
     setMessage(t('papers.loading'))
-    const task = getDocument({ data: data.slice(), disableRange: true, disableStream: true })
+    const task = getDocument({
+      data: data.slice(),
+      disableRange: true,
+      disableStream: true,
+      // Use local JS decoders without relaxing Electron's script policy.
+      useWasm: false,
+      wasmUrl: new URL('./pdf-decoders/', document.baseURI).href
+    })
     const cancelTask = () => { void task.destroy().catch(() => undefined) }
     controller.signal.addEventListener('abort', cancelTask, { once: true })
     void task.promise.then(pdf => {
@@ -499,7 +486,6 @@ export function PaperDocument({ data, documentKey = null, notes = null, canAsk, 
       pdf,
       width,
       zoom,
-      theme,
       indexes,
       getMarks: () => marksRef.current,
       isActive: () => !cancelled,
@@ -518,7 +504,7 @@ export function PaperDocument({ data, documentKey = null, notes = null, canAsk, 
       cancelled = true
       stop()
     }
-  }, [data, pdfGeneration, width, zoom, theme])
+  }, [data, pdfGeneration, width, zoom])
   useEffect(() => {
     const element = scroller.current
     if (!element || !indexes.current.length) return
@@ -641,13 +627,12 @@ async function presentPaper(input: {
   pdf: PDFDocumentProxy
   width: number
   zoom: number
-  theme: 'light' | 'dark'
   indexes: { current: PaperPageIndex[] }
   getMarks: () => PaperMark[]
   isActive: () => boolean
   bindCancel: (cancel: () => void) => void
 }): Promise<{ selectable: boolean; truncated: boolean } | null> {
-  const { root, pdf, width, zoom, theme, indexes, getMarks, isActive, bindCancel } = input
+  const { root, pdf, width, zoom, indexes, getMarks, isActive, bindCancel } = input
   indexes.current = []
   const count = Math.min(pdf.numPages, MAX_PAGES)
   const records: PageSlot[] = []
@@ -678,7 +663,7 @@ async function presentPaper(input: {
     queue = queue.then(async () => {
       record.queued = false
       if (!isActive() || !record.wanted || record.layer) return
-      await paintPage(record, root, theme, getMarks, indexes, isActive)
+      await paintPage(record, root, getMarks, indexes, isActive)
       paintMarks()
       await nextFrame()
     }).catch(() => {
@@ -789,7 +774,6 @@ function createPageSlot(page: PDFPageProxy, pageNumber: number, width: number, z
 async function paintPage(
   record: PageSlot,
   root: HTMLElement,
-  theme: 'light' | 'dark',
   getMarks: () => PaperMark[],
   indexes: { current: PaperPageIndex[] },
   isActive: () => boolean
@@ -804,7 +788,7 @@ async function paintPage(
     canvas: record.canvas,
     viewport: record.viewport,
     transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
-    background: theme === 'light' ? LIGHT_PAPER_COLOR : undefined
+    background: '#ffffff'
   })
   record.renderTask = renderTask
   const text = await textFor(record)
@@ -843,7 +827,6 @@ async function paintPage(
     record.canvas.height = 0
     return
   }
-  if (theme === 'light') tintPaperCanvas(record.canvas, LIGHT_PAPER_COLOR)
   tagTextDivs(layer.textDivs, layer.textContentItemsStr, record.pageNumber)
   if (indexes.current.length) applyPaperMarkClasses(root, indexes.current, getMarks())
 }

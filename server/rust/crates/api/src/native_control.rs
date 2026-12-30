@@ -33,7 +33,6 @@ pub fn routes() -> Router<Arc<ServiceState>> {
         )
 }
 
-#[cfg(unix)]
 async fn recover_completed(
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
@@ -41,7 +40,6 @@ async fn recover_completed(
     recover_run(state, id, false).await
 }
 
-#[cfg(unix)]
 async fn recover_terminal(
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
@@ -49,7 +47,6 @@ async fn recover_terminal(
     recover_run(state, id, true).await
 }
 
-#[cfg(unix)]
 async fn recover_run(state: Arc<ServiceState>, id: String, include_interrupted: bool) -> Response {
     use agentsdock_execution::codex::runs::{
         RecoveryStatus, reconcile_completed, reconcile_terminal,
@@ -91,16 +88,6 @@ async fn recover_run(state: Arc<ServiceState>, id: String, include_interrupted: 
     }
 }
 
-#[cfg(not(unix))]
-async fn recover_completed() -> Response {
-    recovery_unavailable()
-}
-
-#[cfg(not(unix))]
-async fn recover_terminal() -> Response {
-    recovery_unavailable()
-}
-
 fn recovery_unavailable() -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
@@ -112,7 +99,6 @@ fn recovery_unavailable() -> Response {
 /// Internal integration probe: exercise authorization -> persisted session ->
 /// manager credential selection -> live SDK metadata RPC without starting a
 /// thread or turn. Accepted RPC work survives HTTP waiter loss.
-#[cfg(unix)]
 async fn codex_lease_check(
     State(state): State<Arc<ServiceState>>,
     Path(id): Path<String>,
@@ -165,14 +151,6 @@ async fn codex_lease_check(
         )
             .into_response(),
     }
-}
-#[cfg(not(unix))]
-async fn codex_lease_check() -> Response {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(json!({"detail":"native Codex manager unavailable"})),
-    )
-        .into_response()
 }
 
 pub async fn authorize(

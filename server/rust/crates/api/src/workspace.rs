@@ -1,8 +1,15 @@
 //! Workspace file access confined to the selected chat's working directory.
 use super::ServiceState;
+pub(super) mod absolute;
+mod diffs;
 mod entry;
-mod media;
+pub(super) mod files;
+pub(super) mod git;
+pub(super) mod intelligence;
+pub(crate) mod media;
 mod mutation;
+pub(crate) mod observe;
+pub(super) mod process_logs;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, RawQuery, State},
@@ -53,6 +60,13 @@ fn modified_ns(meta: &Metadata) -> i64 {
 }
 pub fn routes() -> Router<Arc<ServiceState>> {
     Router::new()
+        .merge(absolute::file_routes())
+        .merge(files::routes())
+        .route("/api/sessions/{id}/diffs/{run}", get(diffs::patch))
+        .route(
+            "/api/sessions/{id}/diffs/{run}/observed-file",
+            get(diffs::observed),
+        )
         .route("/api/sessions/{id}/workspace", get(info))
         .route(
             "/api/sessions/{id}/workspace/entry",
@@ -62,11 +76,11 @@ pub fn routes() -> Router<Arc<ServiceState>> {
         )
         .route(
             "/api/sessions/{id}/workspace/preview",
-            get(media::serve::<true>),
+            get(media::serve::<true, false>),
         )
         .route(
             "/api/sessions/{id}/workspace/download",
-            get(media::serve::<false>),
+            get(media::serve::<false, false>),
         )
         .route("/api/sessions/{id}/workspace/entries", get(entries))
         .route("/api/sessions/{id}/workspace/search", get(search))
@@ -78,10 +92,17 @@ pub fn routes() -> Router<Arc<ServiceState>> {
         )
 }
 
-#[cfg(unix)]
+// Relative read, edit, preview and creation. Absolute workspace operations
+// have separate contracts and are not implied by this version.
+const WORKSPACE_VERSION: u8 = 4;
 pub fn capability() -> Value {
+    #[cfg(windows)]
+    if std::env::var("AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW").as_deref() != Ok("1") {
+        return json!({"available":false,"required":false,"version":1});
+    }
     json!({
-        "available": true, "required": false, "version": 1,
+        "available": true, "required": false, "version": WORKSPACE_VERSION,
+        "max_preview_file_bytes": media::limit(), "preview_media_types": media::types(),
         "max_text_file_bytes": MAX_TEXT, "relative_paths_only": true,
     })
 }
@@ -283,7 +304,8 @@ async fn info(State(state): State<Arc<ServiceState>>, Path(id): Path<String>) ->
         ws.open()?;
         Ok(json!({
             "root":ws.root,"name":ws.root.file_name().and_then(|name| name.to_str()).unwrap_or("/"),
-            "read_only":ws.archived,"capability_version":1,"max_text_file_bytes":MAX_TEXT,
+            "read_only":ws.archived,"capability_version":WORKSPACE_VERSION,"max_text_file_bytes":MAX_TEXT,
+            "max_preview_file_bytes":media::limit(),"preview_media_types":media::types(),
         }))
     })
     .await
@@ -349,17 +371,19 @@ async fn entries(
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Response {
-    with_workspace(state, id, |ws| {
-        let q = query(raw);
-        let path = q.get("path").map_or("", String::as_str);
-        let offset = number(&q, "offset", 0, 0, usize::MAX)?;
-        let limit = number(&q, "limit", 500, 1, 1000)?;
-        let fd = ws.directory(&parts(path)?)?;
-        let entries = directory_entries(&fd, path, ws.archived)?;
-        let total = entries.len();
-        let entries: Vec<_> = entries.into_iter().skip(offset).take(limit).collect();
-        Ok(json!({"root":ws.root,"path":path,"entries":entries,"total":total,"offset":offset,"limit":limit,"has_more":offset.saturating_add(entries.len())<total}))
-    }).await
+    with_workspace(state, id, move |ws| list_files(ws, query(raw))).await
+}
+fn list_files(ws: Workspace, q: Query) -> Result<Value> {
+    let path = q.get("path").map_or("", String::as_str);
+    let offset = number(&q, "offset", 0, 0, usize::MAX)?;
+    let limit = number(&q, "limit", 500, 1, 1000)?;
+    let fd = ws.directory(&parts(path)?)?;
+    let entries = directory_entries(&fd, path, ws.archived)?;
+    let total = entries.len();
+    let entries: Vec<_> = entries.into_iter().skip(offset).take(limit).collect();
+    Ok(
+        json!({"root":ws.root,"path":path,"entries":entries,"total":total,"offset":offset,"limit":limit,"has_more":offset.saturating_add(entries.len())<total}),
+    )
 }
 
 async fn search(
@@ -593,15 +617,16 @@ async fn read(
     Path(id): Path<String>,
     RawQuery(raw): RawQuery,
 ) -> Response {
-    with_workspace(state, id, |ws| {
-        let q = query(raw);
-        let path = q.get("path").map_or("", String::as_str);
-        let parts = parts(path)?;
-        let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
-        let fd = ws.directory(dirs)?;
-        Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+    with_workspace(state, id, move |ws| {
+        read_file(ws, query(raw).get("path").map_or("", String::as_str))
     })
     .await
+}
+fn read_file(ws: Workspace, path: &str) -> Result<Value> {
+    let parts = parts(path)?;
+    let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
+    let fd = ws.directory(dirs)?;
+    Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
 }
 
 async fn write(
@@ -609,107 +634,107 @@ async fn write(
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> Response {
-    with_workspace(state, id, move |ws| {
-        if ws.archived {
-            return Err(fail(
-                StatusCode::CONFLICT,
-                "workspace_read_only",
-                "Archived chats have read-only workspaces.",
-            ));
-        }
-        let path = body["path"].as_str().ok_or_else(invalid_path)?;
-        let parts = parts(path)?;
-        let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
-        let expected = body["expected_revision"]
-            .as_str()
-            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(conflict)?;
-        let text = body["content"]
-            .as_str()
-            .filter(|s| !s.contains('\0'))
-            .ok_or_else(invalid_path)?;
-        if text.len() > MAX_TEXT {
-            return Err(too_large());
-        }
-        let _guard = WRITES.lock().expect("workspace writer");
-        let fd = ws.directory(dirs)?;
-        let old = TextFile::open(&fd, name)?;
-        if !old.revision.eq_ignore_ascii_case(expected) {
-            return Err(conflict());
-        }
-        if !old.writable() {
-            return Err(fail(
-                StatusCode::FORBIDDEN,
-                "workspace_read_only",
-                "This file cannot be replaced safely.",
-            ));
-        }
-        #[cfg(windows)]
-        {
-            fd.replace_text(name, text.as_bytes(), || {
-                TextFile::open(&fd, name).is_ok_and(|f| f.writable() && f.revision == old.revision)
-            })
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::WouldBlock {
-                    conflict()
-                } else {
-                    std_io_error(e)
-                }
-            })?;
-            Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
-        }
-        #[cfg(unix)]
-        {
-            let temp = format!(".agentsdock-{}.tmp", uuid::Uuid::new_v4().simple());
-            let mut file = File::from(
-                fs::openat(
-                    &fd,
-                    &temp,
-                    OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL,
-                    Mode::RUSR | Mode::WUSR,
-                )
-                .map_err(io_error)?,
-            );
-            let result = (|| {
-                file.write_all(text.as_bytes()).map_err(std_io_error)?;
-                let created = file.metadata().map_err(std_io_error)?;
-                if (created.uid(), created.gid()) != (old.metadata.uid(), old.metadata.gid()) {
-                    fs::fchown(
-                        &file,
-                        Some(rustix::process::Uid::from_raw(old.metadata.uid())),
-                        Some(rustix::process::Gid::from_raw(old.metadata.gid())),
-                    )
-                    .map_err(io_error)?;
-                }
-                let mode = Mode::from_raw_mode((old.metadata.mode() & 0o777) as _);
-                fs::fchmod(&file, mode).map_err(io_error)?;
-                file.sync_all().map_err(std_io_error)?;
-                let latest = TextFile::open(&fd, name)?;
-                if !latest.writable()
-                    || latest.revision != old.revision
-                    || (
-                        latest.metadata.dev(),
-                        latest.metadata.ino(),
-                        latest.metadata.ctime(),
-                        latest.metadata.ctime_nsec(),
-                    ) != (
-                        old.metadata.dev(),
-                        old.metadata.ino(),
-                        old.metadata.ctime(),
-                        old.metadata.ctime_nsec(),
-                    )
-                {
-                    return Err(conflict());
-                }
-                fs::renameat(&fd, &temp, &fd, *name).map_err(io_error)?;
-                fs::fsync(&fd).map_err(io_error)?;
-                Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
-            })();
-            if result.is_err() {
-                let _ = fs::unlinkat(&fd, &temp, AtFlags::empty());
+    with_workspace(state, id, move |ws| write_file(ws, body)).await
+}
+fn write_file(ws: Workspace, body: Value) -> Result<Value> {
+    if ws.archived {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "workspace_read_only",
+            "Archived chats have read-only workspaces.",
+        ));
+    }
+    let path = body["path"].as_str().ok_or_else(invalid_path)?;
+    let parts = parts(path)?;
+    let (name, dirs) = parts.split_last().ok_or_else(invalid_path)?;
+    let expected = body["expected_revision"]
+        .as_str()
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(conflict)?;
+    let text = body["content"]
+        .as_str()
+        .filter(|s| !s.contains('\0'))
+        .ok_or_else(invalid_path)?;
+    if text.len() > MAX_TEXT {
+        return Err(too_large());
+    }
+    let _guard = WRITES.lock().expect("workspace writer");
+    let fd = ws.directory(dirs)?;
+    let old = TextFile::open(&fd, name)?;
+    if !old.revision.eq_ignore_ascii_case(expected) {
+        return Err(conflict());
+    }
+    if !old.writable() {
+        return Err(fail(
+            StatusCode::FORBIDDEN,
+            "workspace_read_only",
+            "This file cannot be replaced safely.",
+        ));
+    }
+    #[cfg(windows)]
+    {
+        fd.replace_text(name, text.as_bytes(), || {
+            TextFile::open(&fd, name).is_ok_and(|f| f.writable() && f.revision == old.revision)
+        })
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                conflict()
+            } else {
+                std_io_error(e)
             }
-            result
+        })?;
+        Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+    }
+    #[cfg(unix)]
+    {
+        let temp = format!(".agentsdock-{}.tmp", uuid::Uuid::new_v4().simple());
+        let mut file = File::from(
+            fs::openat(
+                &fd,
+                &temp,
+                OFlags::WRONLY | OFlags::CLOEXEC | OFlags::CREATE | OFlags::EXCL,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .map_err(io_error)?,
+        );
+        let result = (|| {
+            file.write_all(text.as_bytes()).map_err(std_io_error)?;
+            let created = file.metadata().map_err(std_io_error)?;
+            if (created.uid(), created.gid()) != (old.metadata.uid(), old.metadata.gid()) {
+                fs::fchown(
+                    &file,
+                    Some(rustix::process::Uid::from_raw(old.metadata.uid())),
+                    Some(rustix::process::Gid::from_raw(old.metadata.gid())),
+                )
+                .map_err(io_error)?;
+            }
+            let mode = Mode::from_raw_mode((old.metadata.mode() & 0o777) as _);
+            fs::fchmod(&file, mode).map_err(io_error)?;
+            file.sync_all().map_err(std_io_error)?;
+            let latest = TextFile::open(&fd, name)?;
+            if !latest.writable()
+                || latest.revision != old.revision
+                || (
+                    latest.metadata.dev(),
+                    latest.metadata.ino(),
+                    latest.metadata.ctime(),
+                    latest.metadata.ctime_nsec(),
+                ) != (
+                    old.metadata.dev(),
+                    old.metadata.ino(),
+                    old.metadata.ctime(),
+                    old.metadata.ctime_nsec(),
+                )
+            {
+                return Err(conflict());
+            }
+            fs::renameat(&fd, &temp, &fd, *name).map_err(io_error)?;
+            fs::fsync(&fd).map_err(io_error)?;
+            Ok(TextFile::open(&fd, name)?.response(&ws, path, name))
+        })();
+        if result.is_err() {
+            let _ = fs::unlinkat(&fd, &temp, AtFlags::empty());
         }
-    })
-    .await
+        result
+    }
 }

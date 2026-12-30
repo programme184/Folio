@@ -51,9 +51,12 @@ SYSTEM_PROMPT = (
 
 
 class SideQuestionError(Exception):
-    def __init__(self, status_code: int, message: str):
+    def __init__(self, status_code: int, message: str, *, reason: str = ""):
         super().__init__(message)
         self.status_code = status_code
+        self.public_code = (f"side_question_codex_{reason}" if reason in
+                            {"protocol", "context", "auth", "quota", "model"}
+                            else f"side_question_http_{status_code}")
 
 
 def capability():
@@ -232,7 +235,7 @@ async def terminate_isolated_process(proc, *, force_group: bool = False):
     with suppress(ProcessLookupError):
         if os.name == "posix":
             os.killpg(proc.pid, signal.SIGTERM)
-        else:
+        elif proc.returncode is None:
             proc.terminate()
     try:
         await asyncio.wait_for(proc.wait(), 1)
@@ -888,7 +891,7 @@ class SyncedSideChats:
         except Exception as exc:
             failed = True
             await self._finish(key, side_chat_id, request_id, "failed",
-                               error=f"side_question_http_{exc.status_code}" if isinstance(exc, SideQuestionError) else "side_question_failed")
+                               error=exc.public_code if isinstance(exc, SideQuestionError) else "side_question_failed")
         finally:
             if failed and handle is not None:
                 if self.handles.get(key) is handle:

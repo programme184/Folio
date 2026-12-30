@@ -6,7 +6,15 @@ import type { Session } from '@shared/types'
 import { setLocale } from '@shared/i18n'
 import { SideChatController } from '../lib/side-chat'
 import { useAppStore } from '../store/app-store'
-import { SideQuestionPanel } from './SideQuestionPanel'
+import { SideQuestionPanel, sideQuestionError } from './SideQuestionPanel'
+
+it('distinguishes native Codex failures without displaying provider details', () => {
+  setLocale('en')
+  const codes = ['context', 'model', 'auth', 'quota', 'protocol', 'unknown']
+  const messages = codes.map(code => sideQuestionError('side_question_codex_' + code))
+  expect(new Set(messages).size).toBe(codes.length)
+  expect(messages[0]).toContain('compact')
+})
 
 const session = { id: 'chat-a', title: 'Research', backend: 'codex' as const }
 const scope = { profileId: 'server-a', profileGeneration: 7 }

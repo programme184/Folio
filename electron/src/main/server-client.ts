@@ -1,4 +1,5 @@
-import { createReadStream, openAsBlob } from 'node:fs'
+import { openAsBlob, read } from 'node:fs'
+import { promisify } from 'node:util'
 import NativeWebSocket from 'ws'
 import { CODE_INTELLIGENCE_PROTOCOL, codeIntelligenceLanguage, parseCodeIntelligenceStatus, type CodeIntelligenceLanguage, type CodeIntelligenceStatus } from '../shared/code-intelligence'
 import { parseProviderUsage, type ProviderUsageSnapshot, type UsageBackend } from '../shared/provider-usage'
@@ -1609,7 +1610,9 @@ export class AgentServerClient {
   }
 
   shellCodexThread(sessionId: string, input: CodexShellInput): Promise<CodexOperationAccepted> {
-    return this.post(`/api/sessions/${encodeURIComponent(sessionId)}/codex/shell`, input)
+    return this.privilegedNativeRequest(`/api/sessions/${encodeURIComponent(sessionId)}/codex/shell`, {
+      method: 'POST', body: JSON.stringify(input)
+    })
   }
 
   codexBackgroundTerminals(sessionId: string): Promise<CodexBackgroundTerminalsSnapshot> {
@@ -3616,6 +3619,8 @@ function asciiUploadFilename(value: string): string {
   return fallback || 'upload'
 }
 
+const readUpload = promisify(read)
+
 function multipartFileBody(
   fd: number,
   byteSize: number,
@@ -3624,13 +3629,15 @@ function multipartFileBody(
 ): Readable {
   return Readable.from((async function * () {
     yield prefix
-    if (byteSize > 0) {
-      const file = createReadStream('', { fd, autoClose: false, start: 0, end: byteSize - 1 })
-      try {
-        for await (const chunk of file) yield chunk
-      } finally {
-        file.destroy()
-      }
+    // The upload grant owns fd. Destroying a ReadStream can close a borrowed
+    // descriptor even with autoClose disabled. Read only the admitted range.
+    let position = 0
+    while (position < byteSize) {
+      const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, byteSize - position))
+      const { bytesRead } = await readUpload(fd, chunk, 0, chunk.length, position)
+      if (!bytesRead) throw new Error('The admitted upload file was truncated.')
+      position += bytesRead
+      yield chunk.subarray(0, bytesRead)
     }
     yield suffix
   })())
@@ -3767,6 +3774,9 @@ function isPrivilegedNativeControlTarget(
       && ['path', 'expected_revision', 'recursive'].every(key => keys.includes(key))
       && keys.every(key => ['path', 'expected_revision', 'recursive', 'remote_host'].includes(key))
       && validRemoteHost
+  }
+  if (/^\/api\/sessions\/[A-Za-z0-9_-]{1,128}\/codex\/shell$/.test(path)) {
+    return !target.search && method === 'POST'
   }
   const syncedSideChat = /^\/api\/sessions\/[A-Za-z0-9_-]{1,128}\/side-chat(?:\/(?:requests\/)?[A-Za-z0-9_-]{1,128})?$/.exec(path)
   if (syncedSideChat) return !target.search && (path.endsWith('/side-chat') ? method === 'GET' || method === 'POST' : method === 'DELETE')

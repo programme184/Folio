@@ -94,6 +94,9 @@ pub struct Manager {
     shared: Arc<Shared>,
 }
 impl Manager {
+    pub fn stopping(&self) -> watch::Receiver<bool> {
+        self.shared.stopping.subscribe()
+    }
     pub(crate) fn run_context(&self) -> (std::path::PathBuf, watch::Receiver<bool>) {
         (
             self.shared.store.state_directory().to_owned(),
@@ -262,6 +265,37 @@ impl Manager {
         self.wake();
         Ok(Lease::new(id.to_owned(), generation, borrower))
     }
+    /// Only the current generation's live turn may invoke a provider tool.
+    pub fn matches_turn(
+        &self,
+        id: &str,
+        row: &serde_json::Value,
+        thread: &str,
+        turn: &str,
+    ) -> bool {
+        self.owner(id, row)
+            .ok()
+            .flatten()
+            .and_then(|g| g.idle.owned_runtime().active_turn(thread))
+            .and_then(|t| t.snapshot().ok())
+            .is_some_and(|t| {
+                !t.closed && !t.completed && t.turn_id == turn && t.thread_id == thread
+            })
+    }
+    /// Passive desktop inspection must never start a provider or load a thread.
+    pub fn observed_thread(
+        &self,
+        id: &str,
+        row: &serde_json::Value,
+    ) -> Result<Option<(u64, bool)>> {
+        let Some(generation) = self.owner(id, row)? else {
+            return Ok(None);
+        };
+        let loaded = routing::thread(row, &self.shared.options.default_backend)
+            .is_some_and(|t| generation.idle.owned_runtime().is_thread_loaded(&t));
+        Ok(Some((generation.id, loaded)))
+    }
+
     fn owner(&self, id: &str, row: &serde_json::Value) -> Result<Option<Arc<Generation>>> {
         let state = self.shared.state.lock().expect("native manager");
         if state.closed {

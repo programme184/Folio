@@ -171,7 +171,9 @@ impl Selection {
 mod tests {
     use super::*;
     use crate::codex::persistence::{Binding, ForkLedger};
-    use std::{os::unix::fs::PermissionsExt, sync::Arc};
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Arc;
     struct Root(std::path::PathBuf);
     impl Drop for Root {
         fn drop(&mut self) {
@@ -187,6 +189,7 @@ mod tests {
             uuid::Uuid::from_bytes(nonce).simple()
         )));
         std::fs::create_dir(&root.0).unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&root.0, std::fs::Permissions::from_mode(0o700)).unwrap();
         let owner = Arc::new(agentsdock_lifecycle::ProcessOwnership::acquire(&root.0).unwrap());
         let ledger = ForkLedger::open(owner).unwrap();

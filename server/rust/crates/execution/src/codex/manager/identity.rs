@@ -1,5 +1,68 @@
 use super::*;
 impl Manager {
+    pub async fn adopt_fork(&self, id: &str, thread: &str) -> Result<()> {
+        let row = self.row(id).await?;
+        self.shared
+            .forks
+            .adopt(id, thread, routing::scope(&row)?)
+            .await?;
+        Ok(())
+    }
+    /// Drop the retained owner only after the registry has durably detached
+    /// the old thread. No caller may borrow it during this transition.
+    pub async fn rotate_idle(
+        &self,
+        id: &str,
+        expected: &serde_json::Value,
+        mutation: agentsdock_sessions::Mutation,
+    ) -> Result<()> {
+        use agentsdock_sessions::registry::{Command, CommittedStep};
+        let gate = self.gate(id)?;
+        let _gate = gate.lock().await;
+        let row = self.row(id).await?;
+        if row.as_ref() != expected {
+            return Err(error(409, "Chat changed before rotation"));
+        }
+        let owner = self.owner(id, &row)?;
+        let _reservation = owner
+            .as_ref()
+            .map(|g| g.idle.reserve_rotation(id))
+            .transpose()?;
+        if let Some(owner) = owner
+            && let Some(t) = routing::thread(&row, &self.shared.options.default_backend)
+            && owner.idle.owned_runtime().is_thread_loaded(&t)
+        {
+            return Err(error(409, "Thread is still loaded"));
+        }
+        let session = id.to_owned();
+        self.shared
+            .registry
+            .committed_workflow(Box::new(move |snapshot| {
+                Box::pin(async move {
+                    if snapshot.records.get(&session) != Some(&row) {
+                        return Err(error(409, "Chat changed before rotation"));
+                    }
+                    Ok(CommittedStep::Commit {
+                        command: Command::Patch {
+                            id: session,
+                            mutation,
+                        },
+                        next: Box::new(|_| {
+                            Box::pin(async { Ok(CommittedStep::Done(serde_json::Value::Null)) })
+                        }),
+                    })
+                })
+            }))
+            .await?;
+        self.shared
+            .state
+            .lock()
+            .expect("native manager")
+            .owners
+            .remove(id);
+        self.wake();
+        Ok(())
+    }
     /// Internal post-creation port. The host first durably publishes/adopts the
     /// created native thread. This acknowledgement never creates a binding or
     /// permits an arbitrary thread-ID patch/rotation to reuse a live owner.

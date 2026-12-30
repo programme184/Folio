@@ -7,7 +7,6 @@ use crate::{
     command::Runner,
 };
 use serde_json::json;
-use std::os::unix::ffi::OsStrExt;
 use std::sync::{Arc, Mutex};
 use tokio::task::JoinHandle;
 pub(super) struct Context {
@@ -29,7 +28,9 @@ impl Context {
             .environment
             .iter()
             .filter(|(key, _)| {
-                let key = key.as_bytes();
+                #[cfg(windows)]
+                let key = key.to_ascii_uppercase();
+                let key = key.as_encoded_bytes();
                 ![
                     b"AGENTSDOCK".as_slice(),
                     b"ZENITHDOCK",
@@ -234,6 +235,7 @@ pub(super) async fn execute(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStringExt;
     #[test]
     fn sdk_environment_preserves_tls_configuration_and_home_without_run_authority() {
@@ -247,10 +249,11 @@ mod tests {
             ("OPENAI_API_KEY".into(), "normal-key".into()),
             ("https_proxy".into(), "unrelated".into()),
         ]);
-        environment.insert(
-            OsString::from_vec(b"AGENTSDOCK\xffAUTH".to_vec()),
-            "unrelated".into(),
-        );
+        #[cfg(unix)]
+        let hidden = OsString::from_vec(b"AGENTSDOCK\xffAUTH".to_vec());
+        #[cfg(windows)]
+        let hidden = OsString::from("AgentsDock_Test");
+        environment.insert(hidden.clone(), "unrelated".into());
         let context=Context {spec:Spec {executable:"/nonexistent".into(),workspace:"/synthetic/check".into(),environment},
             selected:Arc::new(NewSelection::parse(&json!({"base_url":"https://probe.example.invalid/v1","api_key":"probe-key","model":"model"})).unwrap()),
             evidence:Evidence::default(),tools:Tools::new().unwrap(),utilities:Runner::new(1).unwrap(),catalog:None,opening:None,client:None,runtime:None,handler:None};
@@ -272,6 +275,6 @@ mod tests {
         ] {
             assert!(!env.contains_key(&OsString::from(key)));
         }
-        assert!(!env.contains_key(&OsString::from_vec(b"AGENTSDOCK\xffAUTH".to_vec())));
+        assert!(!env.contains_key(&hidden));
     }
 }

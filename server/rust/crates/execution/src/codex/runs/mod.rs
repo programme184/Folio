@@ -19,6 +19,14 @@ use std::{
 use tokio::sync::{oneshot, watch};
 mod admission;
 mod pump;
+pub struct ShellRequest {
+    pub command: String,
+    pub reply: oneshot::Sender<Result<()>>,
+    pub observe: Box<dyn FnMut(&str, &Value, &mut Vec<Value>) -> bool + Send + Sync>,
+}
+/// Application telemetry is processed after native identity validation and
+/// before the same journal commit as the notification's projected output.
+pub type NoticeObserver = Box<dyn FnMut(&str, &Value, &mut Vec<Value>) + Send + Sync>;
 mod recovery;
 pub use admission::{Accepted, Admission, Launch, start_accepted, start_observed};
 pub use recovery::{
@@ -30,10 +38,18 @@ pub struct Stop {
     requested: watch::Sender<bool>,
 }
 impl Stop {
+    pub fn channel() -> (Self, watch::Receiver<bool>) {
+        let (requested, rx) = watch::channel(false);
+        (Self { requested }, rx)
+    }
     /// Idempotent and independent of the send/lifecycle lock. Never interrupts
     /// another turn or retires a generation shared by unrelated chats.
     pub fn request(&self) {
         self.request_once();
+    }
+
+    pub fn requested(&self) -> bool {
+        *self.requested.borrow()
     }
 
     fn request_once(&self) -> bool {
@@ -109,8 +125,7 @@ async fn start_inner(
         return Err(error(409, "previous native run requires recovery"));
     }
     let cleanup = journal.clone();
-    let (requested, mut stopped) = watch::channel(false);
-    let control = Stop { requested };
+    let (control, mut stopped) = Stop::channel();
     on_open(&journal, &control);
     let shutdown_stop = control.clone();
     let mut stop_watch = stopped.clone();
@@ -124,7 +139,15 @@ async fn start_inner(
         let result = {
             let stopped_by_shutdown = AtomicBool::new(false);
             let running = async {
-                let metadata = if let Some((admission, accepted)) = admission {
+                let mut observer=None;
+                let mut shells=None;
+                let metadata = if let Some((mut admission, accepted)) = admission {
+                    shells=admission.shell.take();
+                    if let Some(attach)=admission.requests.take()
+                        && let Some(stream)=lease.runtime()?.client().take_server_requests(){
+                            attach(stream);
+                        }
+                    observer=admission.observer.take();
                     let metadata = admission.metadata.clone();
                     let activity = lease.runtime()?.local_activity();
                     let result = if activity.active.contains(&thread) || activity.active_goals.contains(&thread) {
@@ -138,7 +161,7 @@ async fn start_inner(
                     Some(metadata)
                 } else { None };
                 let mut result = pump::consume(lease.runtime()?, &thread, prepared.run, prepared.input,
-                    prepared.overrides, &journal, &mut stopped).await?;
+                    prepared.overrides, &journal, &mut stopped,observer,shells).await?;
                 if let Some(metadata) = metadata {
                     if stopped_by_shutdown.load(Ordering::Relaxed) && result["terminal"]["stopped"] == true {
                         result["terminal"]["interrupted_by_shutdown"] = json!(true);
@@ -201,9 +224,13 @@ fn timestamp() -> Result<String> {
     let seconds =
         libc::time_t::try_from(seconds).map_err(|_| error(503, "native run clock overflow"))?;
     let mut utc = std::mem::MaybeUninit::<libc::tm>::uninit();
-    // SAFETY: valid aligned storage; gmtime_r initializes it on success.
+    // SAFETY: valid aligned storage initialized by the platform UTC conversion.
     let utc = unsafe {
-        if libc::gmtime_r(&seconds, utc.as_mut_ptr()).is_null() {
+        #[cfg(unix)]
+        let failed = libc::gmtime_r(&seconds, utc.as_mut_ptr()).is_null();
+        #[cfg(windows)]
+        let failed = libc::gmtime_s(utc.as_mut_ptr(), &seconds) != 0;
+        if failed {
             return Err(error(503, "native run clock conversion failed"));
         }
         utc.assume_init()

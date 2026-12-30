@@ -14,7 +14,9 @@ pub(crate) fn public_event(event: &Value) -> Option<Value> {
             if session["id"] != event["session_id"] {
                 return None;
             }
-            let facts = if session["codex_provider"] == "custom" {
+            let facts = if event["native_import"] == true {
+                imported(session)?
+            } else if session["codex_provider"] == "custom" {
                 let mut facts = provider_base(session, Some(true))?;
                 let catalog = public_catalog(&session["codex_provider_catalog"])?;
                 facts["codex_provider_choice"] = json!("custom");
@@ -30,6 +32,39 @@ pub(crate) fn public_event(event: &Value) -> Option<Value> {
             let session =
                 agentsdock_sessions::projection::public_session(session, &facts, false).ok()?;
             public.insert("session".into(), session);
+        }
+    } else if event["type"] == "_event_sequence_checkpoint" || event["_pruned_boundary"] == true {
+        public.insert("type".into(), json!("_event_sequence_checkpoint"));
+        // Private sequence slot. Page and stream projections omit it.
+    } else if event["type"] == "history_imported" && event["pruned"] == true {
+        public.insert("pruned".into(), json!(true));
+        public.insert("message".into(), json!(event["message"].as_str()?));
+    } else if event["imported"] == true {
+        let fields: &[&str] = match event["type"].as_str()? {
+            "history_imported" => &["provider_session_id", "message"],
+            "turn_started" => &[
+                "prompt",
+                "provider_history_sanitized",
+                "provider_user_authored",
+            ],
+            "assistant_text" | "reasoning_summary" => &["text", "phase", "item_id"],
+            "turn_finished" => &["result_text", "message"],
+            "provider_interruption" => &[],
+            _ => return None,
+        };
+        for k in fields.iter().copied().chain([
+            "run_id",
+            "backend",
+            "imported",
+            "metadata_only",
+            "provider_runtime_context",
+        ]) {
+            if let Some(v) = event.get(k) {
+                if !v.is_string() && !v.is_boolean() {
+                    return None;
+                }
+                public.insert(k.into(), v.clone());
+            }
         }
     } else if event["type"] == "backend_changed" {
         public.insert("old".into(), event["old"].clone());

@@ -1,4 +1,4 @@
-#![cfg(all(unix, feature = "fixture-tools"))]
+#![cfg(feature = "fixture-tools")]
 use agentsdock_providers::codex::{
     Client, Config, ErrorKind, Scope,
     runtime::{GoalPatch, Options, Runtime},
@@ -241,6 +241,28 @@ async fn goal_omission_null_integer_and_native_receipt_validation_stay_distinct(
     let error = runtime.get_goal("a").await.err().unwrap();
     assert!(error.request_sent());
     assert!(!error.safe_to_retry());
+    runtime.close().await;
+}
+#[tokio::test]
+async fn goal_resume_owns_early_native_turns_without_sending_a_prompt() {
+    let root = Root::new();
+    let runtime = root.runtime(Options::default()).await;
+    plan(&runtime,"thread/goal/set",json!({"events":[event("turn/started","a","A"),event("turn/completed","a","A"),event("turn/started","a","B")]})).await;
+    let patch = || GoalPatch {
+        status: Some(json!("active")),
+        ..GoalPatch::default()
+    };
+    let mut start = runtime.begin_goal_resume("a", patch(), None).unwrap();
+    let turn = start.turn();
+    assert!(runtime.begin_goal_resume("a", patch(), None).is_err());
+    assert_eq!(start.accept().await.unwrap()["status"], "active");
+    let snap = turn.snapshot().unwrap();
+    assert!(snap.retained && !snap.completed);
+    assert_eq!(snap.initial_turn_id, "A");
+    assert_eq!(snap.turn_id, "B");
+    assert_eq!(calls(&runtime, "thread/goal/set").await.len(), 1);
+    assert!(calls(&runtime, "turn/start").await.is_empty());
+    turn.close();
     runtime.close().await;
 }
 #[tokio::test]

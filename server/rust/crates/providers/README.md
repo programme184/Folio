@@ -17,6 +17,9 @@ starts once per `Client::start`; it is never silently replaced or replayed.
   default interactive responses.
 - `process`: Unix session/process-group ownership, signal-driven exit
   observation without reaping before group termination, and bounded shutdown.
+- `windows_process`: starts the child suspended, assigns it to a dedicated
+  kill-on-close Job Object, then resumes its primary thread. Cancellation,
+  normal exit and owner loss release the job and terminate descendants.
 - `runtime`: one-generation thread/load/name ownership, provisional/retained
   turns, guarded control and continuation, unsubscribe fences and native goals.
 - `runtime/forks`: bounded per-source operations, receive-order observations,

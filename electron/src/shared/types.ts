@@ -1887,6 +1887,7 @@ export type GatewayHealth = ServerComponentHealth & {
 
 export interface Health {
   ok: boolean
+  native_desktop_preview?: boolean
   /** Transport health stays available while durable chat admission recovers. */
   chat_readiness?: { ready: boolean; state: 'ready' | 'recovering' | 'failed'; message: string | null }
   state_dir?: string

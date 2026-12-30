@@ -2,9 +2,8 @@
 //! shrunken, incomplete or unbounded journal boundary.
 use super::*;
 use std::{
-    fs::{File, Metadata},
+    fs::File,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    os::unix::fs::MetadataExt,
 };
 const SCAN_LIMIT: u64 = 32 * 1024 * 1024;
 const RECORD_LIMIT: u64 = 16 * 1024 * 1024;
@@ -15,13 +14,26 @@ pub struct Stamp {
     modified: i128,
 }
 impl Stamp {
-    fn from(metadata: Metadata) -> Self {
-        Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
+    fn read(file: &File) -> io::Result<Self> {
+        let metadata = file.metadata()?;
+        #[cfg(unix)]
+        let (device, inode) = {
+            use std::os::unix::fs::MetadataExt;
+            (metadata.dev(), metadata.ino())
+        };
+        #[cfg(windows)]
+        let (device, inode) = agentsdock_storage::private_directory::identity(file)?;
+        let modified = metadata
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_nanos() as i128;
+        Ok(Self {
+            device,
+            inode,
             size: metadata.len(),
-            modified: metadata.mtime() as i128 * 1_000_000_000 + metadata.mtime_nsec() as i128,
-        }
+            modified,
+        })
     }
     pub(super) fn value(&self) -> Value {
         json!([self.device, self.inode, self.size, self.modified])
@@ -100,7 +112,7 @@ fn open(chat: &Directory) -> Result<Option<File>> {
 }
 pub(super) fn stamp(chat: &Directory) -> Result<Option<Stamp>> {
     open(chat)?
-        .map(|file| file.metadata().map(Stamp::from).map_err(disk))
+        .map(|file| Stamp::read(&file).map_err(disk))
         .transpose()
 }
 pub(super) fn recover(chat: &Directory, session: &str, receipt: &Value) -> Result<Option<Value>> {
@@ -112,7 +124,7 @@ pub(super) fn recover(chat: &Directory, session: &str, receipt: &Value) -> Resul
             Ok(None)
         };
     };
-    let through = Stamp::from(file.metadata().map_err(disk)?);
+    let through = Stamp::read(&file).map_err(disk)?;
     let offset = before.as_ref().map_or(0, |stamp| stamp.size);
     if let Some(before) = &before
         && (before.device != through.device

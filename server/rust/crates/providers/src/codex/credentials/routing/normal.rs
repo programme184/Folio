@@ -38,12 +38,11 @@ impl NativeSnapshot {
             let init=client.initialize_result().ok_or_else(unsupported)?;
             let version=init["userAgent"].as_str().and_then(|value|value.split_whitespace().next())
                 .and_then(|value|value.split_once('/')).map(|(_,version)|version.to_owned()).ok_or_else(unsupported)?;
-            let definition=if normal=="openai" {
+            let definition=if normal=="openai" && version=="0.177.1" {
                 // Independent config data matching pinned native configurable defaults. The
                 // SDK still owns auth, residency, policy and model execution.
                 // Reference: codex-rs/model-provider-info/src/lib.rs at
                 // openai/codex rust-v0.177.1 (Apache-2.0).
-                if version!="0.177.1"{return Err(unsupported());}
                 let mut definition=json!({"name":"OpenAI","wire_api":"responses","requires_openai_auth":true,
                     "supports_websockets":true,"supports_standalone_web_search":true,
                     "http_headers":{"version":version},"env_http_headers":{"OpenAI-Organization":"OPENAI_ORGANIZATION","OpenAI-Project":"OPENAI_PROJECT"}});
@@ -113,6 +112,8 @@ impl NativeSnapshot {
                 }
             } else if self.saved == super::super::configuration::PROVIDER
                 && self.normal == "openai"
+                // Only the alias bridge needs a pinned copy of the built-in definition.
+                && self.definition.is_object()
                 && !self.configured_saved
             {
                 configuration::append(&mut config, "model_provider", &json!(self.saved));

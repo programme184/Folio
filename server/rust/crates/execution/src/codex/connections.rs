@@ -94,6 +94,22 @@ impl Connections {
             }),
         })
     }
+    /// Read-only inventory probes use only the normal configured login, never
+    /// a custom chat's credential revision or an arbitrary project directory.
+    pub async fn account_client(&self) -> Result<agentsdock_providers::codex::Client> {
+        use agentsdock_providers::codex::{Client, Config};
+        let opts = &self.inner.options;
+        let unavailable = || error(503, "Codex CLI unavailable");
+        let exe = opts.executable.clone().ok_or_else(unavailable)?;
+        let cwd = PathBuf::from(
+            opts.environment
+                .get(std::ffi::OsStr::new("HOME"))
+                .ok_or_else(unavailable)?,
+        );
+        let mut config = Config::new(exe, cwd, opts.environment.clone());
+        config.request_timeout = std::time::Duration::from_secs(8);
+        Client::start(config).await.map_err(native)
+    }
     pub fn store(&self) -> Store {
         self.inner.store.clone()
     }
@@ -166,6 +182,19 @@ impl Connections {
             };
             this.schedule(change, &timestamp)?;
             this.status().await
+        })
+    }
+    pub fn default_model(
+        &self,
+        expected: String,
+        model: Option<String>,
+        timestamp: String,
+    ) -> Result<ConnectionRequest> {
+        self.start(move|this|async move{
+            let change=this.inner.settings.change_model(expected,model).await?;
+            this.schedule(change,&timestamp)?;
+            let current=this.status().await?;
+            Ok(json!({"backend":"codex","revision":current["credential_id"],"default_model":current["model"]}))
         })
     }
     pub fn reset(&self, timestamp: String) -> Result<ConnectionRequest> {

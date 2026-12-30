@@ -26,6 +26,9 @@ impl std::fmt::Debug for Target {
     }
 }
 impl Target {
+    pub(super) fn reflects_key(&self, value: &str) -> bool {
+        value.contains(&self.key)
+    }
     pub(super) fn identity(&self) -> String {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();

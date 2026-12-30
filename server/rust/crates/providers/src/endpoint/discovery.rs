@@ -96,6 +96,10 @@ pub(super) async fn run(client: &reqwest::Client, target: &Target) -> Value {
                 .get("display_name")
                 .filter(|value| capability::truth(value))
                 .unwrap_or(&entry["name"]);
+            if target.reflects_key(model) || label.as_str().is_some_and(|v| target.reflects_key(v))
+            {
+                continue;
+            }
             inventory
                 .models
                 .push(json!({"value":model,"label":capability::label(label,model)}));

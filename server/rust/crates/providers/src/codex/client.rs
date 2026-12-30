@@ -40,7 +40,6 @@ pub struct Client {
     handle: Arc<Handle>,
 }
 impl Client {
-    #[cfg(unix)]
     pub async fn start(mut config: Config) -> Result<Self, Error> {
         if config.frame_limit == 0
             || config.pending_limit == 0
@@ -69,6 +68,18 @@ impl Client {
             observer: Mutex::new(None),
         });
         let mut command = Command::new(&config.executable);
+        // Without a bypass Windows can route local Responses requests through
+        // its system proxy, even when no proxy variables were inherited.
+        #[cfg(windows)]
+        if !config
+            .environment
+            .keys()
+            .any(|key| key.eq_ignore_ascii_case("NO_PROXY"))
+        {
+            config
+                .environment
+                .insert("NO_PROXY".into(), "localhost,127.0.0.1,::1".into());
+        }
         command
             .arg("app-server")
             .args(&config.app_server_args)
@@ -153,13 +164,6 @@ impl Client {
             return Err(error);
         }
         Ok(client)
-    }
-    #[cfg(not(unix))]
-    pub async fn start(_config: Config) -> Result<Self, Error> {
-        Err(Error::local(
-            ErrorKind::Protocol,
-            "native provider requires Unix process ownership",
-        ))
     }
     pub fn process_id(&self) -> u32 {
         self.handle.pid

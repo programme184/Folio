@@ -10,10 +10,43 @@ from unittest.mock import patch
 
 @unittest.skipUnless(os.name == "nt", "Windows runtime only")
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_codex_desktop_worker_only_fallback(self):
+        import windows_supervisor as supervisor
+        from subprocess import CompletedProcess
+
+        cli = self.root / "Desktop CLI" / "codex.exe"
+        cli.parent.mkdir()
+        cli.touch()
+        with patch.dict(os.environ, {"PATH": "original"}, clear=True), \
+                patch.object(supervisor.shutil, "which", return_value=None) as which, \
+                patch.object(supervisor.subprocess, "run") as run:
+            run.return_value = CompletedProcess([], 0, str(cli) + "\n")
+            worker = supervisor.worker_environment()
+            self.assertEqual(worker["CODEX_BIN"], str(cli))
+            self.assertEqual(worker["PATH"], str(cli.parent) + ";original")
+            self.assertNotIn("CODEX_BIN", os.environ)
+            run.side_effect = FileNotFoundError()
+            self.assertNotIn("CODEX_BIN", supervisor.worker_environment())
+            which.return_value = "installed"
+            self.assertEqual(supervisor.worker_environment()["PATH"], "original")
+            which.return_value = None
+            os.environ["CODEX_BIN"] = "configured"
+            self.assertEqual(supervisor.worker_environment()["CODEX_BIN"], "configured")
+            self.assertEqual(run.call_count, 2)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_turn_receipt_can_be_created_and_replaced(self):
+        import json
+        import agent_server as server
+        path = self.root / "turn-receipts" / "request.json"
+        for status in ("pending", "completed"):
+            server.write_turn_receipt(path, {"status": status})
+            self.assertEqual(json.loads(path.read_text()), {"status": status})
+            self.assertFalse(path.with_suffix(".tmp").exists())
 
     def test_process_crash_and_desktop_shutdown(self):
         import windows_supervisor

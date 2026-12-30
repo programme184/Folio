@@ -27,11 +27,14 @@ export async function passwordSSH<T>(destination: string, password: string, sign
         fail()
       }).once('close', fail)
       const exec: Exec = (command, input) => new Promise((ok, bad) => {
+        if (signal.aborted) return bad(new Error('SSH connection cancelled.'))
         client.exec(command, (error, channel) => {
           if (error) return bad(new Error('SSH command failed.'))
           let output = '', diagnostics = ''
-          channel.on('data', (chunk: Buffer) => { output = (output + chunk.toString()).slice(-65536) })
-          channel.stderr.on('data', (chunk: Buffer) => { diagnostics = (diagnostics + chunk.toString()).slice(-8192) })
+          channel.setEncoding('utf8')
+          channel.stderr.setEncoding('utf8')
+          channel.on('data', (chunk: string) => { output = (output + chunk).slice(-65536) })
+          channel.stderr.on('data', (chunk: string) => { diagnostics = (diagnostics + chunk).slice(-8192) })
           channel.on('error', () => bad(new Error('SSH transfer interrupted.')))
           channel.on('close', (code: number) => {
             if (code === 0) return ok(output)
@@ -39,7 +42,8 @@ export async function passwordSSH<T>(destination: string, password: string, sign
             const message = diagnostics.match(/AGENTSDOCK_PREFLIGHT_ERROR=([^\r\n]+)/)?.[1]
             bad(new Error(message || 'Remote setup failed. Check the SSH account, network and server prerequisites.'))
           })
-          channel.end(input)
+          // Remote sh requires LF. An uploaded archive must remain byte-exact.
+          channel.end(typeof input === 'string' ? input.replace(/\r\n/g, '\n') : input)
         })
       })
       client.once('ready', () => { void run(exec).then(resolve, reject) })

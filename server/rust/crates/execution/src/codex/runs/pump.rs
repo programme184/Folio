@@ -10,6 +10,8 @@ pub(super) async fn consume(
     overrides: Value,
     journal: &Journal,
     stopped: &mut watch::Receiver<bool>,
+    mut observer: Option<NoticeObserver>,
+    mut shells: Option<tokio::sync::mpsc::Receiver<ShellRequest>>,
 ) -> Result<Value> {
     if *stopped.borrow() {
         // No begin_turn call occurred. This is an application Stop outcome,
@@ -21,7 +23,7 @@ pub(super) async fn consume(
     }
     let mut projection = Projector::new(run, thread.to_owned())?;
     let mut starting = runtime
-        .begin_turn(thread, input, overrides, false, None)
+        .begin_turn(thread, input, overrides, shells.is_some(), None)
         .map_err(|_| error(503, "native turn could not be admitted"))?;
     let turn = starting.turn();
     let accepting = starting.accept();
@@ -32,6 +34,9 @@ pub(super) async fn consume(
     let mut deadline = None;
     let mut live_updates = 0u64;
     let mut stop_seen = false;
+    let mut pending = None;
+    let mut parent_terminal = None;
+    let mut shell_after = 0;
     loop {
         if *stopped.borrow() && !interrupted {
             let snapshot = turn
@@ -48,6 +53,22 @@ pub(super) async fn consume(
             }
         }
         tokio::select! {
+            request=async{shells.as_mut().unwrap().recv().await},if shells.is_some()=>{
+                let Some(request)=request else{shells=None;continue};
+                // Never queue a confirmed command behind a previous shell or a stop.
+                if request.reply.is_closed(){continue}
+                if pending.is_some()||!accepted||parent_terminal.is_some()||stop_seen||*stopped.borrow(){
+                    let _=request.reply.send(Err(error(409,"The turn cannot accept a shell command right now.")));
+                    continue
+                }
+                let mark=Arc::new(std::sync::atomic::AtomicU64::new(u64::MAX));
+                let sent=turn.confirmed_shell(&request.command,stopped.clone(),mark.clone()).await;
+                if !sent.as_ref().is_err_and(|e|e.safe_to_retry()){
+                    shell_after=mark.load(Ordering::Acquire);
+                    pending=Some(request.observe);
+                }
+                let _=request.reply.send(sent.map_err(|_|error(502,"Native shell request failed. Check the thread before retrying.")));
+            }
             result = &mut accepting, if !accepted => {
                 accepted = true;
                 if let Err(failure) = result {
@@ -65,10 +86,18 @@ pub(super) async fn consume(
                 let after = serde_json::from_str(journal.tip().as_str())
                     .map_err(|_| error(503, "native run journal cursor is invalid"))?;
                 let stop_requested = *stopped.borrow();
-                let effects = projection.push(notice.sequence, &notice.value, stop_requested, after, &timestamp)?
-                    .commit(journal, &timestamp).await?;
+                let mut effects = if parent_terminal.is_some(){super::super::output::Effects::default()}else{projection.push(notice.sequence, &notice.value, stop_requested, after, &timestamp)?};
+                if notice.sequence>shell_after&&let Some(callback)=pending.as_mut()&&callback(thread,&notice.value,&mut effects.durable){
+                    pending=None;
+                }
+                if let Some(observe)=observer.as_mut(){observe(thread,&notice.value,&mut effects.durable)}
+                let effects=effects.commit(journal,&timestamp).await?;
                 if effects.live_changed { live_updates += 1; }
-                if let Some(terminal) = effects.terminal {
+                if let Some(terminal)=effects.terminal{
+                    parent_terminal=Some(terminal);
+                    if pending.is_some(){deadline.get_or_insert_with(||tokio::time::Instant::now()+Duration::from_secs(60));}
+                }
+                if pending.is_none()&&let Some(terminal)=parent_terminal.take(){
                     // A native terminal is evidence even when turn/start ACK
                     // arrives later. Never wait for the ACK before consuming.
                     turn.close();

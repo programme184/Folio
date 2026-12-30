@@ -772,8 +772,10 @@ export class ServerSetupManager {
             if (!/^\d+\.\d+\.\d+(-beta\.\d+)?$/.test(version)) throw new Error('Invalid server version')
             const pinned: PinnedServerRelease = { version, track: 'beta', url: '', sha256: createHash('sha256').update(archive).digest('hex') }
             this.emitProgress(progress, { phase: 'install', message: 'Installing Folio server on ' + host + '…' })
-            await exec(remoteStageReceiveCommand('agents-server.tar.gz'), archive)
-            const output = await exec(command + ' false true false', remoteReleaseBootstrap(pinned))
+            const uploaded = await exec(remoteStageReceiveCommand('agents-server.tar.gz'), archive)
+            parseRemoteStagePath(uploaded, 'agents-server.tar.gz')
+            this.throwIfCancelled()
+            const output = await exec(command + (validated.teamHubHost ? ' true' : ' false') + ' true false', remoteReleaseBootstrap(pinned))
             server = output.split('\n').map(line => parseServerSetupResult(line.trim())).find(Boolean) || await discover()
           }
           if (!server) throw new Error('Server did not return connection details.')

@@ -11,6 +11,7 @@ from copy import deepcopy
 from contextlib import suppress
 import json
 from pathlib import Path
+import sys
 import tempfile
 
 from codex_app_server import CodexAppServerClient, CodexAppServerError, decline_server_request
@@ -103,17 +104,44 @@ def _supports_empty_turn_environments(schema: dict) -> bool:
         return False
 
 
+_WINDOWS_SIDE_CHAT = Path(sys.executable).with_name("folio-side-chat.exe") if sys.platform == "win32" else None
+
+
+async def _turn_failure(error):
+    if not isinstance(error, dict) or not _WINDOWS_SIDE_CHAT or not _WINDOWS_SIDE_CHAT.is_file():
+        return ""
+    # Only pass bounded diagnostic fields over stdin. Never replay a turn on
+    # a provider failure, since it may already have performed work.
+    payload = {key: value[:4096] for key in ("message", "codexErrorInfo")
+               if isinstance(value := error.get(key), str)}
+    with suppress(SideQuestionError):
+        return (await run_isolated_command(
+            [str(_WINDOWS_SIDE_CHAT), "failure"], prompt=json.dumps(payload),
+            cwd=str(_WINDOWS_SIDE_CHAT.parent), env={}, timeout=3,
+        )).strip()
+    return ""
+
+
 async def _verify_protocol(executable: str, temporary: str, env: dict, *, require_empty_environments=False):
     target = Path(temporary) / "schema"
     await run_isolated_command(
         [executable, "app-server", "generate-json-schema", "--experimental", "--out", str(target)],
         prompt="", cwd=temporary, env=env, timeout=15,
     )
+    source = target / "codex_app_server_protocol.v2.schemas.json"
+    if _WINDOWS_SIDE_CHAT and _WINDOWS_SIDE_CHAT.is_file():
+        mode = "isolated" if require_empty_environments else "fork"
+        result = await run_isolated_command(
+            [str(_WINDOWS_SIDE_CHAT), mode, str(source)],
+            prompt="", cwd=temporary, env={}, timeout=5,
+        )
+        if result.strip() == "ok":
+            return
+        raise SideQuestionError(503, "Update Codex to use native side chats", reason="protocol")
     try:
-        source = target / "codex_app_server_protocol.v2.schemas.json"
         if source.stat().st_size > 20 * 1024 * 1024:
             raise ValueError("schema too large")
-        schema = json.loads(source.read_text())
+        schema = json.loads(source.read_text(encoding="utf-8"))
         supported = supports_native_side_chat(schema)
         if require_empty_environments:
             supported = supported and _supports_empty_turn_environments(schema)
@@ -428,7 +456,8 @@ class NativeCodexSideChat:
                     elif method == "turn/completed":
                         completed = data.get("turn", {})
                         if completed.get("status") != "completed" or completed.get("error"):
-                            raise SideQuestionError(503, "Codex did not complete the side question")
+                            raise SideQuestionError(503, "Codex did not complete the side question",
+                                                    reason=await _turn_failure(completed.get("error")))
                         answer = "\n\n".join(answers.values()).strip()
                         if not answer:
                             raise SideQuestionError(502, "Codex did not return a side question answer")

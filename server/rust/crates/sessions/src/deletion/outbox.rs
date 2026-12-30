@@ -12,6 +12,57 @@ use std::{
     sync::{Arc, Mutex},
 };
 pub const NAME: &str = "session-cleanups.json";
+// The scheduler and cleanup worker both replace the whole jobs document.
+pub static JOBS_LOCK: Mutex<()> = Mutex::new(());
+pub const JOBS_LIMIT: usize = 32 * 1024 * 1024;
+
+fn retire_metadata(path: &std::path::Path, id: &str) -> io::Result<()> {
+    use agentsdock_storage::private_directory::Directory;
+    use rusqlite::{Connection, OpenFlags};
+    {
+        let _lock = JOBS_LOCK
+            .lock()
+            .map_err(|_| io::Error::other("jobs lock unavailable"))?;
+        let root = Directory::open(path, true)?;
+        if let Some(old) = root.read("jobs.json", JOBS_LIMIT)? {
+            let mut jobs: serde_json::Map<String, Value> = serde_json::from_slice(&old)?;
+            if jobs.iter().any(|(key, j)| {
+                j["id"] != *key
+                    || !j["session_id"].is_string()
+                    || (j["session_id"] == id && j["_native_interval"] != 1)
+            }) {
+                return Err(io::Error::other("unsupported job record"));
+            }
+            let count = jobs.len();
+            jobs.retain(|_, job| job["session_id"] != id);
+            if jobs.len() != count {
+                root.write(
+                    "jobs.json",
+                    &serde_json::to_vec(&jobs)?,
+                    Some(&old),
+                    JOBS_LIMIT,
+                )?;
+            }
+        }
+    }
+    let file = path.join("side_chats.sqlite3");
+    if file.try_exists()? {
+        let mut db = Connection::open_with_flags(
+            file,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )
+        .map_err(io::Error::other)?;
+        let tx = db.transaction().map_err(io::Error::other)?;
+        // A token rotation can leave more than one owner for the same session.
+        // Keep provider_threads to prevent rediscovering private fork history.
+        tx.execute("DELETE FROM receipts WHERE session=?", [id])
+            .map_err(io::Error::other)?;
+        tx.execute("DELETE FROM chats WHERE session=?", [id])
+            .map_err(io::Error::other)?;
+        tx.commit().map_err(io::Error::other)?;
+    }
+    Ok(())
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ticket {
@@ -232,6 +283,8 @@ impl Queue {
             self.guard()?;
             report.attempted += 1;
             let result = (|| {
+                retire_metadata(self.owner.state_directory(), &ticket.id)?;
+                self.guard()?;
                 let files = super::files::owned_files(
                     &self.owner.state_directory().join("files"),
                     &ticket.id,
@@ -268,6 +321,46 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interrupted_metadata_cleanup_replays_only_for_committed_session() {
+        let root = crate::deletion::tests::Root::new();
+        let owner = Arc::new(ProcessOwnership::acquire(&root.0).unwrap());
+        let queue = Queue::new(owner.clone());
+        let jobs = root.0.join("jobs.json");
+        let keep = json!({"id":"b","session_id":"other","_native_interval":1});
+        fs::write(
+            &jobs,
+            json!({"a":{"id":"a","session_id":"retired","_native_interval":1},"b":keep})
+                .to_string(),
+        )
+        .unwrap();
+        let db = rusqlite::Connection::open(root.0.join("side_chats.sqlite3")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE chats(session TEXT); INSERT INTO chats VALUES ('retired'),('other');",
+        )
+        .unwrap();
+        queue
+            .enqueue(&[Ticket::new("retired".into(), &json!({"id":"retired"})).unwrap()])
+            .unwrap();
+        let other = "other".to_owned();
+        assert_eq!(queue.drain([&other]).unwrap().remaining, 1);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&fs::read(&jobs).unwrap()).unwrap(),
+            json!({"b":keep})
+        );
+        db.execute_batch("CREATE TABLE receipts(session TEXT); INSERT INTO receipts VALUES ('retired'),('other');").unwrap();
+        assert_eq!(Queue::new(owner).drain([&other]).unwrap().completed, 1);
+        for table in ["chats", "receipts"] {
+            let rows: String = db
+                .query_row(
+                    &format!("SELECT group_concat(session) FROM {table}"),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(rows, "other");
+        }
+    }
     #[test]
     fn an_ambiguous_unlink_keeps_the_identity_reserved_until_absence_is_synchronized() {
         let root = crate::deletion::tests::Root::new();

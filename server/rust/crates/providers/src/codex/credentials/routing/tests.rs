@@ -1,7 +1,9 @@
 use super::super::{NewSelection, Store};
 use super::*;
 use serde_json::json;
-use std::{os::unix::fs::PermissionsExt, sync::Arc};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
 
 struct Root(std::path::PathBuf);
 impl Root {
@@ -13,6 +15,7 @@ impl Root {
             uuid::Uuid::from_bytes(nonce).simple()
         ));
         std::fs::create_dir(&path).unwrap();
+        #[cfg(unix)]
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         Self(path)
     }
@@ -134,6 +137,7 @@ fn prepared_credentials_do_not_authorize_foreign_committed_thread_binding() {
         serde_json::to_vec(&selected.binding().record()).unwrap(),
     )
     .unwrap();
+    #[cfg(unix)]
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     store.validate_bound_route(&evidence).unwrap();
     std::fs::write(

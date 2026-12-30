@@ -89,6 +89,13 @@ impl Page {
     }
 
     pub fn project(&self, session: Value, journal: &[Value]) -> Option<Value> {
+        if journal.iter().any(|v| v["type"] == "history_imported") {
+            let projected = journal
+                .iter()
+                .map(session_facts::public_event)
+                .collect::<Option<Vec<_>>>()?;
+            return self.project_native(session, &projected);
+        }
         // Store::read has already verified that these are contiguous creation
         // and backend-change events. Each is a separate semantic landmark;
         // both are omitted from the compact timeline.
@@ -141,12 +148,14 @@ impl Page {
 
     /// Native turns are a single timeline item anchored at turn_started.
     /// Keep a turn together when paging away from it.
-    #[cfg(unix)]
     pub fn project_native(&self, session: Value, journal: &[Value]) -> Option<Value> {
         let latest = journal.last()?.get("seq")?.as_u64()?;
         let journal: Vec<_> = journal
             .iter()
-            .filter(|event| !self.semantic || !super::turn_queue::event_type(event))
+            .filter(|event| {
+                event["type"] != "_event_sequence_checkpoint"
+                    && (!self.semantic || !super::turn_queue::event_type(event))
+            })
             .collect();
         let mut spans: Vec<&[&Value]> = Vec::new();
         let mut at = 0;

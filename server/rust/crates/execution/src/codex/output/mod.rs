@@ -47,6 +47,17 @@ pub struct Projector {
     failed: bool,
 }
 impl Projector {
+    /// A validated inline review receipt can precede all output without
+    /// a matching turn/started on the outer review operation.
+    pub fn for_review(run: String, thread: String, receipt: String) -> Result<Self> {
+        if receipt.is_empty() || receipt.len() > 512 || receipt.chars().any(char::is_control) {
+            return Err(error(409, "invalid review identity"));
+        }
+        let mut projector = Self::new(run, thread)?;
+        projector.current = receipt.clone();
+        projector.initial = receipt;
+        Ok(projector)
+    }
     pub fn new(run: String, thread: String) -> Result<Self> {
         if [run.as_str(), thread.as_str()]
             .iter()

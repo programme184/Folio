@@ -26,13 +26,13 @@ pub fn routes() -> Router<Arc<ServiceState>> {
             get(models).post(entered_models),
         )
 }
-fn error(status: u16, message: &str) -> Error {
+pub(super) fn error(status: u16, message: &str) -> Error {
     Error {
         status,
         message: message.into(),
     }
 }
-fn service(state: &ServiceState) -> Result<Connections> {
+pub(super) fn service(state: &ServiceState) -> Result<Connections> {
     state
         .ownership
         .validate()
@@ -42,7 +42,7 @@ fn service(state: &ServiceState) -> Result<Connections> {
         .clone()
         .ok_or_else(|| error(503, "native Codex connection service unavailable"))
 }
-fn response(result: Result<Value>) -> Response {
+pub(super) fn response(result: Result<Value>) -> Response {
     let mut response = match result {
         Ok(value) => Json(value).into_response(),
         Err(e) => (

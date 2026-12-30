@@ -50,7 +50,8 @@ signed production release. Direct desktop releases are built and notarized in
 CI, then pass through a reviewed GitHub draft. See
 [`../docs/DIRECT_RELEASES.md`](../docs/DIRECT_RELEASES.md).
 
-On Windows 10/11 x64, use PowerShell 7 from the repository root:
+On Windows 10/11 x64, install a native Rust toolchain supporting edition 2024
+for the packaged Codex CLI resolver. Use PowerShell 7 from the repository root:
 
 ```powershell
 cd electron

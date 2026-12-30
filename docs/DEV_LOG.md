@@ -2,6 +2,175 @@
 
 ## Unreleased
 
+- The desktop PDF reader bundles offline JPEG 2000 and JBIG2 decoders and displays untinted white pages in the light theme.
+
+- Windows password SSH setup normalizes shell script line endings, preserves
+  binary uploads and UTF-8 output, and verifies the remote staging path
+  before launching the installer.
+
+- The Windows Rust preview can keep its local listener running after
+  desktop exit. Its terminal lets Windows PowerShell find its own modules.
+
+- The Rust desktop preview advertises relative workspace previews and
+  file creation, supplies the required model catalog entries and supports
+  a configured loopback proxy for Windows Codex connections.
+
+- New chats on the Rust desktop preview use project-scoped writes for
+  the inherited full-access preset and read-only access without a project.
+
+- Windows desktop can opt into a local Rust preview with separate chat
+  storage. Closing the desktop also shuts down its managed Rust process.
+
+- The Rust preview accepts a same-server Codex @Chat picker selection as
+  consent to link two chats when the turn is accepted. Plain text grants
+  no access. Optional idle inbox checks remain disabled by default.
+  Server startup now explains state ownership conflicts.
+- Added opt-in Rust source for interactive shares and paired Team clients.
+  Native host integration and real-client validation remain pending.
+
+- The Rust server preview adds Claude and Gemini session controls, sign-in
+  handling, project artifact publication, mailbox exchanges, idle restarts
+  and signed update preparation. Native activation requires a separately
+  supervised installation and a signed binary for the host platform.
+  Provider chat creation remains gated. Functional acceptance is pending.
+
+- Windows Rust preview sessions can explicitly select workspace editing.
+  Read-only remains the default. The Codex CLI applied a patch in an
+  isolated project and the server retained its diff after restart. A
+  session fork now commits ownership before inspecting the child goal,
+  fixing an HTTP 503 during creation. The Electron client regression used
+  a local model fixture. Full desktop and Linux acceptance remain pending.
+
+- The Rust server preview adds source implementations for Codex chat
+  forks, handoff digests, questions, sign-in refresh, notifications,
+  emergency acknowledgements and session-scoped scheduled jobs. Mailbox
+  actions require a matching route permission. Public read-only snapshots
+  are behind a disabled-by-default feature. End-to-end validation is pending.
+
+- Folio IDE resolves explicit relative chat links from the chat working
+  directory, including sibling folders inside the mounted project. Links
+  outside the project remain blocked. Missing targets no longer look like
+  permission errors when their paths stay inside the project.
+  On desktop 1.0.12-beta.11 (41f9897f plus local changes) with server
+  1.0.12-beta.8, an offscreen Electron Markdown click reproduced the error.
+  A test harness forwarded the click to the IDE socket and native client.
+  The remote read succeeded for an existing sibling file and a stale link
+  reported a missing file. Full Code OSS editor display remains unverified.
+  Focused link, bridge and activation tests, TypeScript checks and the
+  production build passed. The local Windows installation (build 1281,
+  ec2bee5c plus the bridge change) passed isolated and installed startup
+  checks. No server update required.
+
+- Idle Codex chats in the Rust preview can start a fresh provider thread
+  while keeping the Folio conversation. The next thread receives a short
+  summary unless you opt out. Runtime details now include the thread file
+  size and completed compaction count.
+
+- The Rust preview accepts explicitly confirmed Codex shell commands in
+  idle chats and during ordinary turns. These commands run outside the
+  sandbox. Chat history retains their output and exit status.
+
+- Supported read-only Codex chats in the Rust preview can now run inline
+  reviews. The result stays in the conversation, and Stop interrupts an
+  active review.
+
+- Codex chats in the Rust preview now send live context usage to connected
+  clients. Automatic compaction appears in chat history. Usage notifications
+  do not consume message sequence numbers.
+
+- The Rust preview can compact context in idle, read-only Codex chats.
+  Chat history remains visible. Users can stop compaction and continue
+  the conversation. The server saves context usage reported by Codex
+  at the end of ordinary turns.
+
+- In supported read-only Codex chats, the Rust preview can start and
+  resume persistent goals. Time limits pause the goal and stop outstanding
+  work. Increase or clear an exhausted limit to resume. Pausing or clearing
+  a running goal also stops its pending turn.
+
+- The Rust preview lists Codex background terminals that report an OS
+  process ID. During a turn, the client can request the last 512 KiB or
+  up to 1,000 lines of an attached workspace log. Shared provider output
+  stays private.
+
+- The Rust preview can report duplicate imported messages and remove them
+  on explicit request. Cleanup compares the role and text after collapsing
+  whitespace. Repeated imported messages can match even across separate turns.
+  Preview the counts before applying cleanup.
+
+- The Rust preview can discover and batch-import local text history from
+  Claude, Codex, Cursor and Gemini. Cursor and Gemini discovery are opt-in.
+  Imported conversations retain their provider identity across restarts.
+  Opening an idle Claude or Codex chat checks for later messages in the
+  background. You can also retry the check manually. Cursor and Gemini
+  import a single snapshot. Resuming imported chats is still under development.
+
+- The Rust preview can verify custom connections, browse model lists, and
+  change defaults without replacing an existing chat's saved connection.
+  It also shows local CLI account metadata when available.
+- The Rust desktop preview lists managed terminal panes and captures output
+  from inactive windows. Closing a window invalidates its capture ID.
+- The Rust Windows preview discovers Pyright and TypeScript language servers
+  and keeps separate editors' unsaved buffers isolated within a workspace.
+- In the Rust desktop preview, Codex can discover paired chats, send agent
+  mail and read unread messages on demand. The inbox retains delivery and
+  read receipts across retries.
+- The Rust desktop preview shows handoff details and exchange history.
+  Users can retract unread mail, cancel exchanges and skip a specific queued
+  delivery while preserving other queued messages.
+- The Rust desktop preview supports reading and deleting inbox messages and
+  managing handoff routes. Opening the inbox preserves the agent's unread count.
+- The Rust desktop preview can delete idle native Codex chats. Cleanup of
+  attachments, scheduled jobs and Side Chat records resumes after interruption.
+- The Rust desktop preview reads saved patches and observed file comparisons
+  and supports authenticated binary forwarding to loopback services.
+- Codex users on the Rust preview can list and invoke local skills, inspect the
+  current login and model choices, reload an idle thread and use temporary
+  Side chats independently of synchronized history. Unsupported context
+  rollback now reports the CLI limitation.
+
+- The Rust preview supports editing a message in place and searching its
+  revised text. The desktop can request host diagnostics and check which
+  server addresses are available for sharing. Custom Codex endpoints keep
+  their usage separate from the default account.
+- The Rust preview can create, edit, run and delete interval, cron and RRULE jobs for
+  Codex chats. The job history groups consecutive runs and preserves
+  completed results after a restart. Archiving a chat pauses its schedules.
+- The native desktop preview can resume saved Codex threads, inspect active
+  runs and page through run traces. Server and per-chat subagent limits can
+  be saved while a turn runs and applied once the thread is idle.
+- Windows Rust preview terminals use ConPTY and retain output when the
+  desktop reconnects to the same running server. Codex background command
+  controls require explicit confirmation before stopping commands.
+- The Rust preview remembers dismissed empty chats separately on each
+  desktop. Changing a chat makes it visible again. The desktop can also read
+  Codex goal budgets and list the provider's permission profiles.
+- The Windows Rust preview supports workspace Git changes, file uploads
+  and downloads, chat search, event navigation and synced message and file
+  pins. Git actions check the reviewed revision before changing the index.
+- Desktop uploads now leave the file descriptor open for the component
+  that owns it, avoiding a second close after streaming the file.
+
+- The Rust desktop preview supports synchronized Codex Side chat. It forks
+  an existing conversation, saves answers separately and supports stopping
+  or clearing a side conversation. Repeating a request after reconnecting
+  reuses its receipt.
+
+- The experimental Rust server supports local files outside the chat folder.
+  Folio can browse additional folders, edit text, preview files and move
+  entries within a volume. A stale save or a move onto an existing file
+  reports a conflict.
+
+- The experimental Windows Rust server now supports Codex provider selection,
+  model discovery, read-only text turns, timeline indexing, Stop and queued
+  messages. It handles Windows drive paths and keeps loopback model requests
+  out of the system proxy when no bypass list was configured.
+
+- Windows Side chat validates native Codex fork support in Rust and retries
+  transient schema file locks. Synced chats distinguish context compression,
+  unsupported models, sign-in, and usage limits without saving provider error
+  text or replaying a failed request.
+
 Folio and Folio IDE use separate Windows taskbar icons. System light mode uses white surfaces while Eye care retains its warm palette. The Windows local server supports Codex file login import and status checks in the user profile.
 
 ## Folio for Windows · 1.0.12-beta.11
@@ -17581,3 +17750,7 @@ Added revision-checked rename and deletion with exclusive destination handling a
 ### Workspace search ordering
 
 Rank guarded filesystem results before limiting, return files only, ignore dependency directories, and bound scans by elapsed time. Verified exact nested matches, case folding and truncation against the Windows HTTP listener. Git-index acceleration is not implemented in the native search.
+
+### Windows send receipts
+
+Applied the existing platform-aware parent sync helper to the installed local service. Verified an isolated authenticated HTTP image upload, turn admission and repeat submission returning the same run ID. Four receipt tests passed, including recovery from a pending record written before admission. No provider response or desktop UI send was exercised.

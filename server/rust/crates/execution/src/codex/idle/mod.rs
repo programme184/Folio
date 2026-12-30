@@ -91,6 +91,11 @@ impl Idle {
     pub(crate) fn scope_matches(&self, scope: &Binding) -> bool {
         self.aliases.contains(scope)
     }
+    pub(crate) fn reserve_rotation(&self, id: &str) -> Result<impl Drop + use<>> {
+        self.admission
+            .reserve(id, None)
+            .map_err(|_| error(409, "Thread is still in use"))
+    }
     pub(crate) fn owned_runtime(&self) -> &Runtime {
         &self.runtime
     }

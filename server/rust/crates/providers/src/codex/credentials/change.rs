@@ -102,7 +102,37 @@ impl Store {
         input: Option<NewSelection>,
         verified: bool,
     ) -> Result<PendingChange> {
+        self.prepare_change(move |_| Ok((input, verified)))
+    }
+    /// Derive the replacement from the verified record within the same writer
+    /// that publishes the intent. A concurrent reset must win or fail cleanly.
+    pub fn begin_model_change(&self, expected: &str, model: Option<&str>) -> Result<PendingChange> {
+        self.prepare_change(|root| {
+            let stale = || Error {
+                status: 409,
+                message: "Endpoint settings changed. Refresh and try again.",
+            };
+            let current = store::selection(root, None)?
+                .filter(|v| v.credential_id() == expected)
+                .ok_or_else(stale)?;
+            let metadata = store::read(root, "settings.json")?.ok_or_else(stale)?;
+            if metadata["credential_id"] != expected || metadata["connection_verified"] != true {
+                return Err(Error {
+                    status: 409,
+                    message: "Check this API connection first.",
+                });
+            }
+            let mut input = current.request_selection();
+            input.set_model(model)?;
+            Ok((Some(input), true))
+        })
+    }
+    fn prepare_change(
+        &self,
+        select: impl FnOnce(&Directory) -> Result<(Option<NewSelection>, bool)>,
+    ) -> Result<PendingChange> {
         self.ledger.provider_settings(|admin, root, _, guard| {
+            let (input, verified) = select(root)?;
             let intent = match input {
                 Some(input) => writing::save_plan(root, input, verified)?,
                 None => writing::reset_plan(root)?,

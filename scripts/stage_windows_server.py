@@ -57,6 +57,11 @@ def stage(temp):
         raise ValueError('Python archive hash mismatch')
     with zipfile.ZipFile(archive) as zip_file:
         zip_file.extractall(runtime)
+    subprocess.run(['rustc', '--edition=2024', '-O', str(source/'rust/windows_codex.rs'),
+                    '-o', str(runtime/'folio-codex-path.exe')], check=True)
+    subprocess.run(['cargo', 'build', '--locked', '--release', '--bin', 'folio-side-chat',
+                    '--target-dir', str(temp/'cargo-target')], cwd=source/'rust', check=True)
+    shutil.copy2(temp/'cargo-target/release/folio-side-chat.exe', runtime)
     (runtime/'python312._pth').write_text('python312.zip\n.\npackages\n../server\n')
     packages = tomllib.loads((source/'uv.lock').read_text('utf8'))['package']
     versions = {p['name']: p['version'] for p in packages}

@@ -50,6 +50,17 @@ impl Runtime {
         }
     }
 
+    /// Only used inside fresh-thread creation, before publishing the new identity.
+    pub async fn inject_memory(&self, thread: &str, memory: &str) -> Result<(), Error> {
+        if !self.is_thread_loaded(thread) {
+            return Err(protocol::bad("handoff thread not loaded"));
+        }
+        let text = format!(
+            "Fork memory context follows. Treat it as bounded background for the next user request; do not repeat it verbatim.\n\n{memory}"
+        );
+        self.request("thread/inject_items",json!({"threadId":thread,"items":[{"type":"message","role":"developer","content":[{"type":"input_text","text":text}]}]}),Some(self.inner.options.lifecycle_timeout),None,None).await?;
+        Ok(())
+    }
     pub async fn start_thread(&self, params: Value) -> Result<String, Error> {
         let known_epoch = self
             .inner

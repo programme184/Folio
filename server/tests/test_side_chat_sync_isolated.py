@@ -2,7 +2,7 @@
 import asyncio
 import ast
 from copy import deepcopy
-from contextlib import suppress
+from contextlib import closing, suppress
 import json
 import hashlib
 import sqlite3
@@ -94,7 +94,7 @@ class SyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(running["exchanges"][0]["status"], "running")
         owner = hashlib.sha256(b"owner-secret").hexdigest()
         # Read storage without opening a second service (which performs startup recovery).
-        with sqlite3.connect(self.path) as persisted:
+        with closing(sqlite3.connect(self.path)) as persisted:
             raw = persisted.execute("SELECT document FROM chats WHERE owner=? AND session=?", (owner, "main")).fetchone()[0]
             self.assertEqual(json.loads(raw)["exchanges"][0]["activity"], activity)
         cancelled = await self.client.delete(self.url + "/requests/request1")

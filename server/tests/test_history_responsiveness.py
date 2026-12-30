@@ -277,6 +277,26 @@ class HistoryResponsivenessTests(unittest.IsolatedAsyncioTestCase):
                 await server.post_turn(self.sid, server.TurnRequest(prompt="different", client_request_id="request_one"))
             self.assertEqual(error.exception.status_code, 409)
 
+    async def test_retry_after_pending_receipt_before_admission(self):
+        request = server.TurnRequest(prompt="attachment", file_ids=["file_fixture"],
+                                     client_request_id="request_pending")
+        receipt = server.turn_receipt_path(self.sid, request.client_request_id)
+        # Windows could reject a directory open after the pending file was
+        # already published. A retry must admit once, then replay the result.
+        with patch.object(server, "fsync_parent_directory", side_effect=PermissionError), \
+             patch.object(server, "post_turn_without_receipt", AsyncMock()) as start:
+            with self.assertRaises(PermissionError):
+                await server.post_turn(self.sid, request)
+            start.assert_not_awaited()
+        self.assertEqual(json.loads(receipt.read_text())["status"], "pending")
+        response = {"run_id": "run_after_retry", "queued": False}
+        with patch.object(server, "post_turn_without_receipt", AsyncMock(return_value=response)) as start:
+            for _ in range(2):
+                self.assertEqual((await server.post_turn(self.sid, request))["run_id"], response["run_id"])
+                await asyncio.sleep(0)
+            start.assert_awaited_once()
+        self.assertEqual(json.loads(receipt.read_text())["status"], "accepted")
+
     async def test_receipt_recovers_crash_after_durable_acceptance(self):
         request = server.TurnRequest(prompt="hello", client_request_id="request_crash")
         fingerprint = hashlib.sha256(json.dumps(request.model_dump(mode="json"), sort_keys=True, separators=(",", ":")).encode()).hexdigest()

@@ -113,6 +113,10 @@ beforeEach(() => {
   fsHarness.rm.mockReset().mockResolvedValue(undefined)
 })
 
+// These cases execute a POSIX shell or inspect Unix permissions.
+// Windows uses the ssh2 transport exercised by windows-ssh.test.ts.
+const posixTest = it.runIf(process.platform !== 'win32')
+
 describe('server setup', () => {
   it('validates local and SSH setup without accepting shell input', () => {
     expect(validateServerSetupInput({ target: 'local', port: 7850 })).toEqual({ target: 'local', port: 7850, track: 'stable' })
@@ -135,7 +139,7 @@ describe('server setup', () => {
         target: 'ssh', sshHost: 'ubuntu@192.0.2.10', sshIdentityPath: identity, port: 7850, track: 'stable'
       })
       expect(() => validateServerSetupInput({ target: 'ssh', sshHost: 'ubuntu@192.0.2.10', sshIdentityPath: 'id_ed25519' })).toThrow(/private key/)
-      expect(() => validateServerSetupInput({ target: 'ssh', sshHost: 'ubuntu@192.0.2.10', sshIdentityPath: '/tmp/missing-agentsdock-key' })).toThrow(/could not be read/)
+      expect(() => validateServerSetupInput({ target: 'ssh', sshHost: 'ubuntu@192.0.2.10', sshIdentityPath: join(identityDirectory, 'missing-key') })).toThrow(/could not be read/)
     } finally {
       rmSync(identityDirectory, { recursive: true, force: true })
     }
@@ -152,15 +156,15 @@ Host RTX6000
 `)).toEqual(['github-ashlot2002', 'Synria', 'jump', 'A800', 'RTX6000'])
   })
 
-  it('explains the intentionally remote-only Windows server setup without exposing win32 jargon', () => {
+  it('offers guided SSH password setup on Windows and keeps local setup managed by the desktop', () => {
     const originalPlatform = process.platform
     try {
       Object.defineProperty(process, 'platform', { configurable: true, value: 'win32' })
       expect(serverSetupCapabilities()).toEqual({
-        available: false,
+        available: true,
         local: false,
-        ssh: false,
-        reason: 'One-click setup is not available on Windows.'
+        ssh: true,
+        sshPassword: true
       })
     } finally {
       Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform })
@@ -296,22 +300,22 @@ port 22
     ])
     expect(runProcess.mock.calls[1]?.slice(0, 3)).toEqual([
       '/bin/sh',
-      ['-s', '--', '/tmp/agents-server-setup-test/AgentsServer'],
+      ['-s', '--', join('/tmp/agents-server-setup-test','AgentsServer')],
       LOCAL_RELEASE_BOOTSTRAP
     ])
     expect(runProcess.mock.calls[2]?.slice(0, 3)).toEqual([
       '/bin/sh',
-      ['-s', '--', '/tmp/agents-server-setup-test/compat-bin', '/tmp/agents-server-setup-test/AgentsServer/install.sh'],
+      ['-s', '--', join('/tmp/agents-server-setup-test','compat-bin'), join('/tmp/agents-server-setup-test','AgentsServer','install.sh')],
       SERVER_SETUP_HOST_PREP_SCRIPT
     ])
     expect(runProcess.mock.calls[3]?.[1]).toEqual([
-      '/tmp/agents-server-setup-test/AgentsServer/install.sh',
+      join('/tmp/agents-server-setup-test','AgentsServer','install.sh'),
       '--non-interactive', '--port', '7850', '--team-hub-host'
     ])
     expect(runProcess.mock.calls[3]?.[5]).toMatchObject({
       phase: 'runtime',
       message: 'Preparing the AgentsServer runtime…',
-      environment: { PATH: expect.stringMatching(/^\/tmp\/agents-server-setup-test\/compat-bin:/) }
+      environment: { PATH: expect.stringMatching(/^[\\/]tmp[\\/]agents-server-setup-test[\\/]compat-bin[:;]/) }
     })
     expect(fsHarness.rm).not.toHaveBeenCalled()
 
@@ -366,7 +370,9 @@ port 22
       expect(listed).toMatch(/hostname 100\.64\.0\.8/i)
       expect(listed).toMatch(/identitiesonly yes/i)
       const plain = execFileSync('ssh', ['-F', created!.file, '-G', 'plain'], { encoding: 'utf8' })
-      expect(plain).toMatch(new RegExp(`identityfile ${home}/\\.ssh/id_ed25519`, 'i'))
+      expect(plain.replaceAll('\\', '/').toLowerCase()).toContain(
+        `identityfile ${home}/.ssh/id_ed25519`.replaceAll('\\', '/').toLowerCase()
+      )
       expect(expandSSHConfigHome('IdentityFile ~/.ssh/id_ed25519\n', home)).toBe(`IdentityFile ${home}/.ssh/id_ed25519\n`)
     } finally {
       rmSync(created!.directory, { recursive: true, force: true })
@@ -404,7 +410,7 @@ port 22
     expect(runProcess.mock.calls.every(call => call[1].includes('ServerAliveCountMax=4'))).toBe(true)
   })
 
-  it('uses a one-shot askpass helper for password SSH without exposing the secret in arguments', async () => {
+  posixTest('uses a one-shot askpass helper for password SSH without exposing the secret in arguments', async () => {
     const manager = new ServerSetupManager() as unknown as ServerSetupManagerHarness
     const result: ServerSetupResult = {
       serverUrl: 'http://192.0.2.10:7850',
@@ -445,10 +451,12 @@ port 22
       service: 'systemd-user',
       tailscaleIP: ''
     }
-    const stagedKey = stageSSHIdentity(keyPath)
-    expect(statSync(stagedKey.file).mode & 0o077).toBe(0)
-    expect(readFileSync(stagedKey.file, 'utf8')).toContain('fixture-material')
-    rmSync(stagedKey.directory, { recursive: true, force: true })
+    if (process.platform !== 'win32') {
+      const stagedKey = stageSSHIdentity(keyPath)
+      expect(statSync(stagedKey.file).mode & 0o077).toBe(0)
+      expect(readFileSync(stagedKey.file, 'utf8')).toContain('fixture-material')
+      rmSync(stagedKey.directory, { recursive: true, force: true })
+    }
     const runProcess = vi.spyOn(manager, 'runProcess')
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(result)
@@ -463,8 +471,13 @@ port 22
         expect(call[1]).toContain('BatchMode=yes')
         expect(call[1]).not.toContain('PubkeyAuthentication=no')
         const identity = (call[1] as string[])[(call[1] as string[]).indexOf('-i') + 1]
-        expect(identity).toMatch(/id_key$/)
+        if (process.platform === 'win32') {
+          expect(identity).toBe(keyPath)
+          expect(call[1]).toContain('StrictHostKeyChecking=yes')
+          expect(call[1]).not.toContain('-F')
+        } else expect(identity).toMatch(/id_key$/)
       }
+      expect(readFileSync(keyPath, 'utf8')).toContain('fixture-material')
     } finally {
       rmSync(keyDirectory, { recursive: true, force: true })
     }
@@ -554,7 +567,7 @@ port 22
     }
   })
 
-  it('creates a private askpass helper that emits only the requested password', () => {
+  posixTest('creates a private askpass helper that emits only the requested password', () => {
     const prompt = createSSHPasswordPrompt('spaces and $ymbols')
     try {
       expect(statSync(prompt.directory).mode & 0o777).toBe(0o700)
@@ -580,7 +593,7 @@ port 22
     expect(runProcess.mock.calls[0]?.[2]).toBe(SERVER_SETUP_PREFLIGHT_SCRIPT)
   })
 
-  it('parses only the saved PATH value without sourcing other env-file content', () => {
+  posixTest('parses only the saved PATH value without sourcing other env-file content', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agentsdock-preflight-path-'))
     const config = join(directory, 'config')
     const customBin = join(directory, 'custom-bin')
@@ -601,7 +614,7 @@ port 22
     }
   })
 
-  it('prepares uv, Python 3.12, and missing-unit output across supported systemd versions', () => {
+  posixTest('prepares uv, Python 3.12, and missing-unit output across supported systemd versions', () => {
     const home = mkdtempSync(join(tmpdir(), 'folio-host-prep-'))
     const bin = join(home, 'bin')
     const compat = join(home, 'compat-bin')
@@ -663,11 +676,14 @@ exit 1
     }
   })
 
-  it('keeps the evaluated preflight and remote bootstrap shell syntax valid', () => {
+  posixTest('keeps the evaluated preflight and remote bootstrap shell syntax valid', () => {
     expect(() => execFileSync('/bin/sh', ['-n'], { input: SERVER_SETUP_PREFLIGHT_SCRIPT })).not.toThrow()
     expect(() => execFileSync('/bin/sh', ['-n'], { input: REMOTE_EXISTING_SERVER_DISCOVERY_SCRIPT })).not.toThrow()
     expect(() => execFileSync('/bin/sh', ['-n'], { input: LOCAL_RELEASE_BOOTSTRAP })).not.toThrow()
     expect(() => execFileSync('/bin/sh', ['-n'], { input: REMOTE_BOOTSTRAP })).not.toThrow()
+  })
+
+  it('pins local and remote archives and constructs remote SSH commands', () => {
     expect(LOCAL_RELEASE_BOOTSTRAP).toContain('if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]')
     expect(REMOTE_BOOTSTRAP).toContain('if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]')
     expect(LOCAL_RELEASE_BOOTSTRAP).not.toContain('git clone')
@@ -686,7 +702,7 @@ exit 1
     expect(() => parseRemoteStagePath('/tmp/agents-server.tar.gz', 'agents-server.tar.gz')).toThrow(/uploaded installer/)
   })
 
-  it('discovers and authenticates an existing compatible AgentsServer without installing', async () => {
+  posixTest('discovers and authenticates an existing compatible AgentsServer without installing', async () => {
     const home = mkdtempSync(join(tmpdir(), 'agentsdock-existing-server-'))
     const installRoot = join(home, 'install')
     const configRoot = join(home, 'config')
@@ -764,7 +780,7 @@ exit 1
     }
   })
 
-  it('installs an uploaded archive without curling GitHub from the server', () => {
+  posixTest('installs an uploaded archive without curling GitHub from the server', () => {
     const home = mkdtempSync(join(tmpdir(), 'agentsdock-staged-release-'))
     const stage = join(home, '.cache', 'agentsdock-setup')
     const sourceName = `agents-server-${STABLE_RELEASE.version}`
@@ -861,7 +877,7 @@ exit 1
     }
   })
 
-  it('rejects an unsafe remote Team Network host position before running downloaded code', () => {
+  posixTest('rejects an unsafe remote Team Network host position before running downloaded code', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agentsdock-host-flag-'))
     const marker = join(directory, 'must-not-exist')
     try {
@@ -890,6 +906,7 @@ exit 1
       tailscaleIP: ''
     }
     const runLocal = vi.spyOn(manager, 'runLocal').mockResolvedValue(result)
+    vi.spyOn(actual, 'capabilities').mockReturnValue({ available: true, local: true, ssh: true })
 
     await expect(actual.run({ target: 'local', port: 7850, teamHubHost: true }, progress)).resolves.toEqual(result)
 
@@ -937,6 +954,7 @@ exit 1
       return STABLE_RELEASE
     })
     const runLocal = vi.spyOn(actual as unknown as ServerSetupManagerHarness, 'runLocal')
+    vi.spyOn(actual, 'capabilities').mockReturnValue({ available: true, local: true, ssh: true })
     const pending = actual.run({ target: 'local' }, vi.fn())
     expect(actual.cancel()).toBe(true)
     await expect(pending).rejects.toThrow(/cancelled/)
@@ -945,7 +963,7 @@ exit 1
     expect(actual.diagnostics().state).toBe('cancelled')
   })
 
-  it('verifies and extracts the pinned release archive before exposing it to the installer', () => {
+  posixTest('verifies and extracts the pinned release archive before exposing it to the installer', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agentsdock-release-bootstrap-'))
     const source = join(directory, `agents-server-${STABLE_RELEASE.version}`)
     const archive = join(directory, 'release.tar.gz')
@@ -979,7 +997,7 @@ exit 1
     }
   })
 
-  it('continues with a capability warning when the tmux version probe is unusable', () => {
+  posixTest('continues with a capability warning when the tmux version probe is unusable', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agentsdock-preflight-probe-'))
     const config = join(directory, 'config')
     const fakeBin = join(directory, 'bin')
@@ -1013,6 +1031,11 @@ exit 1
   })
 
   it('adds common Finder and Homebrew locations to spawned setup commands', () => {
+    if (process.platform === 'win32') {
+      const windowsPath = 'C:\\Windows\\System32;D:\\Tools'
+      expect(serverSetupProcessPath(windowsPath)).toBe(windowsPath)
+      return
+    }
     const path = serverSetupProcessPath('/finder-only/bin')
     expect(path.split(':')).toEqual(expect.arrayContaining([
       '/opt/homebrew/bin',
@@ -1055,8 +1078,8 @@ exit 1
     const manager = new ServerSetupManager(testTimings()) as unknown as ServerSetupManagerHarness
     const progress = vi.fn()
     await expect(manager.runProcess(
-      '/bin/sh',
-      ['-c', 'printf "%s\\n" "AGENTSDOCK_PREFLIGHT_WARNING=tmux is unavailable." >&2'],
+      process.execPath,
+      ['-e', 'console.error("AGENTSDOCK_PREFLIGHT_WARNING=tmux is unavailable.")'],
       undefined,
       progress,
       false,
@@ -1069,8 +1092,8 @@ exit 1
     const manager = new ServerSetupManager(testTimings({ heartbeatMs: 20 })) as unknown as ServerSetupManagerHarness
     const progress = vi.fn()
     await expect(manager.runProcess(
-      '/bin/sh',
-      ['-c', 'sleep 0.09'],
+      process.execPath,
+      ['-e', 'setTimeout(() => {}, 90)'],
       undefined,
       progress,
       false,
@@ -1086,8 +1109,8 @@ exit 1
       terminateGraceMs: 5
     })) as unknown as ServerSetupManagerHarness
     await expect(manager.runProcess(
-      '/bin/sh',
-      ['-c', 'sleep 5'],
+      process.execPath,
+      ['-e', 'setTimeout(() => {}, 5000)'],
       undefined,
       vi.fn(),
       false,
@@ -1102,8 +1125,8 @@ exit 1
       stageTimeoutMs: { service: 45 }
     })) as unknown as ServerSetupManagerHarness
     await expect(manager.runProcess(
-      '/bin/sh',
-      ['-c', 'while :; do echo waiting; sleep 0.01; done'],
+      process.execPath,
+      ['-e', 'setInterval(() => console.log("waiting"), 10)'],
       undefined,
       vi.fn(),
       false,
@@ -1113,11 +1136,12 @@ exit 1
 
   it('cancels the active process tree and records a cancelled state', async () => {
     const actual = new ServerSetupManager(testTimings(), async () => STABLE_RELEASE)
+    vi.spyOn(actual, 'capabilities').mockReturnValue({ available: true, local: true, ssh: true })
     const manager = actual as unknown as ServerSetupManagerHarness
     vi.spyOn(manager, 'runLocal').mockImplementation((_port, progress) =>
       manager.runProcess(
-        '/bin/sh',
-        ['-c', 'sleep 5 & wait'],
+        process.platform === 'win32' ? process.execPath : '/bin/sh',
+        process.platform === 'win32' ? ['-e', 'setTimeout(() => {}, 5000)'] : ['-c', 'sleep 5 & wait'],
         undefined,
         progress,
         false,

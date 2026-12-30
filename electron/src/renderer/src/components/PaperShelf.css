@@ -546,7 +546,7 @@ button.paper-outline-link {
 
 :root[data-theme="light"] .paper-document-scroll,
 :root[data-theme="light"] .paper-passage-view {
-  background: #ebdbb2;
+  background: var(--surface, #f5f6f8);
 }
 
 .paper-page {
@@ -562,7 +562,7 @@ button.paper-outline-link {
 }
 
 :root[data-theme="light"] .paper-page {
-  --paper-sheet: #f4ecd8;
+  --paper-sheet: #ffffff;
 }
 
 .paper-page canvas {

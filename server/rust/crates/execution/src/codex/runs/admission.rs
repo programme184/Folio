@@ -5,11 +5,39 @@ use crate::receipts::Acceptance;
 use agentsdock_chat::receipts::valid_request_id;
 
 pub struct Admission {
+    after_accept: Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>,
+    pub(super) requests:
+        Option<Box<dyn FnOnce(agentsdock_providers::codex::ServerRequests) + Send + Sync>>,
+    pub(super) shell: Option<tokio::sync::mpsc::Receiver<ShellRequest>>,
+    pub(super) observer: Option<NoticeObserver>,
     request: String,
     started: serde_json::Map<String, Value>,
     pub(super) metadata: serde_json::Map<String, Value>,
 }
 impl Admission {
+    /// Run after durable publication, before the provider can see the prompt.
+    pub fn after_accept(
+        mut self,
+        work: impl std::future::Future<Output = Result<()>> + Send + 'static,
+    ) -> Self {
+        self.after_accept = Some(Box::pin(work));
+        self
+    }
+    pub fn on_requests(
+        mut self,
+        f: impl FnOnce(agentsdock_providers::codex::ServerRequests) + Send + Sync + 'static,
+    ) -> Self {
+        self.requests = Some(Box::new(f));
+        self
+    }
+    pub fn with_shell(mut self, rx: tokio::sync::mpsc::Receiver<ShellRequest>) -> Self {
+        self.shell = Some(rx);
+        self
+    }
+    pub fn observe(mut self, observer: NoticeObserver) -> Self {
+        self.observer = Some(observer);
+        self
+    }
     /// `started` contains display prompt/files/references/model/effort.
     /// `metadata` contains already-authorized run provenance shared with its
     /// terminal. Neither map may supply an event envelope or native identity.
@@ -54,6 +82,10 @@ impl Admission {
             return Err(error(400, "native run event metadata conflicts"));
         }
         Ok(Self {
+            after_accept: None,
+            shell: None,
+            requests: None,
+            observer: None,
             request,
             started,
             metadata,
@@ -77,6 +109,12 @@ impl Admission {
             .wait()
             .await
             .map_err(|_| error(503, "native run acceptance requires recovery"))?;
+        if let Some(work) = self.after_accept
+            && let Err(cause) = work.await
+        {
+            finish(journal,run,thread,&json!({"status":"failed","native_dispatch_skipped":true,"error":"Could not save chat access. Select the chat again."}),serde_json::Map::new()).await?;
+            return Err(cause);
+        }
         Ok(Acceptance::new(json!({"run_id":run,"queued":false}), proof))
     }
 }

@@ -7,7 +7,7 @@ const styles = readFileSync(resolve(process.cwd(), 'src/renderer/src/components/
 describe('paper reader scroll styles', () => {
   it('scopes dark reading colors to the PDF canvas beneath the text and marks', () => {
     expect(styles).toMatch(/:root:not\(\[data-theme="light"\]\) \.paper-page > canvas\s*\{\s*filter: invert\(/)
-    expect(styles).toMatch(/:root\[data-theme="light"\] \.paper-page \{\s*--paper-sheet: #f4ecd8;/)
+    expect(styles).toMatch(/:root\[data-theme="light"\] \.paper-page \{\s*--paper-sheet: #ffffff;/)
   })
 
   it('reserves the scrollbar and does not blend each page during scroll', () => {

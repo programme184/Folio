@@ -8,7 +8,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, io::ErrorKind, path::Path, sync::Arc};
+#[cfg(unix)]
+use std::path::Path;
+use std::{collections::HashMap, fs, io::ErrorKind, sync::Arc};
 use tokio::sync::Semaphore;
 
 const MAX_LIMIT: usize = 50;

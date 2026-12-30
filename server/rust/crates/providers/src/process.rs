@@ -37,6 +37,10 @@ pub(crate) fn spawn(command: &mut Command) -> Result<(Child, tokio::signal::unix
     Ok((child, signals))
 }
 #[cfg(unix)]
+pub(crate) async fn wait_for_exit(_: &mut Child, signals: &mut tokio::signal::unix::Signal) {
+    signals.recv().await;
+}
+#[cfg(unix)]
 pub(crate) fn exited_unreaped(pid: u32) -> std::io::Result<bool> {
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // SAFETY: valid siginfo storage and our unreaped direct child identity.

@@ -2123,6 +2123,22 @@ describe('per-chat sub-agent limit ownership', () => {
     return { service, client }
   }
   const scope = { profileId: 'one', profileGeneration: 4, serverIdentity: 'server-one' }
+  it('limits inherited full access to a project on native preview only', async () => {
+    const { service, client } = harness()
+    const input = { title: 'New chat', folder: '', cwd: process.cwd(), backend: 'codex' as const,
+      codex_sandbox_mode: 'danger-full-access' as const }
+    await service.createSession(input)
+    expect(client.createSession).toHaveBeenLastCalledWith(input)
+    Object.assign(service, { health: { native_desktop_preview: true } })
+    await service.createSession(input)
+    expect(client.createSession).toHaveBeenLastCalledWith({ ...input, codex_sandbox_mode: 'workspace-write' })
+    for (const cwd of ['', 'relative', process.platform === 'win32' ? 'C:\\' : '/']) {
+      await service.createSession({ ...input, cwd })
+      expect(client.createSession).toHaveBeenLastCalledWith({ ...input, cwd, codex_sandbox_mode: 'read-only' })
+    }
+    await service.createSession({ ...input, codex_sandbox_mode: 'read-only' })
+    expect(client.createSession).toHaveBeenLastCalledWith({ ...input, codex_sandbox_mode: 'read-only' })
+  })
   it('refuses a stale target before issuing any request', async () => {
     const { service, client } = harness()
     await expect(service.updateSession('chat', { subagent_limit: 3 }, { ...scope, profileGeneration: 3 })).rejects.toThrow()
