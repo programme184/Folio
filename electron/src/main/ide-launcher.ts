@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { app, dialog } from 'electron'
 import childProcess from 'node:child_process'
 import { cp, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises'
@@ -78,6 +79,7 @@ export async function ideStartupColors(extensionSource: string, name: string) {
   }
   if (name === 'High Contrast') return { theme: 'hc-black', themeBackground: '#000000' }
   if (name === 'Light High Contrast') return { theme: 'hc-light', themeBackground: '#ffffff' }
+  if (name === 'Quiet Light') return { theme: 'vs', themeBackground: '#f5f5f5' }
   if (/light/i.test(name)) return { theme: 'vs', themeBackground: '#ffffff' }
   return { theme: 'vs-dark', themeBackground: name === 'One Dark Pro' ? '#282c34' : '#1f1f1f' }
 }
@@ -98,7 +100,23 @@ export async function prepareIdeProfile(extensionSource: string, extensions: str
     const storage = join(userData, 'User', 'globalStorage')
     await mkdir(storage, { recursive: true })
     const colors = await ideStartupColors(extensionSource, name)
-    await writeFile(join(storage, 'storage.json'), JSON.stringify(colors), { flag: 'wx', mode: 0o600 })
+    const background = colors.themeBackground
+    const foreground = ['vs', 'hc-light'].includes(colors.theme) ? '#333333' : '#cccccc'
+    const windowSplash = { baseTheme: colors.theme, colorInfo: { background, editorBackground: background, foreground } }
+    // Code OSS reads the workbench cache separately from the native splash.
+    // Seed only fresh profiles. Installed extensions supply the full palette.
+    const database = join(storage, 'state.vscdb')
+    if (!existsSync(database)) {
+      const db = new DatabaseSync(database)
+      try {
+        db.exec('CREATE TABLE IF NOT EXISTS ItemTable (key TEXT UNIQUE ON CONFLICT REPLACE, value BLOB)')
+        db.prepare('INSERT OR IGNORE INTO ItemTable (key, value) VALUES (?, ?)').run('colorThemeData', JSON.stringify({
+          id: colors.theme, label: name, settingsId: name,
+          colorMap: { 'editor.background': background, foreground }
+        }))
+      } finally { db.close() }
+    }
+    await writeFile(join(storage, 'storage.json'), JSON.stringify({ ...colors, windowSplash }), { flag: 'wx', mode: 0o600 })
       .catch(error => { if (error.code !== 'EEXIST') throw error })
     await writeFile(userSettings, JSON.stringify({
       'chat.disableAIFeatures': true,

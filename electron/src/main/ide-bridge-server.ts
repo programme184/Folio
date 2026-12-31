@@ -30,9 +30,14 @@ export interface IdeBridgeHandle {
   close(): void
 }
 
-/** A Code OSS window keeps one workspace root while its chat selection changes. */
-export function ideProjectSessions(sessions: Session[], root: string): Session[] {
-  return sessions.filter(item => item.cwd === root && !item.archived)
+// The mounted filesystem stays pinned to the opening chat. The sidebar
+// follows the desktop project, which can contain several working directories.
+function projectName(session: Session): string {
+  return session.folder?.trim() || 'General'
+}
+
+export function ideProjectSessions(sessions: Session[], owner: Session, includeArchived = false): Session[] {
+  return sessions.filter(item => projectName(item) === projectName(owner) && (includeArchived || !item.archived))
     .sort((a, b) => (b.latest_event_at || b.updated_at || '').localeCompare(a.latest_event_at || a.updated_at || ''))
 }
 
@@ -170,10 +175,10 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
     const knownFiles = new Map<string, AgentFile>()
     const knownEvents = new Map<string, Event>()
     const reviews = new Map<string, { owner: string; path: string; before: string; after: string; revision: string }>()
-    const projectSessions = async (): Promise<Session[]> => ideProjectSessions(await service.listSessions(), session.cwd || '')
-    const allProjectSessions = async (): Promise<Session[]> => (await service.listSessions()).filter(item => item.cwd === session.cwd)
+    const projectSessions = async (): Promise<Session[]> => ideProjectSessions(await service.listSessions(), session)
+    const allProjectSessions = async (): Promise<Session[]> => ideProjectSessions(await service.listSessions(), session, true)
     const managedSession = async (id: string): Promise<Session> => {
-      const item = (await service.listSessions()).find(candidate => candidate.id === id && candidate.cwd === session.cwd)
+      const item = (await allProjectSessions()).find(candidate => candidate.id === id)
       if (!item) throw new Error('This chat is outside the IDE project.')
       return item
     }
@@ -211,7 +216,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
       if (name === 'server:sessions' && 'sessions' in payload) {
         const current = payload.sessions.find(item => item.id === currentSession.id)
         if (current) { currentSession = current; send({ event: 'session', data: current }) }
-        send({ event: 'sessions', data: payload.sessions.filter(item => item.cwd === session.cwd) })
+        send({ event: 'sessions', data: ideProjectSessions(payload.sessions, session, true) })
         const supported = service.ideChatCapabilities().targetBackends
         send({ event: 'routeTargets', data: payload.sessions.filter(item => !item.archived && supported.includes(item.backend)) })
       }
@@ -810,7 +815,7 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
   if (process.platform !== 'win32') await chmod(address, 0o600)
   let stopScopeWatch: (() => void) | null = null
   const handle: IdeBridgeHandle = { address, secret, profileId: scope.profileId, profileGeneration: scope.profileGeneration, instanceId: randomUUID().slice(0, 8), directories, isCurrent: valid,
-    matchesWorkspace: owner => owner.cwd === session.cwd && JSON.stringify(workspaceDirectories(owner).map(cleanPath)) === JSON.stringify(directories),
+    matchesWorkspace: owner => projectName(owner) === projectName(session) && owner.cwd === session.cwd && JSON.stringify(workspaceDirectories(owner).map(cleanPath)) === JSON.stringify(directories),
     close: () => {
       if (closed) return
       closed = true

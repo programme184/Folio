@@ -349,7 +349,7 @@ class AgentView {
   resolveChatsView(view) {
     this.listView = view
     view.webview.options = { enableScripts: true }
-    view.webview.html = chatsHtml(this.context.session.cwd)
+    view.webview.html = chatsHtml(this.context.session.folder?.trim() || 'General')
     view.webview.onDidReceiveMessage(async message => {
       try {
         if (message?.kind === 'ready') { this.lastListSignature = null; this.publishList() }

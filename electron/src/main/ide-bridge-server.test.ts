@@ -144,14 +144,14 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
 describe('IDE project chat list', () => {
   it('shows only unarchived chats from the opened workspace in recent order', () => {
     const session = (id: string, cwd: string, updated_at: string, archived = false): Session => ({
-      id, title: id, backend: 'codex', cwd, updated_at, archived
+      id, title: id, backend: 'codex', folder: 'Project', cwd, updated_at, archived
     })
     expect(ideProjectSessions([
       session('older', '/project', '2026-12-01'),
-      session('elsewhere', '/other', '2026-12-09'),
+      { ...session('elsewhere', '/project', '2026-12-09'), folder: 'Other' },
       session('archived', '/project', '2026-12-08', true),
-      session('newer', '/project', '2026-12-07')
-    ], '/project').map(item => item.id)).toEqual(['newer', 'older'])
+      session('newer', '/other', '2026-12-07')
+    ], session('opened', '/project', '')).map(item => item.id)).toEqual(['newer', 'older'])
   })
 })
 

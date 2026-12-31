@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Folio IDE now starts project windows with the saved workbench theme, lists chats by the desktop project across working directories, and displays full message bodies by default. The file explorer remains anchored to the original workspace. Verified Quiet Light startup samples, project filtering, and an imported 28,007-character response in an isolated Windows Electron, Code OSS and Rust session. Live generation and other platform startup were not exercised.
+
 - Windows paired Codex chats can opt into automatic answers to explicit reply requests. The server uses an isolated read-only session with recent user messages and final answers, then delivers one linked reply to the requesting inbox. Ordinary messages stay passive. Verified contextual replies with two isolated chats and a live Codex model, and restart recovery with a local fixture. Desktop history also hides internal routing instructions from echoed user messages.
 
 - Unified native share options while preserving existing title formatting for snapshots and invitations. Verified read-only viewing, joining an interactive share and clearing an open guest page after revocation in isolated Windows Electron and Rust processes with synthetic history. Live submissions and uploads were not exercised.

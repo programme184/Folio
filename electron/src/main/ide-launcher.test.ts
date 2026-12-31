@@ -50,7 +50,7 @@ describe('Code OSS launcher', () => {
       const profile = join(root, id)
       await prepareIdeProfile(join(process.cwd(), 'ide-extension'), join(profile, 'extensions'), profile, true, preference)
       expect(JSON.parse(await readFile(join(profile, 'User', 'globalStorage', 'storage.json'), 'utf8')))
-        .toEqual({ theme: 'vs', themeBackground: '#ffffff' })
+        .toMatchObject({ theme: 'vs', themeBackground: '#ffffff', windowSplash: { baseTheme: 'vs' } })
       expect(JSON.parse(await readFile(join(profile, 'User', 'settings.json'), 'utf8'))['workbench.colorTheme']).toBe('Light Modern')
     }
   })

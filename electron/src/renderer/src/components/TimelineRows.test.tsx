@@ -6,7 +6,7 @@ import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/event-compaction'
 import type { AgentsDockAPI } from '@shared/ipc'
 import { projectTimeline, renderTimelineItems, type JobItem, type MessageItem, type ProgressItem, type SystemItem, type TraceItem } from '../lib/timeline'
 import { useAppStore } from '../store/app-store'
-import { TimelineRowView as TimelineRowViewImpl } from './TimelineRows'
+import { FullChatMessagesContext, TimelineRowView as TimelineRowViewImpl } from './TimelineRows'
 import { setLocale } from '@shared/i18n'
 import { formatTime } from '../lib/format'
 import { setReasoningDisplay } from '../lib/reasoning-display'
@@ -119,6 +119,19 @@ describe('timeline pin state', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy error details' }))
     await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith(text))
     expect(screen.getByRole('button', { name: 'Error details copied' })).toBeInTheDocument()
+  })
+
+  it('shows a complete long IDE response without expanding it', () => {
+    const event: Event = {
+      id: 'long', session_id: 'chat-1', seq: 1, type: 'assistant_text',
+      ts: '2026-07-10T14:29:00Z', text: 'word '.repeat(5600) + 'ENDMARK'
+    }
+    const item: MessageItem = { kind: 'message', id: 'long', key: 'long', seq: 1, event, events: [event], role: 'assistant', files: [] }
+    const { container } = render(<FullChatMessagesContext.Provider value>
+      <TimelineRowView item={item} sessionId="chat-1" onFindFile={() => {}} pinnedItemIds={new Set()} />
+    </FullChatMessagesContext.Provider>)
+    expect(container.textContent).toContain('ENDMARK')
+    expect(container.textContent).not.toContain('characters hidden')
   })
 
   it('updates memoized message controls when language changes and preserves authored text', () => {

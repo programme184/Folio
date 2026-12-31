@@ -1,3 +1,4 @@
+import { FullChatMessagesContext } from '@/components/TimelineRows'
 import React, { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { TooltipProvider } from '@radix-ui/react-tooltip'
@@ -232,7 +233,7 @@ export function Chat() {
       />}</div>
       <ChatChangesSummary key={session.id} sessionId={session.id} load={() => bridge.rpc('review.summary')} />
       {error && <div role="alert" className="ide-chat-error">{error}<button onClick={() => useAppStore.getState().setError(null)}>×</button></div>}
-      <div className="ide-shared-timeline"><CodeChangesAtEndContext.Provider value><Timeline sessionId={session.id} codeChangesAtEnd /></CodeChangesAtEndContext.Provider></div>
+      <div className="ide-shared-timeline"><CodeChangesAtEndContext.Provider value><FullChatMessagesContext.Provider value><Timeline sessionId={session.id} codeChangesAtEnd /></FullChatMessagesContext.Provider></CodeChangesAtEndContext.Provider></div>
       {!connected && <div role="status" className="ide-chat-error">Folio disconnected. Reopen this IDE from Folio.</div>}
       <Composer sessionId={session.id} dropActive={drop} writeDisabled={!connected} resolvePastedText={resolvePastedText} />
     </section>

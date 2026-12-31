@@ -4,7 +4,7 @@ import { useLocale } from '../lib/i18n'
 import { CopyErrorButton } from './CopyErrorButton'
 import { legacyOutgoingDeliveryStatus, outgoingDeliveryStatus } from '../lib/cross-chat-delivery-status'
 import { timelineCount, timelineEventLabel, timelineStatusLabel } from '../lib/timeline-labels'
-import { memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { CodeChangesAtEndContext } from './CodeChangesList'
 import { AlertTriangle, Check, ChevronRight, Clock3, Code2, Copy, FileText, History, LoaderCircle, MessageSquareShare, Pencil, Pin, Siren, Sparkles, TerminalSquare, Wrench } from 'lucide-react'
 import { compactToolOutputPreview } from '@shared/event-compaction'
@@ -70,6 +70,7 @@ function Message({ item, sessionId, profileScope, pinned }: { item: MessageItem;
   const primary = events[0] ?? event
   const collaborator = role === 'user' && isSharedChatCollaborator(primary)
     && events.every(part => isSharedChatCollaborator(part) && part.shared_chat_id === primary.shared_chat_id)
+  const showFullMessages = useContext(FullChatMessagesContext)
   const text = messageItemText(item)
   const citation = role === 'user' ? paperCitation(text) : null
   const pendingBusy = item.pending && item.pendingPhase !== 'submitted'
@@ -142,6 +143,7 @@ function Message({ item, sessionId, profileScope, pinned }: { item: MessageItem;
               </details>
             </div> : <MarkdownContent
             key={part.id}
+            fold={!showFullMessages}
             text={messageText(part)}
             files={files}
             sessionId={sessionId}
@@ -2425,3 +2427,5 @@ function toolHeadline(event?: Event): string {
     ? String(input.command ?? input.cmd ?? '') : ''
   return command || event.tool?.name || ''
 }
+
+export const FullChatMessagesContext = createContext(false)

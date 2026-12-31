@@ -81,8 +81,8 @@ export const MarkdownContent = memo(function MarkdownContent({
     [normalized, preparedChatReferences.markers]
   )
   const clipped = useMemo(
-    () => clipText(normalized, preparedChatReferences.markers),
-    [normalized, preparedChatReferences.markers]
+    () => fold ? clipText(normalized, preparedChatReferences.markers) : { text: normalized, hidden: 0 },
+    [fold, normalized, preparedChatReferences.markers]
   )
   const shouldFold = fold && clipped.hidden > 0
   const shown = shouldFold && !expanded ? clipped.text : normalized

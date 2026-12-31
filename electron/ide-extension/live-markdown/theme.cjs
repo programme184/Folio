@@ -6,7 +6,7 @@ exports.syncTheme = async context => {
   if (!path) return
   const configuration = () => vscode.workspace.getConfiguration('workbench')
   const current = () => configuration().inspect('colorTheme')?.globalValue
-  try {
+  if (!process.env.FOLIO_IDE_BRIDGE_ADDRESS) try {
     const saved = fs.readFileSync(path, 'utf8').trim()
     if (saved && saved.length <= 256 && saved !== current()) {
       await configuration().update('colorTheme', saved, vscode.ConfigurationTarget.Global)
