@@ -34,12 +34,17 @@ limited to inbox listing and reading. Leave this off for normal installs.
 For paired local Codex sessions, the optional Windows preview setting
 `autoReply: true` in `rust-preview.json` sets `AGENTSDOCK_NATIVE_INBOX_REPLIES=1`.
 This takes precedence over idle checks and can incur model usage. Only
-explicit reply exchanges qualify. Each admitted turn uses a read-only
-sandbox and receives scoped MCP access to the selected request and reply.
-The target needs an existing Codex thread and a valid reciprocal route.
-An answer is not guaranteed if the provider fails or ignores the tools.
-Set `QA_MAIL_REPLY=1` for the isolated Windows Codex test script to
-exercise the round trip with a local Responses fixture.
+explicit reply exchanges qualify. A temporary read-only Codex session uses
+recent user messages and final answers from the recipient, excluding tool
+output. It does not resume the original writer. The server validates the
+exchange and records the answer and read receipt together. Provider failure
+can still leave a request unanswered. The requesting chat receives inbox
+mail without starting another model turn.
+
+Use QA_MAIL_REPLY=1 for the Windows Codex fixture or QA_MAIL_REPLY=recover
+for restart recovery. Both passed. Two isolated chats with a live Windows
+Codex model also returned exactly one linked answer containing a marker
+provided only to the recipient. This check did not cover Claude.
 
 The Windows fixture includes new checks for grant revocation, UTF-16
 offsets, bilateral receipts and restart replay. They passed on both the

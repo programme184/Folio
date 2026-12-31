@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Windows native Codex chats can opt into automatic answers for explicit reply requests on paired routes. Ordinary messages stay passive. A read-only background turn reads the requested message and can send one linked answer to the requester. Verified message delivery, read receipts, denied unrelated sends, retry deduplication and no reply loop using two isolated Codex CLI sessions with a loopback model fixture. Live model behavior remains unverified.
+- Windows paired Codex chats can opt into automatic answers to explicit reply requests. The server uses an isolated read-only session with recent user messages and final answers, then delivers one linked reply to the requesting inbox. Ordinary messages stay passive. Verified contextual replies with two isolated chats and a live Codex model, and restart recovery with a local fixture. Desktop history also hides internal routing instructions from echoed user messages.
 
 - Unified native share options while preserving existing title formatting for snapshots and invitations. Verified read-only viewing, joining an interactive share and clearing an open guest page after revocation in isolated Windows Electron and Rust processes with synthetic history. Live submissions and uploads were not exercised.
 

@@ -2619,7 +2619,25 @@ function stripInjectedProviderAuthority(text: string): string {
 }
 
 function hasInjectedProviderAuthority(text: string): boolean {
-  return injectedProviderAuthorityStart(text) >= 0
+  return injectedProviderAuthorityStart(text) >= 0 || hasNativeRouteSuffix(text)
+}
+
+// Older native servers appended this block to the provider input. A history
+// replay of that input belongs to the already visible local turn.
+function hasNativeRouteSuffix(text: string): boolean {
+  const marker = '\n\nLocal @Chat routes in reference order: '
+  const start = text.lastIndexOf(marker)
+  if (start < 0) return false
+  const block = text.slice(start + marker.length)
+  const boundary = block.indexOf('. Use helper chats only when requested. A mention does not send a message.')
+  if (boundary < 0) return false
+  const tail = block.slice(boundary)
+  if (!tail.endsWith('A mention does not send a message.') && !tail.endsWith('Ordinary send does not request a reply.')) return false
+  try {
+    const routes = JSON.parse(block.slice(0, boundary))
+    return Array.isArray(routes) && routes.length > 0 && routes.every((r, i) =>
+      r?.mention_index === i + 1 && /^route_[0-9a-f]{32}$/.test(r.route_id) && Array.isArray(r.actions))
+  } catch { return false }
 }
 
 function injectedProviderAuthorityStart(text: string): number {

@@ -199,6 +199,12 @@ pub(crate) async fn delete(
     )
 }
 pub(super) async fn store(s: &Arc<ServiceState>, rows: &Records, args: Value) -> Result<Value> {
+    store_authorized(s, rows, args, false).await
+}
+pub(super) async fn store_answer(s: &Arc<ServiceState>, rows: &Records, args: Value) -> Result<Value> {
+    store_authorized(s, rows, args, true).await
+}
+async fn store_authorized(s: &Arc<ServiceState>, rows: &Records, args: Value, answer: bool) -> Result<Value> {
     let source = args["source_session_id"]
         .as_str()
         .ok_or_else(missing)?
@@ -223,7 +229,11 @@ pub(super) async fn store(s: &Arc<ServiceState>, rows: &Records, args: Value) ->
                 | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .map_err(unavailable)?;
-        if !state.turn_control.tool_active(
+        if answer {
+            if args["exchange"]["automatic"] != true || !super::wake::replies(&state) {
+                return Err(super::mcp::denied());
+            }
+        } else if !state.turn_control.tool_active(
             args["source_session_id"].as_str().ok_or_else(missing)?,
             &run,
         ) {

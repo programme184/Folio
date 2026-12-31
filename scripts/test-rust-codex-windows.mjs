@@ -137,12 +137,10 @@ const endpoint = createServer(async (req, res) => {
   if(process.env.QA_REVIEW_ONLY&&held===4){
     item.content[0].text=JSON.stringify({findings:[],overall_correctness:'patch is correct',overall_explanation:'QA_REVIEW_OK',overall_confidence_score:0.99})
   }
-  if(process.env.QA_MAIL_REPLY && payload.includes('A paired chat requested an answer') && !mcpStep){
-    mcpStep=1
-    const reply={helper:'chats',arguments:['reply'],stdin:'RESPONSE_FIXTURE'}
-    scopedTools=[sendArgs,{helper:'chats',arguments:['request']},reply,reply]
-  }
-  if(mcpStep===1||mcpStep===-1){
+  if(process.env.QA_MAIL_REPLY && payload.includes('Paired chat question.')){
+    assert.ok(payload.includes('QUESTION_FIXTURE') && !payload.includes(sendArgs.stdin))
+    item.content[0].text='RESPONSE_FIXTURE'
+  }else if(mcpStep===1||mcpStep===-1){
     const data=JSON.parse(payload)
     const tools=data.tools.concat(data.input.flatMap(i=>i.tools||[]))
     const tool=tools.find(t=>t.name?.includes('agentsdock'))
@@ -210,12 +208,12 @@ async function stopServer() {
     await exited
   }
 }
-async function startServer() {
+async function startServer(replies=!!process.env.QA_MAIL_REPLY) {
   child = spawn(resolve(binary), ['serve', '--bind', '127.0.0.1', '--port', '0', '--state-dir', join(root, 'state'),
     '--codex-home', home, '--codex-bin', resolve(cli)], {
     cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
     env: { ...process.env, AGENTSDOCK_AGENT_TOKEN: token, AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1',
-      AGENTSDOCK_NATIVE_INBOX_REPLIES:process.env.QA_MAIL_REPLY?'1':'0',
+      AGENTSDOCK_NATIVE_INBOX_REPLIES:replies?'1':'0',
       AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW:'1',AGENTSDOCK_HISTORY_IMPORT_LIMIT:process.env.QA_HISTORY_ONLY?'3':'400',
       USERPROFILE:root,HOME:root,CLAUDE_PROJECTS_ROOT:join(home,'projects'),
       // Discovery uses synthetic transcripts. On restart inspect the CLI's actual isolated rollouts.
@@ -571,15 +569,26 @@ try {
     rows[session.session.id].provider_cross_chat_routes=grant(other.session.id,'1','2')
     rows[other.session.id].provider_cross_chat_routes=grant(session.session.id,'2','1')
     await writeFile(file,JSON.stringify(rows))
-    address=await startServer()
+    const recover=process.env.QA_MAIL_REPLY==='recover'
+    address=await startServer(!recover)
     const ask={helper:'chats',arguments:['send','--route','route_'+'1'.repeat(32),
       '--idempotency-key','reply_request','--request-reply','--message-stdin'],stdin:'QUESTION_FIXTURE'}
     scopedTools=[sendArgs,ask]
     mcpStep=1
     await call(path+'/turns','POST',{prompt:'send question',client_request_id:'ask_request'})
-    await until(async()=> (await call(to)).events.filter(e=>e.type==='turn_finished').length===2)
+    if(recover){
+      await until(async()=> (await call(path)).events.some(e=>e.type==='turn_finished'))
+      await stopServer()
+      const db=new DatabaseSync(join(root,'state','cross_chat.sqlite3'))
+      db.prepare("INSERT INTO chat_mailbox_wakes(target_session_id,last_attempt_seq,through_seq,state,run_id,updated_at) VALUES(?,2,2,'admitted',?,?)")
+        .run(other.session.id,randomUUID(),new Date().toISOString())
+      db.close()
+      address=await startServer()
+    }
     await until(async()=> (await call(path)).events.some(e=>e.type==='turn_finished'))
+    await until(async()=> (await call(path)).events.some(e=>e.type==='chat_conversation_message_received'))
     const incoming=(await call(path+'/inbox')).messages
+    assert.equal((await call(to)).events.filter(e=>e.type==='turn_started').length,1)
     assert.equal(incoming.length,1)
     assert.equal(incoming[0].body,'RESPONSE_FIXTURE')
     const received=(await call(to+'/inbox')).messages
@@ -587,8 +596,6 @@ try {
     const question=received.find(m=>m.body==='QUESTION_FIXTURE')
     assert.ok(question.read_at)
     assert.equal(incoming[0].reply_to_message_id,question.message_id)
-    assert.match(scopedOutputs[2],/Missing or stale turn authority/)
-    assert.match(scopedOutputs.at(-1),/accepted.*true/)
     assert.ok(!received.find(m=>m.body===sendArgs.stdin).read_at)
     await sleep(800)
     assert.equal((await call(path)).events.filter(e=>e.type==='turn_started').length,1)

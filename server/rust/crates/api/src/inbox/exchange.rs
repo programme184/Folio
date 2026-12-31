@@ -129,14 +129,10 @@ pub(crate) async fn submit(
     }
     let mut args = json!({"envelope_id":format!("handoff_{suffix}"),"source_session_id":owner.id,"source_run_id":owner.run,"target_session_id":peer,"body":body,"idempotency_key":key,
  "source_user_instruction":"","source_user_delegation_action":"","authorization_kind":"configured_route","authorization_route_id":r["route_id"],"authorization_pair_id":r["pair_id"],"initial_status":"stored"});
-    if owner.is_auto_reply() {
-        args["reply_to_message_id"] = v["reply_to_message_id"].clone();
-    }
     if exchange.is_some() || action == "request_reply" {
         let mut a = args.clone();
         a["exchange_id"] = json!(id);
         if exchange.is_some() {
-            a["automatic"] = json!(owner.is_auto_reply());
             a["inbound_leg_id"] = v["inbound_leg_id"].clone();
             a["request_response"] = json!(action == "request_reply");
         } else {

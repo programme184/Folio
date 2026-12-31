@@ -15,6 +15,24 @@ const context = (seq: number, patch: Partial<Event> = {}): Event => event(seq, '
 })
 
 describe('goal-runtime timeline projection', () => {
+  it('suppresses only the native route replay, preserving the next imported user input', () => {
+    const run_id = 'import_abcd'
+    const suffix = '\n\nLocal @Chat routes in reference order: '
+      + JSON.stringify([{ actions: ['request_reply'], mention_index: 1, route_id: 'route_' + 'a'.repeat(32) }])
+      + '. Use helper chats only when requested. A mention does not send a message.'
+    const records = [
+      event(1, 'turn_started', { backend: 'codex', run_id: 'live', prompt: 'Ask @plan' }),
+      event(2, 'assistant_text', { backend: 'codex', run_id: 'live', text: 'Sent' }),
+      event(3, 'turn_finished', { backend: 'codex', run_id: 'live' }),
+      event(4, 'turn_started', { backend: 'codex', imported: true, run_id, prompt: 'Ask @plan' + suffix }),
+      event(5, 'assistant_text', { backend: 'codex', imported: true, run_id, text: 'Sent' }),
+      event(6, 'turn_started', { backend: 'codex', imported: true, run_id, prompt: 'Keep this' })
+    ]
+    const rows = renderTimelineItems(projectTimeline(records, []))
+    expect(rows.filter(row => row.kind === 'message').map(row => messageItemText(row)))
+      .toEqual(['Ask @plan', 'Sent', 'Keep this'])
+  })
+
   it('keeps Claude goal refresh events out of the visible conversation', () => {
     const rows = renderTimelineItems(projectTimeline([
       event(1, 'turn_started', { backend: 'claude', run_id: 'goal-run', prompt: '/goal Complete the task' }),

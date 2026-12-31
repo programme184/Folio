@@ -376,7 +376,7 @@ fn promote(
         };
         let Some(item) = item else {
             if !queue.paused && queue.pending.is_empty() {
-                crate::inbox::wake::idle(&state, &id, &snap.row).await?;
+                crate::inbox::wake::idle(&state, &id, &snap.row, &snap.events).await?;
             }
             return Ok(None);
         };

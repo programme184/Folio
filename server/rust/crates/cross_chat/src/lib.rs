@@ -89,6 +89,28 @@ pub fn store_mail(db: &mut Connection, args: &Value, now: &str) -> Result<Value>
         return Err(Error::Invalid("expected mailbox message"));
     }
     let outcome = envelopes::dispatch(&tx, "create_instruction", args, &ctx)?;
+    if args["exchange"]["automatic"] == true && outcome[1] == true {
+        let target = sqlite::text(args,"source_session_id")?;
+        let run = sqlite::text(args,"source_run_id")?;
+        let message = sqlite::text(args,"reply_to_message_id")?;
+        let valid: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM chat_mailbox_wakes w
+            JOIN chat_mailbox_messages m ON m.target_session_id=w.target_session_id AND m.mailbox_seq=w.through_seq
+            JOIN native_reply_dispatches d ON d.target=w.target_session_id AND d.seq=w.through_seq
+            WHERE w.target_session_id=? AND w.run_id=? AND w.state='admitted' AND w.through_seq>w.suppressed_seq
+            AND m.message_id=? AND m.read_at IS NULL AND m.excluded_at IS NULL)",
+            rusqlite::params![target,run,message],|r|r.get(0))?;
+        if !valid { return Err(Error::rule(409,"Stale reply claim")); }
+        let mut page = agentsdock_mailbox::Mailbox::new(&tx).read_scoped(agentsdock_mailbox::ReadRequest {
+            target, source: sqlite::text(args,"target_session_id")?, reader_run:run, request_id:run,
+            pairs:&[sqlite::text(args,"authorization_pair_id")?.into()], now, after:0, limit:1,
+        },Some(message))?;
+        native_mail::bind(&tx,&mut page,target,run,now)?;
+        let read = &page["messages"][0];
+        if read["body"] != args["expected_question"] || read["expects_reply"] != true
+            || read["inbound_leg_id"] != args["exchange"]["inbound_leg_id"] {
+            return Err(Error::rule(409,"Reply request changed"));
+        }
+    }
     native_mail::attach(&tx, args, &ctx, outcome[1] == true)?;
     if outcome[1] == true {
         tx.execute("UPDATE cross_chat_envelopes SET lifecycle_status='mailbox_registration_pending' WHERE id=?",[sqlite::text(args,"envelope_id")?])?;

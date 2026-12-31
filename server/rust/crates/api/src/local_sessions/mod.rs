@@ -84,6 +84,10 @@ fn title(value: &Value) -> Option<String> {
 /// Remove only provider framing at a transcript boundary. Lengths emitted
 /// by Python are Unicode code points, not UTF-8 bytes.
 pub(super) fn human_text(mut s: &str) -> &str {
+    if s.starts_with("[AgentsDock context]\nPaired chat question. Your final answer goes to the sender.")
+        && s.ends_with("\n[End AgentsDock context]") {
+        return "";
+    }
     if s.starts_with("[AgentsDock context]\n") {
         if let Some((_,rest))=s.split_once("\n[End AgentsDock context]\n\n"){s=rest}
  else if s.starts_with("[AgentsDock context]\nYou are responding through AgentsDock, backed by AgentsServer.\n")
@@ -141,6 +145,8 @@ mod tests {
     fn generated_history_context_uses_exact_unicode_boundaries() {
         let text = "[AgentsDock context]\nprivate\n[End AgentsDock context]\n\n[Fork memory context; chars=2]\n中文\n[End Fork memory context]\n\n[Current user prompt]\nQuestion";
         assert_eq!(human_text(text), "Question");
+        assert_eq!(human_text("[AgentsDock context]\nLocal @Chat routes in reference order: []\n[End AgentsDock context]\n\nAsk @plan"), "Ask @plan");
+        assert_eq!(human_text("[AgentsDock context]\nPaired chat question. Your final answer goes to the sender. Hidden\n[End AgentsDock context]"), "");
         assert_eq!(preview(text).as_deref(), Some("Question"));
         let quote = "Example\n[End AgentsDock context]\n\nQuestion";
         assert_eq!(human_text(quote), quote);

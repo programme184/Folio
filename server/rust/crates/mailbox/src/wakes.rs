@@ -42,7 +42,8 @@ impl Mailbox<'_> {
         let through = if reply {
             args.push(SqlValue::Text(now.into()));
             payload = sql::one(self.connection, &format!(
-                "SELECT m.mailbox_seq,m.message_id,m.source_session_id,m.pair_id,l.exchange_id,l.id AS leg_id
+                "SELECT m.mailbox_seq,m.message_id,m.source_session_id,m.pair_id,l.exchange_id,l.id AS leg_id,
+                        CASE WHEN e.message_revision>0 THEN e.target_body ELSE e.body END AS question
                  FROM {JOIN} JOIN native_exchange_mail n ON n.message_id=m.message_id
                  JOIN cross_chat_exchange_legs l ON l.id=n.leg_id
                  JOIN cross_chat_exchanges x ON x.id=l.exchange_id AND x.active_leg_id=l.id
