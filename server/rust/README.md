@@ -4,7 +4,7 @@ Build just the standalone binary with
 `cargo build --locked -p agentsdock-server`. Add
 `--features interactive-shares,team-member` to include the optional sharing
 and Team member routes. These features do not create a managed Team host.
-The standalone build does not require the workspace Python extension.
+The Python extension and legacy installers have been removed. See [the server guide](../README.md) for current startup instructions. References below to the former host and signed updates describe migration history.
 
 The native desktop preview includes the synchronized Codex Side chat routes
 for sessions with a parent thread. They require native control authorization.

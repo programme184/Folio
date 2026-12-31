@@ -308,7 +308,9 @@ export function registerIpc(
   handle('server-setup:cancel', () => serverSetup.cancel())
   handle('server-setup:diagnostics', () => serverSetup.diagnostics())
   handle('server-setup:open-log', async () => {
-    const error = await shell.openPath(serverSetup.diagnostics().logPath)
+    const path = serverSetup.diagnostics().logPath
+    if (!path) return false
+    const error = await shell.openPath(path)
     if (error) throw new Error(`Could not open the setup log: ${error}`)
     return true
   })

@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { signedFixture } from './coordinated-release-fixture.mjs'
@@ -59,7 +60,7 @@ test('production CLI resolves the tracked public trust root from a foreign worki
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const helper = new URL('../coordinated-release.mjs', import.meta.url)
   const env = { ...process.env, RELEASE_VERSION: f.identity.version, RELEASE_TRACK: f.identity.track, SOURCE_SHA: f.identity.sourceSha, COORDINATED_MANIFEST_BASE64: f.bytes.toString('base64'), COORDINATED_SIGNATURE_BASE64: f.signature.toString('base64') }
-  const result = spawnSync(process.execPath, [helper.pathname, 'prepare', join(directory, 'output')], { cwd: directory, env, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [fileURLToPath(helper), 'prepare', join(directory, 'output')], { cwd: directory, env, encoding: 'utf8' })
   assert.equal(result.status, 1)
   // Reaching cryptographic rejection proves the production default loaded its
   // tracked Ed25519 key, rather than using the CWD or an injected fixture key.

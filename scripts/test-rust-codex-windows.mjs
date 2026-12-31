@@ -255,7 +255,7 @@ try {
         try {
           assert.ok(!data.includes(key),'provider secret returned')
           assert.equal(res.statusCode,status,method+' '+path+' '+data.slice(0,160))
-          accept(status===403&&!data ? null : JSON.parse(data))
+          accept((status===403||status===404)&&!data ? null : JSON.parse(data))
         } catch(e){reject(e)}
       })
     })
@@ -268,16 +268,14 @@ try {
     const initial=await call(restart)
     assert.ok(initial.server_identity && initial.server_instance_id)
     const identity={expected_server_identity:initial.server_identity,expected_server_instance_id:initial.server_instance_id}
-    assert.equal((await call(update)).phase,'idle')
+    await call(update,'GET',undefined,404)
     for(const action of ['start','check','ensure','cancel']){
-      await call(update+'/'+action,'POST',{...identity,expected_server_instance_id:'stale'},409)
+      await call(update+'/'+action,'POST',identity,404)
     }
-    await call(update+'/ensure','POST',{...identity,manifest_base64:'e30=',signature_base64:'AAAA'},422)
-    await call(update+'/cancel','POST',{...identity,schedule_id:'0'.repeat(32)},409)
     for(const backend of ['codex','cursor'])await call('admin/'+backend+'/auth/import','POST',{},400)
     await call('admin/claude/auth/login/complete','POST',{},400)
     await call('admin/claude/auth/login','DELETE')
-    console.log('PASS stale update, invalid signature, cancellation and invalid credential rejection')
+    console.log('PASS retired update routes and invalid credential rejection')
     for(const backend of ['claude','gemini']){
       const session=(await call('sessions','POST',{backend,cwd,title:'QA '+backend})).session
       assert.equal(session.backend,backend)

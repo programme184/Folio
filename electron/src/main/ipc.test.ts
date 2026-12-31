@@ -75,6 +75,19 @@ describe('Team Hub IPC registration', () => {
     expect(harness.handlers.has('codex:auth:api-key')).toBe(false)
   })
 
+  it('keeps the original window timeline on its server after another window switches', async () => {
+    const primary = { openTimeline: vi.fn().mockResolvedValue('local') }
+    const other = { switchServer: vi.fn(), openTimeline: vi.fn().mockResolvedValue('remote') }
+    registerIpc(primary as unknown as AppService, {} as AppUpdateManager, undefined, {
+      serviceForSender: id => id === 2 ? other as unknown as AppService : undefined
+    })
+    const second = { ...trustedEvent, sender: { ...trustedEvent.sender, id: 2 } }
+    await harness.handlers.get('servers:switch')?.(second, 'remote')
+    expect(other.switchServer).toHaveBeenCalledWith('remote', undefined)
+    await expect(harness.handlers.get('timeline:open')?.(trustedEvent, 'chat')).resolves.toBe('local')
+    await expect(harness.handlers.get('timeline:open')?.(second, 'chat')).resolves.toBe('remote')
+  })
+
   it('routes an embedded pane renderer to its isolated server service', async () => {
     const primary = { listSessions: vi.fn().mockResolvedValue([{ id: 'primary' }]) }
     const embedded = { listSessions: vi.fn().mockResolvedValue([{ id: 'embedded' }]) }

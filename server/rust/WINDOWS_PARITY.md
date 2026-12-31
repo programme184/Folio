@@ -1,6 +1,6 @@
 # Windows native server migration
 
-The installed Python host remains required. Do not change the installer or remove Python until the native service passes the client contracts and end-to-end tests on Windows and Linux.
+Windows now stages only agentsd. The following notes cover migration history. The old Python installer, bridge and server update routes have been retired.
 
 ## Reproduce from the repository root
 

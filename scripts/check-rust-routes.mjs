@@ -16,6 +16,8 @@ const server = fileURLToPath(new URL('../server/', import.meta.url))
 const contract = JSON.parse(await readFile(join(server, 'rust/crates/contracts/baseline/routes.json'), 'utf8'))
 const catalog = new Map()
 for (const { methods, path, transport, feature } of contract.routes) {
+  // Keep the historical baseline intact while excluding retired update endpoints.
+  if (path === '/api/admin/update' || path.startsWith('/api/admin/update/')) continue
   const verbs = transport === 'websocket' ? ['WEBSOCKET'] : methods
   for (const method of verbs) catalog.set(method + ' ' + path, { method, path, feature })
 }

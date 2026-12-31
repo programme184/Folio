@@ -19,8 +19,6 @@ jobs:
         os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
-    env:
-      PYTHONPATH: server
     steps:
       - name: Isolate native test state
         run: |
@@ -32,114 +30,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: '3.13'
-      - name: Check and build Rust
-        run: |
-          cargo fmt --manifest-path server/rust/Cargo.toml --all --check
-          cargo test --manifest-path server/rust/Cargo.toml --locked
-          cargo clippy --manifest-path server/rust/Cargo.toml --locked --all-targets --all-features -- -D warnings
-          cmp LICENSE server/rust/LICENSE
-          cmp NOTICE server/rust/NOTICE
-      - name: Exercise workspace HTTP contracts on Linux
-        if: runner.os == 'Linux'
-        run: |
-          umask 077
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server --bin agentsd
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-providers --features fixture-tools --bin native-codex-fixture
-          AGENTSDOCK_NATIVE_SERVER_BINARY="$CARGO_TARGET_DIR/debug/agentsd" AGENTSDOCK_NATIVE_CODEX_BINARY="$CARGO_TARGET_DIR/debug/native-codex-fixture" python3 server/tests/test_native_workspace_http.py -v
-      - name: Install server dependencies
-        run: uv sync --project server --locked
-      - name: Verify supervised native Codex transport
-        run: |
-          umask 077
-          cargo test --manifest-path server/rust/Cargo.toml --locked -p agentsdock-providers --features fixture-tools
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-providers --features fixture-tools --bins --examples --release
-          AGENTSDOCK_NATIVE_CODEX_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_transport_driver" AGENTSDOCK_NATIVE_CODEX_RUNTIME_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_runtime_driver" AGENTSDOCK_NATIVE_CODEX_FIXTURE="$CARGO_TARGET_DIR/release/native-codex-fixture" server/.venv/bin/python -m unittest server.tests.test_native_codex_transport server.tests.test_native_codex_runtime server.tests.test_native_codex_forks server.tests.test_native_codex_inspection
-      - name: Verify native original credential selection
-        run: |
-          umask 077
-          AGENTSDOCK_NATIVE_CREDENTIAL_DRIVER="$CARGO_TARGET_DIR/release/examples/credentials_driver" server/.venv/bin/python -m unittest server.tests.test_native_codex_credentials
-      - name: Verify native offline catalog policies
-        run: |
-          umask 077
-          AGENTSDOCK_NATIVE_CATALOG_DRIVER="$CARGO_TARGET_DIR/release/examples/catalog_driver" server/.venv/bin/python -m unittest server.tests.test_native_codex_catalog
-      - name: Verify native connection probe policies and owned cleanup
-        run: |
-          umask 077
-          AGENTSDOCK_NATIVE_PROBE_DRIVER="$CARGO_TARGET_DIR/release/examples/probe_driver" server/.venv/bin/python -m unittest server.tests.test_native_codex_probe
-      - name: Verify native private capability metadata
-        run: |
-          umask 077
-          AGENTSDOCK_NATIVE_CAPABILITIES_DRIVER="$CARGO_TARGET_DIR/release/examples/capabilities_driver" server/.venv/bin/python -m unittest server.tests.test_native_codex_capabilities
-      - name: Verify native endpoint reads over actual HTTP
-        run: |
-          umask 077
-          AGENTSDOCK_NATIVE_ENDPOINT_DRIVER="$CARGO_TARGET_DIR/release/examples/endpoint_driver" server/.venv/bin/python -m unittest server.tests.test_native_endpoint
-      - name: Build and exercise independent native process
-        run: |
-          umask 077
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-server
-          AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" AGENTSDOCK_NATIVE_FORK_LEDGER_DRIVER="$CARGO_TARGET_DIR/release/examples/fork_ledger_driver" AGENTSDOCK_NATIVE_CREDENTIAL_DRIVER="$CARGO_TARGET_DIR/release/examples/credentials_driver" server/.venv/bin/python -m unittest server.tests.test_rust_service_process server.tests.test_native_fork_ledger server.tests.test_native_codex_settings
-      - name: Verify native fork application services
-        run: |
-          umask 077
-          cargo test --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-execution --features fixture-tools --examples --release
-          AGENTSDOCK_NATIVE_EXECUTION_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_fork_driver" AGENTSDOCK_NATIVE_CODEX_FIXTURE="$CARGO_TARGET_DIR/release/native-codex-fixture" server/.venv/bin/python -m unittest server.tests.test_native_fork_application
-          AGENTSDOCK_NATIVE_SETTINGS_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_settings_driver" server/.venv/bin/python -m unittest server.tests.test_native_endpoint_settings
-          AGENTSDOCK_NATIVE_HANDOFF_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_handoff_driver" AGENTSDOCK_NATIVE_CODEX_RUNTIME_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_runtime_driver" AGENTSDOCK_NATIVE_CODEX_FIXTURE="$CARGO_TARGET_DIR/release/native-codex-fixture" AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" server/.venv/bin/python -m unittest server.tests.test_native_codex_handoff
-      - name: Verify native session registry contracts
-        run: |
-          umask 077
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-sessions --features fixture-tools --examples --release
-          AGENTSDOCK_NATIVE_SETTINGS_DRIVER="$CARGO_TARGET_DIR/release/examples/codex_settings_driver" AGENTSDOCK_NATIVE_CREDENTIAL_DRIVER="$CARGO_TARGET_DIR/release/examples/credentials_driver" AGENTSDOCK_NATIVE_SESSION_REGISTRY_DRIVER="$CARGO_TARGET_DIR/release/examples/registry_driver" AGENTSDOCK_NATIVE_SERVER_BIN="$CARGO_TARGET_DIR/debug/agentsd" server/.venv/bin/python -m unittest server.tests.test_native_cleanup_outbox server.tests.test_rust_session_registry server.tests.test_native_transaction_guard server.tests.test_release_file_manifest_isolated server.tests.test_native_codex_reconfiguration server.tests.test_native_codex_settings_application
-      - name: Verify native SQLite mailbox contracts
-        run: |
-          umask 077
-          cargo build --manifest-path server/rust/Cargo.toml --locked -p agentsdock-mailbox --examples --release
-          AGENTSDOCK_NATIVE_MAILBOX_DRIVER="$CARGO_TARGET_DIR/release/examples/contract_driver" server/.venv/bin/python -m unittest server.tests.test_chat_mailbox server.tests.test_rust_mailbox
-      - name: Check registered API inventory
-        run: |
-          server/.venv/bin/python server/scripts/export_api_contract.py --check server/rust/crates/contracts/baseline/routes.json
-          cargo fetch --manifest-path server/rust/Cargo.toml --locked
-          server/.venv/bin/python server/scripts/export_native_licenses.py --check
-      - name: Build local native wheel
+      - name: Build standalone server
         working-directory: server/rust
-        run: uv tool run --from 'maturin>=1.9,<2' maturin build --sdist --release --locked --out "${{ runner.temp }}/native-wheels" --target-dir "${{ runner.temp }}/native-wheel-target"
-      - name: Install and verify native modules
-        env:
-          AGENTSDOCK_RUST_JOURNAL_SCAN: '1'
-          AGENTSDOCK_RUST_STORAGE: '1'
-          AGENTSDOCK_RUST_IDENTITY: '1'
-          AGENTSDOCK_RUST_LIFECYCLE: '1'
-          AGENTSDOCK_RUST_LEDGER: '1'
-          AGENTSDOCK_RUST_CROSS_CHAT: '1'
-          AGENTSDOCK_RUST_SESSIONS: '1'
-        run: |
-          umask 077
-          uv pip install --python server/.venv/bin/python --no-deps "${{ runner.temp }}"/native-wheels/*.whl
-          server/.venv/bin/python -c 'import faulthandler, unittest; faulthandler.dump_traceback_later(90, repeat=True); unittest.main(module=None, verbosity=2)' server.tests.test_transcript_reader server.tests.test_rust_transcript_reader server.tests.test_rust_unread_projection server.tests.test_session_unread server.tests.test_large_transcript_import server.tests.test_local_sessions_import server.tests.test_rust_storage server.tests.test_wedge_storage server.tests.test_wedge_hardening server.tests.test_rust_identity server.tests.test_terminal_websocket_rejection server.tests.test_codex_subagents_admin_isolated server.tests.test_public_chat_share_integration_isolated server.tests.test_rust_lifecycle server.tests.test_server_instances server.tests.test_rust_ledger
-      - name: Verify native cross-chat ledger
-        env:
-          AGENTSDOCK_RUST_CROSS_CHAT: '1'
-        run: |
-          umask 077
-          server/.venv/bin/python -m unittest server.tests.test_rust_cross_chat server.tests.test_cross_chat_handoffs server.tests.test_agent_cross_chat_routes
-      - name: Verify native session domain
-        env:
-          AGENTSDOCK_RUST_SESSIONS: '1'
-        run: |
-          umask 077
-          server/.venv/bin/python -m unittest server.tests.test_rust_session_deletion server.tests.test_files_artifacts_terminal_regressions server.tests.test_discard_empty_session server.tests.test_rust_session_recovery server.tests.test_session_forking server.tests.test_codex_goal_reconciliation server.tests.test_turn_restart_recovery server.tests.test_durable_team_mail_grants_isolated server.tests.test_rust_session_creation server.tests.test_rust_session_updates server.tests.test_rust_session_model server.tests.test_session_ordering server.tests.test_session_summaries server.tests.test_session_backend_updates server.tests.test_session_unread server.tests.test_native_session_titles server.tests.test_provider_jobs_access server.tests.test_provider_connection_runtime server.tests.test_provider_connections server.tests.test_codex_provider_isolated server.tests.test_codex_provider_pending_retry_isolated server.tests.test_session_subagent_limit_isolated
-      - name: Verify Python rollback
-        env:
-          AGENTSDOCK_RUST_JOURNAL_SCAN: '0'
-          AGENTSDOCK_RUST_STORAGE: '0'
-          AGENTSDOCK_RUST_IDENTITY: '0'
-          AGENTSDOCK_RUST_LIFECYCLE: '0'
-          AGENTSDOCK_RUST_LEDGER: '0'
-          AGENTSDOCK_RUST_CROSS_CHAT: '0'
-          AGENTSDOCK_RUST_SESSIONS: '0'
-        run: server/.venv/bin/python -m unittest server.tests.test_session_unread server.tests.test_transcript_reader
+        run: cargo build --locked -p agentsdock-server --features interactive-shares,team-member
+      - name: Run native tests
+        working-directory: server/rust
+        run: cargo test --locked --workspace

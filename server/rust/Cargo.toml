@@ -1,10 +1,7 @@
 [workspace]
-members = ["crates/journal_scan", "crates/unread_projection", "crates/storage", "crates/identity", "crates/contracts", "crates/python_bridge", "crates/lifecycle", "crates/chat", "crates/api", "crates/agentsd", "crates/mailbox", "crates/cross_chat", "crates/sessions", "crates/providers", "crates/execution"]
+members = ["crates/journal_scan", "crates/storage", "crates/identity", "crates/contracts", "crates/lifecycle", "crates/chat", "crates/api", "crates/agentsd", "crates/mailbox", "crates/cross_chat", "crates/sessions", "crates/providers", "crates/execution"]
 resolver = "2"
 
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
-
-[workspace.dependencies]
-pyo3 = { version = "=0.27.1", features = ["abi3-py310", "extension-module"] }

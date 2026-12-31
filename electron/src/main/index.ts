@@ -2,7 +2,7 @@ import { startWindowsServer } from './windows-local'
 import { app, BrowserWindow, clipboard, dialog, Menu, nativeImage, powerMonitor, protocol, session, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { registerIpc, registerTrustedEmbeddedRenderer } from './ipc'
 import { appLog } from './logger'
 import { reportStorageError } from './storage-health'
@@ -14,7 +14,6 @@ import { localizeNativeMenu } from './native-menu'
 import { t } from '../shared/i18n'
 import type { ServerSetupManager } from './server-setup'
 import { AppUpdateManager } from './updater'
-import { CoordinatedUpdateManager, fileCoordinatedUpdateStore, type SignedServerRelease } from './coordinated-updates'
 import { installWindowCloseFlush } from './window-close'
 import { parseMediaURL } from '../shared/media-url'
 import { shortcutAccelerator } from '../shared/shortcuts'
@@ -74,8 +73,7 @@ if (!app.requestSingleInstanceLock()) {
   let serverSetup: ServerSetupManager | null = null
   let teamHub: LazyTeamHubService | null = null
   let language: LanguageSettings | null = null
-  let coordinatedUpdates: CoordinatedUpdateManager | null = null
-  const embeddedPaneServices = new Map<number, EmbeddedPaneRuntime>()
+  const rendererServices = new Map<number, RendererRuntime>()
   const appWindows = new Set<BrowserWindow>()
   const securePeerDeepLinks = new SecurePeerDeepLinkRouter()
   let deepLinkWindow: BrowserWindow | null = null
@@ -130,6 +128,16 @@ if (!app.requestSingleInstanceLock()) {
     })
   }
   const attachAppWindow = (window: BrowserWindow): void => {
+    if (!service) throw new Error('App service unavailable')
+    const previous = focusedAppWindow()
+    const owner = previous && rendererServices.get(previous.webContents.id)?.service || service
+    // A second top-level window must not replace the first window's client,
+    // subscriptions or generation while lazy document reads are still active.
+    const scoped = previous ? new AppService({
+      settings: service.settings, cache: service.cache,
+      initialProfileId: owner.getActiveServer().id, embeddedPane: true
+    }) : service
+    const senderId = window.webContents.id
     appWindows.add(window)
     window.on('focus', () => { mainWindow = window })
     window.on('closed', () => {
@@ -137,9 +145,17 @@ if (!app.requestSingleInstanceLock()) {
       if (mainWindow === window) mainWindow = focusedAppWindow()
     })
     mainWindow = window
-    if (service) installEmbeddedPaneHost(window, service, embeddedPaneServices)
+    installEmbeddedPaneHost(window, scoped, rendererServices)
     bindDeepLinks(window)
-    service?.addWindow(window)
+    scoped.addWindow(window)
+    if (scoped !== service) {
+      const dispose = () => {
+        if (rendererServices.delete(senderId)) scoped.stop()
+      }
+      rendererServices.set(senderId, { service: scoped, dispose })
+      window.once('closed', dispose)
+      scoped.start()
+    }
   }
   const openAppWindow = (): BrowserWindow => {
     const window = createWindow(appWindows.size * 28)
@@ -174,12 +190,6 @@ if (!app.requestSingleInstanceLock()) {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('app:update', status)
     }
-  }, {
-    prepareInstall: async (release, version) => {
-      if (!coordinatedUpdates) throw new Error('Server update coordination is not ready.')
-      await coordinatedUpdates.prepareForInstall(release, version)
-    },
-    retryServers: async profileId => { await coordinatedUpdates?.retry(profileId) }
   })
 
   app.whenReady().then(async () => {
@@ -200,8 +210,6 @@ if (!app.requestSingleInstanceLock()) {
       }
       appLog('main', 'constructing app service')
       service = new AppService({
-        onServerReachable: (profileId, health) => coordinatedUpdates?.serverReachable(profileId, health),
-        onServerUnavailable: profileId => coordinatedUpdates?.serverUnavailable(profileId),
         removeTeamHubProfile: profileId => {
           const currentTeamHub = teamHub
           if (!currentTeamHub) throw new Error('Teamspace profile cleanup is not available yet.')
@@ -213,13 +221,6 @@ if (!app.requestSingleInstanceLock()) {
         app.setAppUserModelId('io.github.programme184.Folio')
         await startWindowsServer(appService.settings).catch(error => appLog('local-server', 'Launch failed', errorDetails(error)))
       }
-      coordinatedUpdates = new CoordinatedUpdateManager({
-        profiles: () => appService.coordinatedUpdateProfiles(),
-        connect: profile => appService.coordinatedUpdateConnection(profile),
-        store: fileCoordinatedUpdateStore(join(app.getPath('userData'), 'coordinated-updates.json')),
-        onError: error => updater.setServerUpdateError(errorDetails(error).message),
-        publish: records => updater.setServerUpdates(records)
-      })
       teamHub = new LazyTeamHubService(() => new TeamHubService({
         discovery: {
           currentScope: () => appService.teamHubServerScope(),
@@ -253,8 +254,12 @@ if (!app.requestSingleInstanceLock()) {
       serverSetup = registerIpc(service, updater, teamHub, {
         language,
         canvasPreviews,
-        serviceForSender: senderId => embeddedPaneServices.get(senderId)?.service,
-        notificationReady: () => appService.rendererReadyForNotificationRoutes(focusedAppWindow()),
+        serviceForSender: senderId => rendererServices.get(senderId)?.service,
+        notificationReady: () => {
+          const window = focusedAppWindow()
+          const target = window && rendererServices.get(window.webContents.id)?.service
+          return (target || appService).rendererReadyForNotificationRoutes(window)
+        },
         securePeerInviteReady: () => {
           const window = deepLinkWindow && !deepLinkWindow.isDestroyed() ? deepLinkWindow : focusedAppWindow()
           return window ? acceptSecurePeerInvites(window) : false
@@ -267,7 +272,7 @@ if (!app.requestSingleInstanceLock()) {
       session.defaultSession.protocol.handle('agentsdock-media', async request => {
         const resource = parseMediaURL(request.url)
         if (!service || !resource) return mediaNotFoundResponse()
-        const scopedService = [service, ...[...embeddedPaneServices.values()].map(runtime => runtime.service)]
+        const scopedService = [service, ...[...rendererServices.values()].map(runtime => runtime.service)]
           .find(candidate => candidate.matchesProfileScope(resource.profileId, resource.profileGeneration))
         if (!scopedService && !('attachmentId' in resource)) return mediaNotFoundResponse()
         try {
@@ -304,26 +309,6 @@ if (!app.requestSingleInstanceLock()) {
       }
       service.start()
       updater.start()
-      // The new app is already running. Reconcile its bundled server release
-      // in the background; server state never blocks app installation/startup.
-      const resumeCoordinatedUpdates = async (): Promise<void> => {
-        let bundledRelease: SignedServerRelease | undefined
-        const pairedRoot = join(process.resourcesPath, 'coordinated-release')
-        const packagedMetadata = app.isPackaged
-          ? JSON.parse(readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')) as { agentsDock?: { coordinatedUpdates?: boolean } }
-          : null
-        if (packagedMetadata?.agentsDock?.coordinatedUpdates === true) {
-          bundledRelease = {
-            manifest_base64: readFileSync(join(pairedRoot, 'agents-server-npm-manifest.json')).toString('base64'),
-            signature_base64: readFileSync(join(pairedRoot, 'agents-server-npm-manifest.sig')).toString('base64')
-          }
-        }
-        await coordinatedUpdates!.resume(bundledRelease, app.getVersion())
-      }
-      void resumeCoordinatedUpdates().catch(error => {
-        appLog('updater', 'could not resume coordinated updates', errorDetails(error))
-        updater.setServerUpdateError(`Could not resume server updates: ${errorDetails(error).message}`)
-      })
       appLog('main', 'window created and background services started')
     } catch (error) {
       const details = errorDetails(error)
@@ -341,6 +326,7 @@ if (!app.requestSingleInstanceLock()) {
     powerMonitor.on('resume', () => {
       language?.refreshSystemLocale()
       service?.resumeLiveUpdates()
+      for (const runtime of rendererServices.values()) runtime.service.resumeLiveUpdates()
     })
   }).catch(error => {
     appLog('fatal', 'app readiness failed', errorDetails(error))
@@ -351,8 +337,8 @@ if (!app.requestSingleInstanceLock()) {
     serverSetup?.cancel()
     updater.stop()
     service?.stop()
-    for (const runtime of embeddedPaneServices.values()) runtime.dispose()
-    embeddedPaneServices.clear()
+    for (const runtime of rendererServices.values()) runtime.dispose()
+    rendererServices.clear()
     teamHub?.stop()
   })
   app.on('window-all-closed', () => app.quit())
@@ -407,7 +393,7 @@ function folioWindowIconPath(): string | undefined {
   ].find(candidate => existsSync(candidate))
 }
 
-interface EmbeddedPaneRuntime {
+interface RendererRuntime {
   service: AppService
   dispose(): void
 }
@@ -415,7 +401,7 @@ interface EmbeddedPaneRuntime {
 function installEmbeddedPaneHost(
   window: BrowserWindow,
   primaryService: AppService,
-  runtimes: Map<number, EmbeddedPaneRuntime>
+  runtimes: Map<number, RendererRuntime>
 ): void {
   const pendingProfiles: string[] = []
   const profileForURL = (value: string): string | null => {

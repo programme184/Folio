@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 // Public signed metadata only. Never reads npm credentials or publishes packages.
-import { execFileSync } from 'node:child_process'
-import { mkdtemp, open, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { open } from 'node:fs/promises'
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { constants, closeSync, fstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -67,44 +65,6 @@ export async function verifyRegistryPayload(value, fetchImpl = fetch, archivePat
 }
 
 // GitHub public assets redirect to its HTTPS asset CDN. No credentials are sent.
-async function publicGitHubResponse(url, fetchImpl) {
-  let current = url
-  for (let redirects = 0; redirects <= 4; redirects++) {
-    const parsed = new URL(current)
-    need(parsed.protocol === 'https:' && !parsed.username && !parsed.password && !parsed.port && ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(parsed.hostname), 'Standalone bridge redirected outside trusted public GitHub asset hosts.')
-    const response = await fetchImpl(current, { redirect: 'manual', signal: AbortSignal.timeout(60000), headers: { Accept: 'application/octet-stream' } })
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
-      await response.body?.cancel()
-      const location = response.headers.get('location')
-      need(location && redirects < 4, 'Standalone bridge redirect is invalid.')
-      current = new URL(location, current).href
-      continue
-    }
-    need(response.ok && response.body, 'The signed standalone bridge is not publicly available. Publish it before the desktop release.')
-    return response
-  }
-  throw new Error('Standalone bridge redirect limit exceeded.')
-}
-
-async function publicGitHubBytes(url, limit, fetchImpl, archivePath) {
-  const response = await publicGitHubResponse(url, fetchImpl)
-  const reader = response.body.getReader(), chunks = [], hash = createHash('sha256')
-  const destination = archivePath ? await open(archivePath, 'wx', 0o600) : null
-  let size = 0
-  try {
-    for (;;) {
-      const part = await reader.read()
-      if (part.done) break
-      size += part.value.length
-      need(size <= limit, 'Standalone bridge asset exceeds its signed bounds.')
-      hash.update(part.value)
-      if (destination) await destination.writeFile(part.value)
-      else chunks.push(part.value)
-    }
-    return archivePath ? { size, sha256: hash.digest('hex') } : Buffer.concat(chunks)
-  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); await destination?.close() }
-}
-
 export function verifyLegacyBridge(bytes, signature, npmManifest, publicKey = regular(join(ROOT, 'server/release-public-key.pem'), 4096)) {
   need(bytes.length > 0 && bytes.length <= 8192 && signature.length === 64, 'Invalid standalone bridge descriptor size.')
   const key = createPublicKey(publicKey)
@@ -119,23 +79,9 @@ export function verifyLegacyBridge(bytes, signature, npmManifest, publicKey = re
   return value
 }
 
-export async function verifyPublishedServerPaths(value, { fetchImpl = fetch, publicKey } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'agentsdock-published-servers-'))
-  try {
-    const npmArchive = join(directory, 'npm.tgz'), legacyArchive = join(directory, 'legacy.tar.gz')
-    await verifyRegistryPayload(value, fetchImpl, npmArchive)
-    const root = `https://github.com/ZhengyiLuo/AgentsServer/releases/download/v${value.version}/agents-server-manifest`
-    const [bytes, signature] = await Promise.all([publicGitHubBytes(`${root}.json`, 8192, fetchImpl), publicGitHubBytes(`${root}.sig`, 64, fetchImpl)])
-    const legacy = verifyLegacyBridge(bytes, signature, value, publicKey)
-    const archive = await publicGitHubBytes(legacy.archive.url, legacy.archive.size, fetchImpl, legacyArchive)
-    need(archive.size === legacy.archive.size && archive.sha256 === legacy.archive.sha256, 'Standalone bridge archive differs from its signed size or hash.')
-    let parity
-    try {
-      parity = JSON.parse(execFileSync('python3', [join(ROOT, 'scripts/verify_server_runtime_parity.py'), npmArchive, legacyArchive, value.version], { encoding: 'utf8', timeout: 60000, maxBuffer: 16384, stdio: ['ignore', 'pipe', 'pipe'] }))
-    } catch { throw new Error('Standalone bridge runtime does not match the signed npm runtime, or archive parity verification could not complete.') }
-    need(parity.identical === true && parity.version === value.version, 'Standalone bridge runtime parity was not confirmed.')
-    return parity
-  } finally { await rm(directory, { recursive: true, force: true }) }
+// Historical paired artifacts cannot be promoted after the server installer retires.
+export async function verifyPublishedServerPaths() {
+  throw new Error('Paired server publication has been retired. Build a standalone desktop release.')
 }
 
 export function decodeCoordinatedInputs(manifestBase64, signatureBase64, identity, output) {

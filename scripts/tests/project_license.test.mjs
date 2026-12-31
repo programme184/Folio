@@ -10,7 +10,7 @@ const json = (path) => JSON.parse(read(path))
 test('project license is the unmodified Apache License 2.0 text', () => {
   // https://www.apache.org/licenses/LICENSE-2.0.txt
   assert.equal(
-    createHash('sha256').update(read('LICENSE')).digest('hex'),
+    createHash('sha256').update(read('LICENSE').replaceAll('\r\n', '\n')).digest('hex'),
     'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30'
   )
   assert.match(read('NOTICE'), /Copyright 2026 Zhengyi Luo and contributors/)

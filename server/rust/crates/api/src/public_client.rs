@@ -366,7 +366,7 @@ async fn health(State(state): State<Arc<ServiceState>>) -> Response {
                 "ok":true,"client_api_ready":false,"native_desktop_preview":true,
                 "server_identity":crate::search::identity(&state).ok(),"server_instance_id":state.control.instance,
                 "chat_readiness":{"ready":true,"state":"ready","message":null},
-                "websocket_runtime":true,"managed_updates":crate::updates::managed::managed(),"active":active,
+                "websocket_runtime":true,"managed_updates":false,"active":active,
                 "active_sessions":active,
                 "runtimes":{"codex":{"available":true}},
                 "capabilities":{"event_stream_liveness_v1":{"available":true,"version":1},

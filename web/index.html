@@ -149,13 +149,11 @@ export OPENAI_API_KEY=your-key</code></pre>
         <div class="step">
           <div class="step-num">2</div>
           <div class="step-body">
-            <h3>Clone &amp; Install ZenithBotServer</h3>
+            <h3>Build the Rust server</h3>
             <p>On the same machine (Linux or macOS):</p>
-            <pre><code>git clone https://github.com/ZhengyiLuo/ZenithBotServer
-cd ZenithBotServer
-uv venv && source .venv/bin/activate
-uv pip install fastapi "uvicorn[standard]" python-multipart pydantic</code></pre>
-            <p>No <code>uv</code>? Install it: <code>curl -LsSf https://astral.sh/uv/install.sh | sh</code></p>
+            <p>From the Folio checkout, use a current Rust toolchain.</p>
+            <pre><code>cd server/rust
+cargo build --locked -p agentsdock-server --features interactive-shares,team-member</code></pre>
           </div>
         </div>
 
@@ -163,10 +161,7 @@ uv pip install fastapi "uvicorn[standard]" python-multipart pydantic</code></pre
           <div class="step-num">3</div>
           <div class="step-body">
             <h3>Start the Server</h3>
-            <pre><code>uv run python agent_server.py serve --bind 0.0.0.0 --port 7850</code></pre>
-            <p>Verify it's alive:</p>
-            <pre><code>curl http://localhost:7850/api/health
-# → {"ok": true, ...}</code></pre>
+            <p>Set a private AGENTSDOCK_AGENT_TOKEN and follow the local desktop preview instructions in server/README.md. Connect on 127.0.0.1 using the configured port.</p>
           </div>
         </div>
 

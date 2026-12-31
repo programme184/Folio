@@ -52,70 +52,18 @@ Folio desktop builds are not currently published from this repository. To run
 the desktop app, build it from source using the instructions below. AgentsServer
 can be installed separately on Linux or Apple silicon macOS.
 
-### 1. Set up the server machine
+### 1. Build the server
 
-Install these tools on the machine that will run agents and hold project files:
-
-| Requirement | Purpose |
-| --- | --- |
-| Linux or Apple silicon macOS | Supported AgentsServer hosts. Native Windows server installation is not supported. |
-| Node.js 22.14 or later with npm | Runs the AgentsServer installer and supported server tools. |
-| [`uv`](https://docs.astral.sh/uv/getting-started/installation/) | Creates the server's managed Python runtime. |
-| `tmux` | Provides persistent IDE terminals and supports managed server updates. |
-
-On macOS with Homebrew:
+Use Rust and Cargo with edition 2024 support. From the checkout, run the following commands.
 
 ```sh
-brew install node uv tmux
+cd server/rust
+cargo build --locked -p agentsdock-server --features interactive-shares,team-member
 ```
 
-On Linux, install Node.js and `uv` using their official instructions and install
-`tmux` using your distribution's package manager. Verify the tools in the same
-terminal:
+### 2. Start AgentsServer
 
-```sh
-node --version
-npm --version
-uv --version
-tmux -V
-```
-
-### 2. Install AgentsServer
-
-Run this as the server owner, without `sudo`:
-
-```sh
-npm install -g agentsdock
-agentsdock list
-```
-
-On a new machine, setup creates and starts the default server, usually on port
-`7850`. `agentsdock list` shows its status and connection addresses. To display
-the default server's access token again:
-
-```sh
-agentsdock token default
-```
-
-The CLI install does not replace or update an existing server. Use Folio's
-server update controls for an existing installation, or see the
-[AgentsServer install and update guide](server/README.md). To add another
-isolated server on the same machine, use `agentsdock new`.
-
-Install and sign in to the provider tools you plan to use on the server machine.
-For example:
-
-```sh
-claude auth login
-codex login
-opencode auth login
-cursor-agent login
-```
-
-The Cursor executable may be named `agent` on some installations. Gemini uses
-an API connection in Folio's **Settings → My Agents** and requires a compatible
-AgentsServer and Gemini CLI. Provider setup details are in the
-[server provider guide](server/README.md).
+Follow the [Rust server guide](server/README.md) to start an authenticated local service. The legacy Python installer and signed server updates are retired.
 
 ### 3. Build Folio desktop
 
@@ -143,8 +91,8 @@ Folio can reach:
 | Where Folio runs | Address to use |
 | --- | --- |
 | On the server machine | The local address, usually `http://127.0.0.1:7850`. |
-| On the same Wi-Fi or LAN | The server's listed LAN address and port. |
-| Over another network | The server's Tailscale or other private-network address. |
+
+The native desktop preview requires a loopback connection.
 
 `127.0.0.1` points to the device where Folio is running. It cannot reach a
 server on another computer. Keep the token private and do not expose the agent
@@ -167,18 +115,7 @@ Code OSS integration, and desktop-specific development notes.
 
 ### AgentsServer
 
-The maintained server source is in [`server/`](server/). Install or update a
-development server from this checkout with:
-
-```sh
-cd server
-./install.sh
-```
-
-The server installer creates an isolated runtime and preserves server state
-across updates. Read [`server/README.md`](server/README.md) before installing
-or updating a server. The separate AgentsServer repository is the compatibility
-export and legacy download destination; develop server changes here.
+Run `cargo test --locked --workspace` from [server/rust](server/rust/).
 
 ### Mobile client
 
@@ -192,7 +129,7 @@ package. A desktop source build does not build or update mobile apps.
 | Path | Contents |
 | --- | --- |
 | [`electron/`](electron/) | Folio desktop app, shared web views, and IDE integration. |
-| [`server/`](server/) | AgentsServer source, installer, CLI package, and server tests. |
+| [`server/`](server/) | Rust server source, integration tests and licensing notices. |
 | [`mobile-react/`](mobile-react/) | React Native mobile client. |
 | [`website/`](website/) | Product website and setup documentation. |
 | [`docs/`](docs/) | Architecture, development operations, and release guidance. |
@@ -213,6 +150,6 @@ uses the separate procedures in [`docs/`](docs/).
 
 ## License
 
-Original project code and documentation are licensed under the Apache License
-2.0. See [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Third-party components
+Original project code and documentation are licensed under the
+[Apache License 2.0](LICENSE). See [`NOTICE`](NOTICE). Third-party components
 retain their own license and attribution notices.

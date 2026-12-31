@@ -107,13 +107,9 @@
             <div class="step-body">
               <h3>Install the server</h3>
               <p>Run this on any Linux or macOS machine where you want agents to execute:</p>
-              <pre><code>git clone https://github.com/ZhengyiLuo/ZenithBotServer
-cd ZenithBotServer
-uv venv && source .venv/bin/activate
-uv pip install fastapi "uvicorn[standard]" python-multipart pydantic</code></pre>
-              <div class="callout callout-warn">
-                <strong>uv not installed?</strong> Run: <code>curl -LsSf https://astral.sh/uv/install.sh | sh</code>
-              </div>
+              <p>From the Folio checkout, use a current Rust toolchain.</p>
+            <pre><code>cd server/rust
+cargo build --locked -p agentsdock-server --features interactive-shares,team-member</code></pre>
             </div>
           </div>
 
@@ -121,10 +117,7 @@ uv pip install fastapi "uvicorn[standard]" python-multipart pydantic</code></pre
             <div class="step-num">2</div>
             <div class="step-body">
               <h3>Start the server</h3>
-              <pre><code>uv run python agent_server.py serve --bind 0.0.0.0 --port 7850</code></pre>
-              <p>Verify it's running:</p>
-              <pre><code>curl http://localhost:7850/api/health
-# → {"ok": true, ...}</code></pre>
+              <p>Set a private AGENTSDOCK_AGENT_TOKEN and follow the local desktop preview instructions in server/README.md. Connect on 127.0.0.1 using the configured port.</p>
             </div>
           </div>
 
@@ -445,12 +438,10 @@ Environment=ZENITHDOCK_AGENT_TOKEN=your-long-random-token</code></pre>
         </ul>
 
         <h3>Messages send but get no response / spinner never stops</h3>
-        <p>This usually means WebSocket streaming is broken. On the server, check that <code>uvicorn[standard]</code> is installed (not bare <code>uvicorn</code>) — it includes the <code>websockets</code> library required for live streaming:</p>
-        <pre><code>uv pip install "uvicorn[standard]"</code></pre>
-        <p>Then restart the server. You should <em>not</em> see <code>No supported WebSocket library detected</code> in the server logs.</p>
+        <p>Check the selected server profile, the provider login and the WebSocket connection.</p>
 
         <h3>Old chats return 404 after server restart</h3>
-        <p>The server stores session state on disk under <code>~/.zenithbot-agent/</code>. If you restarted the server and a session disappears, it may have been created while using a different state directory. Create a new chat — existing sessions that are on disk will reload on next access.</p>
+        <p>Check the active server profile and the state directory passed to agentsd before creating a replacement chat.</p>
 
         <h3>iOS can't reach the server on local network</h3>
         <p>Go to <strong>Settings → Privacy &amp; Security → Local Network</strong> and make sure ZenithDock has permission. If that doesn't help, check that your Mac/server and iPhone are on the same Wi-Fi network and that the firewall isn't blocking port 7850.</p>
@@ -458,10 +449,7 @@ Environment=ZENITHDOCK_AGENT_TOKEN=your-long-random-token</code></pre>
         <h3>Backend locked — can't switch from Claude to Codex</h3>
         <p>The backend locks after the first message is sent in a chat. To use a different backend, either fork the chat (Inspector → Run → Fork Chat) or create a new chat and switch before sending anything.</p>
 
-        <h3>uv command not found</h3>
-        <p>Install <code>uv</code> and add it to your PATH:</p>
-        <pre><code>curl -LsSf https://astral.sh/uv/install.sh | sh
-source ~/.local/bin/env  # or restart your terminal</code></pre>
+
 
       </section>
 

@@ -7,10 +7,6 @@ mod auth_import;
 mod catalog;
 mod claude_login;
 pub mod maintenance;
-mod release;
-mod updates;
-pub use updates::managed::{confirm as confirm_update, supervise};
-pub use updates::monitor as monitor_updates;
 mod codex_controls;
 mod codex_runtime;
 mod commands;
@@ -113,7 +109,6 @@ pub fn router_with_host(state: Arc<ServiceState>, host: Option<host_admin::Host>
         .merge(claude_login::routes())
         .merge(auth_import::routes())
         .merge(maintenance::routes())
-        .merge(updates::routes())
         .merge(subagents::routes());
     let strict = strict.route(
         "/api/connection-addresses",

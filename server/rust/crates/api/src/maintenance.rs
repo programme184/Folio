@@ -46,10 +46,6 @@ impl Control {
     pub fn subscribe(&self) -> watch::Receiver<Option<Value>> {
         self.restart.subscribe()
     }
-    pub(super) fn activate(&self) {
-        self.restart
-            .send_replace(Some(json!({"phase":"activating"})));
-    }
     pub(crate) fn restarting(&self) -> bool {
         self.restart.borrow().is_some()
     }
@@ -106,9 +102,7 @@ pub(super) async fn blockers(s: &ServiceState) -> Result<Value> {
     )
 }
 pub(crate) async fn gate(State(s): State<Arc<ServiceState>>, req: Request, next: Next) -> Response {
-    if req.uri().path().starts_with("/api/admin/restart")
-        || req.uri().path().starts_with("/api/admin/update")
-    {
+    if req.uri().path().starts_with("/api/admin/restart") {
         return next.run(req).await;
     }
     let Ok(_guard) = s.control.barrier.try_read() else {

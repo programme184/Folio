@@ -69,24 +69,12 @@ fn main() -> std::process::ExitCode {
 }
 
 fn supervise_service() -> Result<(), Box<dyn Error>> {
-    if std::env::args().nth(1).as_deref() == Some("managed") {
-        let mut args = std::env::args().skip(1).collect::<Vec<_>>();
-        args[0] = "serve".into();
-        let options =
-            options::Options::parse(args.iter().cloned())?.ok_or("missing service options")?;
-        if options.address.port() == 0 {
-            return Err("Managed service requires a fixed port".into());
-        }
-        agentsdock_api::supervise(&options.state, &args)?;
-        return Ok(());
-    }
     let mut previous = None;
     loop {
         let runtime = tokio::runtime::Runtime::new()?;
         let result = runtime.block_on(run(previous));
         drop(runtime);
         match result? {
-            Some((_, v)) if v["phase"] == "activating" => std::process::exit(75),
             Some(restart) => previous = Some(restart),
             None => return Ok(()),
         }
@@ -264,10 +252,8 @@ async fn run(previous: Option<Restart>) -> Result<Option<Restart>, Box<dyn Error
     agentsdock_api::recover_native_turns(&state).await;
     agentsdock_api::recover_mailbox(&state).await;
     let app = agentsdock_api::router(state.clone());
-    agentsdock_api::confirm_update(&state)?;
     agentsdock_api::start_scheduler(&state);
     agentsdock_api::monitor(&state);
-    agentsdock_api::monitor_updates(&state);
     let mut restart = state.control.subscribe();
     let mut deadline = restart.clone();
     let receipt = restart.clone();

@@ -21,8 +21,7 @@ function portFree(): Promise<boolean> {
 
 export async function startWindowsServer(settings: SettingsStore): Promise<void> {
   const root = join(process.resourcesPath, 'folio-server')
-  const native = existsSync(join(root, 'rust-preview.json'))
-  const executable = native ? join(root, 'agentsd.exe') : join(root, 'runtime', 'python.exe')
+  const executable = join(root, 'agentsd.exe')
   if (!existsSync(executable)) return
   const dir = join(app.getPath('userData'), 'local-server')
   const marker = join(dir, 'profile')
@@ -35,25 +34,23 @@ export async function startWindowsServer(settings: SettingsStore): Promise<void>
   const token = owned ? settings.accessToken(owned) : randomBytes(32).toString('hex')
   if (!token) throw new Error('Local server credentials unavailable')
   mkdirSync(dir, { recursive: true })
-  const stateDir = join(dir, native ? 'rust-preview' : 'state')
-  const preview = native
+  const stateDir = join(dir, 'rust-preview')
+  const preview = existsSync(join(root, 'rust-preview.json'))
     ? JSON.parse(readFileSync(join(root, 'rust-preview.json'), 'utf8'))
     : undefined
-  const codexBin = native ? preview?.codexBin ?? (process.env.PATH ?? '').split(delimiter)
+  const codexBin = preview?.codexBin ?? (process.env.PATH ?? '').split(delimiter)
     .filter(folder => isAbsolute(folder))
-    .map(folder => join(folder, 'codex.exe')).find(path => existsSync(path)) : null
-  if (native && (typeof codexBin !== 'string' || !isAbsolute(codexBin) || !existsSync(codexBin))) {
+    .map(folder => join(folder, 'codex.exe')).find(path => existsSync(path))
+  if (typeof codexBin !== 'string' || !isAbsolute(codexBin) || !existsSync(codexBin)) {
     throw new Error('Native server preview requires codex.exe on PATH or a configured absolute codexBin')
   }
-  const args = native && typeof codexBin === 'string'
-    ? ['serve', '--state-dir', stateDir, '--codex-home', join(app.getPath('home'), '.codex'), '--codex-bin', codexBin]
-    : ['-X', 'utf8', '-B', join(root, 'server', 'agent_server.py')]
+  const args = ['serve', '--state-dir', stateDir, '--codex-home', join(app.getPath('home'), '.codex'), '--codex-bin', codexBin]
   const child = spawn(executable, [...args, '--bind', '127.0.0.1', '--port', '7850'], {
     cwd: dir, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
     env: { ...process.env, AGENTSDOCK_STATE_DIR: stateDir, AGENTS_SERVER_CONFIG_DIR: join(dir, 'config'),
-      ...(native ? { AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1', AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '1',
-        AGENTSDOCK_NATIVE_INBOX_REPLIES: preview?.autoReply === true ? '1' : '0',
-        AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '1' } : {}),
+      AGENTSDOCK_NATIVE_DESKTOP_PREVIEW: '1', AGENTSDOCK_NATIVE_PLAIN_CODEX_SEND: '1',
+      AGENTSDOCK_NATIVE_INBOX_REPLIES: preview?.autoReply === true ? '1' : '0',
+      AGENTSDOCK_WINDOWS_WORKSPACE_PREVIEW: '1',
       AGENTSDOCK_AGENT_TOKEN: token, FOLIO_MANAGED_SERVER: '1' }
   })
   child.stdin.on('error', () => {})

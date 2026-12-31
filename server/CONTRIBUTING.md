@@ -5,29 +5,7 @@ Desktop client changes belong in `../electron/`; mobile changes in `../mobile-re
 
 ## Development and tests
 
-Use Python 3.13, matching the release and pull-request workflows. Deployable
-modules live at the `server/` root; Python tests live in `tests/`.
-
-```bash
-uv sync --locked --python 3.13
-ulimit -s "$(ulimit -Hs)"
-PYTHONDONTWRITEBYTECODE=1 uv run --python 3.13 python -m unittest discover -s tests -t . -v
-```
-
-Run one test module with its package name:
-
-```bash
-PYTHONDONTWRITEBYTECODE=1 uv run --python 3.13 python -m unittest tests.test_provider_history_sync -v
-```
-
-Tests that import the server must use temporary state/configuration and a
-synthetic home; do not point them at installed services or real chat history.
-The named-instance [acceptance guide](docs/NAMED_INSTANCES_TESTING.md) describes
-the opt-in isolated two-server smoke test and safe manual verification.
-
-Pull requests to `main` run the lock check, test-file compilation, and full Python
-suite in [Server CI](.github/workflows/server-ci.yml). This workflow does not
-publish releases. Tests are not included in release archives.
+Follow the [Rust build and test instructions](README.md). Use temporary state and synthetic profiles for tests. Never point integration checks at live services or chat history.
 
 ## Documentation
 
