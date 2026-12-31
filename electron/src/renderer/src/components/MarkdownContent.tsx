@@ -1,7 +1,7 @@
 // Localized display strings use semantic catalog keys.
 import { t } from '@shared/i18n'
 import { useLocale, type Locale } from '../lib/i18n'
-import { createContext, memo, useCallback, useContext, useMemo, useState, isValidElement, useEffect, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { createContext, useRef, memo, useCallback, useContext, useMemo, useState, isValidElement, useEffect, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components, type Options as ReactMarkdownOptions } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
@@ -10,6 +10,7 @@ import rehypeKatex from 'rehype-katex'
 import mermaid from 'mermaid'
 import 'katex/dist/katex.min.css'
 import { Check, ChevronDown, ChevronUp, Copy, FileCode2 } from 'lucide-react'
+import { isChatImagePath } from '@shared/media-url'
 import { isEditorTextFile } from '@shared/file-content-type'
 import { internalWorkspaceLinkURL } from '@shared/workspace-link-url'
 import { normalizeSecurePeerJoinTarget } from '@shared/secure-peer'
@@ -19,6 +20,7 @@ import { openAgentFile, openLinkedFile, saveAgentFile } from '../lib/file-action
 import { parseStoredTeamReferences, teamReferenceText } from '../lib/team-references'
 import { openTeamMessageLink, parseTeamMessageLink } from '../lib/team-message-links'
 import {
+  workspacePathForAgentFile,
   parseWorkspaceFileReference,
   parseWorkspaceCodeReference,
   requestOpenAgentFile,
@@ -136,6 +138,9 @@ export const MarkdownContent = memo(function MarkdownContent({
       >{children}</a>
       : <a href={href} onClick={event => onLink(event, href)}>{children}</a>,
     img: ({ src, alt, node: _node, ...props }) => {
+      if (src && sessionId && !resolveImageSource && !/^https?:\/\//i.test(src)) {
+        return <ChatImage sessionId={sessionId} source={src} alt={alt ?? ''} title={props.title} />
+      }
       const resolved = src && resolveImageSource ? resolveImageSource(src) : src
       return resolved ? <img {...props} src={resolved} alt={alt ?? ''} loading="lazy" /> : null
     },
@@ -237,6 +242,54 @@ export const MarkdownContent = memo(function MarkdownContent({
 function canonicalSecurePeerInvite(value: string): boolean {
   if (!value.startsWith('agentsdock://')) return false
   try { return normalizeSecurePeerJoinTarget(value).expectedCaFingerprint !== null } catch { return false }
+}
+
+function ChatImage({ sessionId, source, alt, title }: { sessionId: string; source: string; alt: string; title?: string }) {
+  const profileId = useAppStore(state => state.activeProfileId)
+  const generation = useAppStore(state => state.profileGeneration)
+  const cwd = useAppStore(state => state.sessions.find(session => session.id === sessionId)?.cwd)
+  const path = chatImagePath(source, cwd)
+  if (!path || !profileId || window.agentsDock.sharedChat) return <span>{alt}</span>
+  const workspace = window.agentsDock.workspace
+  if (workspace.chatImage) {
+    return <IdeChatImage key={JSON.stringify([profileId, generation, sessionId, path])}
+      sessionId={sessionId} path={path} alt={alt} title={title} />
+  }
+  return <img src={workspace.mediaURL(profileId, generation, sessionId, path)} alt={alt} title={title} loading="lazy" />
+}
+
+function chatImagePath(source: string, cwd: string | null | undefined): string | null {
+  let path: string
+  try { path = decodeURIComponent(source.split(/[?#]/, 1)[0]).replaceAll('\\', '/') }
+  catch { return null }
+  const relative = workspacePathForAgentFile({ source_path: path }, cwd) ?? path.replace(/^(\.\/)+/, '')
+  return isChatImagePath(relative) ? relative : null
+}
+
+function IdeChatImage({ sessionId, path, alt, title }: { sessionId: string; path: string; alt: string; title?: string }) {
+  const ref = useRef<HTMLImageElement>(null)
+  const [src, setSrc] = useState<string>()
+  useEffect(() => {
+    let active = true
+    const load = () => {
+      void window.agentsDock.workspace.chatImage!(sessionId, path)
+        .then(url => { if (active) setSrc(url) })
+        .catch(() => { /* Keep the alternative text when a workspace image is missing. */ })
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      load()
+      return () => { active = false }
+    }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        observer.disconnect()
+        load()
+      }
+    }, { rootMargin: '300px' })
+    observer.observe(ref.current!)
+    return () => { active = false; observer.disconnect() }
+  }, [sessionId, path])
+  return <img ref={ref} src={src} alt={alt} title={title} />
 }
 
 function secureMarkdownURL(value: string): string {

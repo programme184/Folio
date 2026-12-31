@@ -604,6 +604,8 @@ export interface AgentsDockAPI {
     writeAbsolute(sessionId: string, path: string, content: string, expectedRevision: string): Promise<WorkspaceFile>
     overwriteAbsolute(sessionId: string, path: string, content: string): Promise<WorkspaceFile>
     previewAvailable(scope: WorkspaceProfileScope, sessionId: string, path: string): Promise<boolean>
+    /** IDE webviews cannot load the desktop media protocol. */
+    chatImage?(sessionId: string, path: string): Promise<string>
     mediaURL(profileId: string, profileGeneration: number, sessionId: string, path: string): string
     documents: import('./document-range').DocumentReader
     download(sessionId: string, path: string): Promise<string | null>

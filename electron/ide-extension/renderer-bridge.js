@@ -66,7 +66,7 @@ export function createIdeRendererBridge(vscode) {
     }),
     pins: group({ list: (_scope, id) => { exact(id); return rpc('pins.list') }, put: (_scope, item) => { exact(item.sessionId); return call('pin.put', item) }, remove: (_scope, id, itemId) => { exact(id); return call('pin.remove', itemId) } }),
     diffs: { get: scoped('diff') },
-    workspace: group({ search: scoped('workspace.search') }),
+    workspace: group({ chatImage: scoped('workspace.chatImage'), search: scoped('workspace.search') }),
     timeline: group({
       open: async id => { exact(id); return rpc('timeline') },
       older: scoped('timeline.older'), historicalOlder: (id, before, limit) => { exact(id); return call('timeline.older', before, limit, true) },

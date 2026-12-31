@@ -26,6 +26,27 @@ describe('MarkdownContent', () => {
 
   afterEach(cleanup)
 
+  it('loads chat images through the session workspace while preserving HTTPS and custom resolvers', () => {
+    const mediaURL = vi.fn(() => 'agentsdock-media://workspace/test')
+    Object.assign(window.agentsDock, { workspace: { mediaURL } })
+    useAppStore.setState({ activeProfileId: 'test', profileGeneration: 3 })
+    const { rerender } = render(<MarkdownContent sessionId="chat" text="![plot](./fig/%E5%9B%BE%201.png?v=3) ![external](https://example.org/a.png)" />)
+    expect(mediaURL).toHaveBeenCalledWith('test', 3, 'chat', 'fig/图 1.png')
+    expect(screen.getByAltText('plot')).toHaveAttribute('src', 'agentsdock-media://workspace/test')
+    expect(screen.getByAltText('external')).toHaveAttribute('src', 'https://example.org/a.png')
+    rerender(<MarkdownContent sessionId="chat" text="![manual](a.png)" resolveImageSource={() => 'blob:custom'} />)
+    expect(screen.getByAltText('manual')).toHaveAttribute('src', 'blob:custom')
+  })
+
+  it('uses the IDE image bridge only for valid project images', async () => {
+    const chatImage = vi.fn().mockResolvedValue('data:image/png;base64,iVBORw==')
+    Object.assign(window.agentsDock, { workspace: { chatImage } })
+    useAppStore.setState({ activeProfileId: 'test', profileGeneration: 3 })
+    render(<MarkdownContent sessionId="chat" text="![plot](a/b.png) ![escape](%2e%2e/private.png) ![other](/outside.png) ![bad](%ff.png) ![file](config.txt)" />)
+    await waitFor(() => expect(screen.getByAltText('plot')).toHaveAttribute('src', 'data:image/png;base64,iVBORw=='))
+    expect(chatImage).toHaveBeenCalledExactlyOnceWith('chat', 'a/b.png')
+  })
+
   it('opens an exact Team Message hyperlink locally without file or external dispatch', () => {
     const href = 'agentsdock://team-message?section=mail&teamId=team-1&messageId=message-7&mailboxBox=inbox'
     const open = vi.fn()

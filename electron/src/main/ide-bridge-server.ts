@@ -16,6 +16,7 @@ import { runtimeEffortOptions, runtimeCatalogOptions } from '../shared/runtime-c
 import type { AgentFile, AppEventMap, ChatReference, Event, Session } from '../shared/types'
 import type { TerminalConnection } from './server-client'
 import { eventFileForSession } from '../shared/session-files'
+import { isChatImagePath } from '../shared/media-url'
 import { inferredFileContentType } from '../shared/file-content-type'
 
 export interface IdeBridgeHandle {
@@ -455,6 +456,14 @@ export async function startIdeBridge(service: AppService, session: Session, onCl
             case 'session.read': return service.markRead(owner)
             case 'session.reload': return service.reloadProvider(owner)
             case 'codex.load': return service.loadCodexThread(owner)
+            case 'workspace.chatImage': {
+              const path = args[0]
+              if (!isChatImagePath(path)) throw new Error('Invalid chat image path.')
+              const bytes = await service.ideWorkspaceImageBytes(scope, owner, path)
+              if (!valid() || currentSession.id !== owner) throw new Error('The selected chat changed.')
+              const type = inferredFileContentType(path)
+              return 'data:' + (type === 'image/tiff' ? 'image/png' : type) + ';base64,' + Buffer.from(bytes).toString('base64')
+            }
             case 'workspace.search': return service.workspaceSearch(owner, stringArg(args[0] ?? '', 1024), Math.min(100, Number(args[1]) || 100))
             case 'codex.runtime': return service.codexRuntime(owner)
             case 'claude.runtime': return service.claudeRuntime(owner)

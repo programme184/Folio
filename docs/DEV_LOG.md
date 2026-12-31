@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Desktop and IDE chats now load Markdown images from the selected session’s workspace. Verified relative paths and an encoded space in a live Electron window and a Code OSS chat webview against an isolated Rust server. Remote verification covered image headers only.
+
 - Each desktop window now owns its server connection. Switching servers in a second window keeps the original chat and in-progress PDF reads on their original server. Verified with two isolated Windows Rust listeners and Electron windows, including a 25-page PDF, jumps through page 25 and a return to page 2.
 - Windows packages now stage the Rust server only. The Python server, Python bindings, legacy SSH installer and signed server update endpoints have been removed. Existing Python data is not migrated automatically. The standalone desktop update channel remains separate. The general server readiness gate and Team host limitations still apply.
 

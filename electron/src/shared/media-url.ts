@@ -1,3 +1,5 @@
+import { inferredFileContentType } from './file-content-type'
+
 export interface MediaResourceIdentity {
   profileId: string
   profileGeneration: number
@@ -82,6 +84,11 @@ export function isValidWorkspaceMediaPath(value: unknown): value is string {
   if (value.includes('\\')) return false
   const segments = value.split('/')
   return segments.every(segment => segment.length > 0 && segment !== '.' && segment !== '..')
+}
+
+export function isChatImagePath(path: unknown): path is string {
+  return isValidWorkspaceMediaPath(path) && !path.startsWith('/') && !/[:\\]/.test(path)
+    && inferredFileContentType(path).startsWith('image/')
 }
 
 export function buildWorkspaceMediaURL(

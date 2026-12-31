@@ -83,6 +83,12 @@ it('preserves prompt-revision reply fields and its scoped draft marker through t
     expect((await request('image', { path: '/second/image.png' })).result.data).toBe('iVBORw==')
     expect(service.ideWorkspaceImageBytes).toHaveBeenCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, '/second/image.png')
     expect((await request('image', { path: '/outside/image.png' })).ok).toBe(false)
+    const chatImage = (path: string) => request('renderer.api', { sessionId: session.id, method: 'workspace.chatImage', args: [path] })
+    expect((await chatImage('plots/image.png')).result).toBe('data:image/png;base64,iVBORw==')
+    expect(service.ideWorkspaceImageBytes).toHaveBeenLastCalledWith({ profileId: 'test', profileGeneration: 1 }, session.id, 'plots/image.png')
+    for (const path of ['../image.png', 'C:/outside.png', '/outside.png', 'plots/secret.txt']) {
+      expect((await chatImage(path)).ok).toBe(false)
+    }
     expect((await request('file.resolve', { path: '/second/clip.MP4' })).result).toEqual([{ path: '/second/clip.MP4', kind: 'file' }])
     expect((await request('file.resolve', { path: '/second//./report assets/' })).result)
       .toEqual([{ path: '/second/report assets', kind: 'directory' }])
